@@ -97,7 +97,7 @@ object Prefs {
     }
 
     fun getString(k: String, d: String): String = sp.getString(k, d) ?: d
-    fun setString(k: String, v: String) = put(k, v)
+    @JvmName("putString") fun setString(k: String, v: String) = put(k, v)
 
     var themeMode by mutableStateOf("oscuro"); private set
     var palette by mutableStateOf("shorekeeper"); private set
@@ -128,34 +128,34 @@ object Prefs {
     var repos by mutableStateOf(DEFAULT_REPO); private set
     var categories by mutableStateOf(""); private set
 
-    fun setThemeMode(v: String) { themeMode = v; put("themeMode", v) }
-    fun setPalette(v: String) { palette = v; put("palette", v) }
-    fun setLanguage(v: String) { language = v; put("language", v); Lang.refresh() }
-    fun setSplash(v: Boolean) { splash = v; put("splash", v) }
-    fun setArtBackground(v: Boolean) { artBackground = v; put("artBackground", v) }
-    fun setArtStrength(v: Float) { artStrength = v; put("artStrength", v) }
-    fun setAdvanced(v: Boolean) { advanced = v; put("advanced", v) }
-    fun setGuideSeen(v: Boolean) { guideSeen = v; put("guideSeen", v) }
-    fun setAutoUpdate(v: Boolean) { autoUpdate = v; put("autoUpdate", v) }
-    fun setCheckNewOnOpen(v: Boolean) { checkNewOnOpen = v; put("checkNewOnOpen", v) }
-    fun setTargetLang(v: String) { targetLang = v; put("targetLang", v) }
-    fun setTranslator(v: String) { translator = v; put("translator", v); Translator.provider = if (v == "edge") "edge" else "google" }
-    fun setParallel(v: Int) { parallel = v; put("parallel", v) }
-    fun setLibraryColumns(v: Int) { libraryColumns = v; put("libraryColumns", v) }
-    fun setLibrarySort(v: String) { librarySort = v; put("librarySort", v) }
-    fun setReaderTheme(v: String) { readerTheme = v; put("readerTheme", v) }
-    fun setFontSize(v: Float) { fontSize = v; put("fontSize", v) }
-    fun setLineHeight(v: Float) { lineHeight = v; put("lineHeight", v) }
-    fun setMargin(v: Float) { margin = v; put("margin", v) }
-    fun setFontFamily(v: String) { fontFamily = v; put("fontFamily", v) }
-    fun setJustify(v: Boolean) { justify = v; put("justify", v) }
-    fun setKeepScreenOn(v: Boolean) { keepScreenOn = v; put("keepScreenOn", v) }
-    fun setVolumeKeys(v: Boolean) { volumeKeys = v; put("volumeKeys", v) }
-    fun setAutoTranslate(v: Boolean) { autoTranslate = v; put("autoTranslate", v) }
-    fun setTtsRate(v: Float) { ttsRate = v; put("ttsRate", v) }
-    fun setLastVersionSeen(v: String) { lastVersionSeen = v; put("lastVersionSeen", v) }
-    fun setRepos(v: String) { repos = v; put("repos", v) }
-    fun setCategories(v: String) { categories = v; put("categories", v) }
+    @JvmName("putThemeMode") fun setThemeMode(v: String) { themeMode = v; put("themeMode", v) }
+    @JvmName("putPalette") fun setPalette(v: String) { palette = v; put("palette", v) }
+    @JvmName("putLanguage") fun setLanguage(v: String) { language = v; put("language", v); Lang.refresh() }
+    @JvmName("putSplash") fun setSplash(v: Boolean) { splash = v; put("splash", v) }
+    @JvmName("putArtBackground") fun setArtBackground(v: Boolean) { artBackground = v; put("artBackground", v) }
+    @JvmName("putArtStrength") fun setArtStrength(v: Float) { artStrength = v; put("artStrength", v) }
+    @JvmName("putAdvanced") fun setAdvanced(v: Boolean) { advanced = v; put("advanced", v) }
+    @JvmName("putGuideSeen") fun setGuideSeen(v: Boolean) { guideSeen = v; put("guideSeen", v) }
+    @JvmName("putAutoUpdate") fun setAutoUpdate(v: Boolean) { autoUpdate = v; put("autoUpdate", v) }
+    @JvmName("putCheckNewOnOpen") fun setCheckNewOnOpen(v: Boolean) { checkNewOnOpen = v; put("checkNewOnOpen", v) }
+    @JvmName("putTargetLang") fun setTargetLang(v: String) { targetLang = v; put("targetLang", v) }
+    @JvmName("putTranslator") fun setTranslator(v: String) { translator = v; put("translator", v); Translator.provider = if (v == "edge") "edge" else "google" }
+    @JvmName("putParallel") fun setParallel(v: Int) { parallel = v; put("parallel", v) }
+    @JvmName("putLibraryColumns") fun setLibraryColumns(v: Int) { libraryColumns = v; put("libraryColumns", v) }
+    @JvmName("putLibrarySort") fun setLibrarySort(v: String) { librarySort = v; put("librarySort", v) }
+    @JvmName("putReaderTheme") fun setReaderTheme(v: String) { readerTheme = v; put("readerTheme", v) }
+    @JvmName("putFontSize") fun setFontSize(v: Float) { fontSize = v; put("fontSize", v) }
+    @JvmName("putLineHeight") fun setLineHeight(v: Float) { lineHeight = v; put("lineHeight", v) }
+    @JvmName("putMargin") fun setMargin(v: Float) { margin = v; put("margin", v) }
+    @JvmName("putFontFamily") fun setFontFamily(v: String) { fontFamily = v; put("fontFamily", v) }
+    @JvmName("putJustify") fun setJustify(v: Boolean) { justify = v; put("justify", v) }
+    @JvmName("putKeepScreenOn") fun setKeepScreenOn(v: Boolean) { keepScreenOn = v; put("keepScreenOn", v) }
+    @JvmName("putVolumeKeys") fun setVolumeKeys(v: Boolean) { volumeKeys = v; put("volumeKeys", v) }
+    @JvmName("putAutoTranslate") fun setAutoTranslate(v: Boolean) { autoTranslate = v; put("autoTranslate", v) }
+    @JvmName("putTtsRate") fun setTtsRate(v: Float) { ttsRate = v; put("ttsRate", v) }
+    @JvmName("putLastVersionSeen") fun setLastVersionSeen(v: String) { lastVersionSeen = v; put("lastVersionSeen", v) }
+    @JvmName("putRepos") fun setRepos(v: String) { repos = v; put("repos", v) }
+    @JvmName("putCategories") fun setCategories(v: String) { categories = v; put("categories", v) }
 
     val categoryList: List<String> get() = categories.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 }
