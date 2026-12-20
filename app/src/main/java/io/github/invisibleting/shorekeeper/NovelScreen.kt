@@ -144,7 +144,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
                             try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src.webUrl(path)))) } catch (e: Exception) { toast(ctx, e.message ?: "") }
                         })
                         DropdownMenuItem(text = { Text(L("Exportar EPUB / PDF / DOCX", "Export EPUB / PDF / DOCX")) }, onClick = { menu = false; showExport = true })
-                        DropdownMenuItem(text = { Text(L("Crear audiolibro (MP3)", "Create audiobook (MP3)")) }, onClick = { menu = false; showMp3 = true })
+                        DropdownMenuItem(text = { Text(L("Crear audiolibro (MP3/M4A)", "Create audiobook (MP3/M4A)")) }, onClick = { menu = false; showMp3 = true })
                         ManualTranslate.last[key]?.let { j ->
                             DropdownMenuItem(text = { Text(L("Importar traducción de Google", "Import Google translation")) }, onClick = {
                                 menu = false; ManualTranslate.job = j })
@@ -339,13 +339,24 @@ private fun Mp3Dialog(n: LibNovel, total: Int, next: Int, onDismiss: () -> Unit)
     var from by remember { mutableStateOf((next + 1).toString()) }
     var to by remember { mutableStateOf(minOf(next + 10, total).toString()) }
     var translate by remember { mutableStateOf(false) }
+    var engine by remember { mutableStateOf(Prefs.ttsEngine.takeIf { it in listOf("edge", "piper", "system") } ?: "edge") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L("Crear audiolibro (MP3)", "Create audiobook (MP3)")) },
+        title = { Text(L("Crear audiolibro", "Create audiobook")) },
         text = {
             Column {
-                Text(L("Un archivo MP3 por capítulo con la voz neural ", "One MP3 per chapter with the neural voice ") +
-                    Prefs.ttsVoice.substringAfterLast('-').removeSuffix("Neural") + L(" (cámbiala en el lector → audífonos → ⚙).", " (change it in the reader → headphones → ⚙)."),
+                Text(L("Voz", "Voice"), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(engine == "edge", { engine = "edge" }, { Text("Edge") })
+                    FilterChip(engine == "piper", { engine = "piper" }, { Text("Piper") })
+                    FilterChip(engine == "system", { engine = "system" }, { Text(L("Teléfono", "Phone")) })
+                }
+                Text(AudioExport.engineName(engine) + " · " + when (engine) {
+                    "edge" -> L("archivos MP3, necesita internet.", "MP3 files, needs internet.")
+                    "piper" -> if (Piper.installed(Prefs.piperVoice)) L("archivos M4A, sin internet.", "M4A files, offline.")
+                               else L("⚠ esa voz no está descargada: bájala en el lector → audífonos → ⚙.", "⚠ that voice isn't downloaded: get it in reader → headphones → ⚙.")
+                    else -> L("archivos M4A, sin internet.", "M4A files, offline.")
+                } + L(" La voz se cambia en el lector → audífonos → ⚙.", " Change the voice in reader → headphones → ⚙."),
                     style = MaterialTheme.typography.bodySmall)
                 Gap()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -359,7 +370,7 @@ private fun Mp3Dialog(n: LibNovel, total: Int, next: Int, onDismiss: () -> Unit)
                     Text(L("Traducir a ", "Translate to ") + langName(Prefs.targetLang), Modifier.weight(1f))
                     Switch(translate, { translate = it })
                 }
-                Text(L("Necesita internet. Se guarda en Descargas/Shorekeeper/Audio.", "Needs internet. Saved to Downloads/Shorekeeper/Audio."),
+                Text(L("Se guarda en Descargas/Shorekeeper/Audio, un archivo por capítulo.", "Saved to Downloads/Shorekeeper/Audio, one file per chapter."),
                     style = MaterialTheme.typography.bodySmall)
             }
         },
@@ -367,7 +378,7 @@ private fun Mp3Dialog(n: LibNovel, total: Int, next: Int, onDismiss: () -> Unit)
             TextButton(onClick = {
                 val a = (from.toIntOrNull() ?: 1) - 1
                 val b = (to.toIntOrNull() ?: total) - 1
-                AudioExport.export(n, minOf(a, b), maxOf(a, b), translate)
+                AudioExport.export(n, minOf(a, b), maxOf(a, b), translate, engine)
                 toast(ctx, L("Creando audiolibro (mira Actividad)", "Creating audiobook (see Activity)"))
                 onDismiss()
             }) { Text(L("Crear", "Create")) }

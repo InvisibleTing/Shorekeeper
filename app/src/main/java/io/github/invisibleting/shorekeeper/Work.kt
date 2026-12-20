@@ -36,6 +36,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Notificaciones: progreso de las tareas largas y aviso al terminar. */
@@ -493,54 +494,99 @@ object AudioExport {
         return out.filter { s -> s.any { it.isLetterOrDigit() } }
     }
 
-    fun export(n: LibNovel, from: Int, to: Int, translate: Boolean): Task =
+    fun engineName(e: String) = when (e) {
+        "piper" -> "Piper (" + (Piper.VOICES.firstOrNull { it.id == Prefs.piperVoice }?.let { it.name } ?: Prefs.piperVoice) + ")"
+        "system" -> L("voz del teléfono", "phone voice")
+        else -> "Edge (" + Prefs.ttsVoice.substringAfterLast('-').removeSuffix("Neural") + ")"
+    }
+
+    /** engine: edge (MP3, con internet) · piper o system (M4A, sin internet). */
+    fun export(n: LibNovel, from: Int, to: Int, translate: Boolean, engine: String = "edge"): Task =
         Work.launch(L("Creando audiolibro: ", "Creating audiobook: ") + n.title) { t ->
             val chs = Library.chapters(n.key)
             val range = (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).toList()
             require(range.isNotEmpty()) { L("Rango vacío", "Empty range") }
+            if (engine == "piper") require(Piper.installed(Prefs.piperVoice)) {
+                L("Primero descarga la voz Piper elegida (lector → audífonos → ⚙)", "Download the chosen Piper voice first (reader → headphones → ⚙)")
+            }
             val pr = Progress(t)
             t.render = { pr.render() }
             val voice = Prefs.ttsVoice.takeIf { it.endsWith("Neural") } ?: "es-MX-DaliaNeural"
-            pr.phase(L("Generando ${range.size} capítulos en MP3 con la voz ", "Generating ${range.size} MP3 chapters with voice ") +
-                voice.substringAfterLast('-').removeSuffix("Neural"), range.size, translating = translate)
+            val ext = if (engine == "edge") "mp3" else "m4a"
+            pr.phase(L("Generando ${range.size} capítulos en ${ext.uppercase()} con ", "Generating ${range.size} ${ext.uppercase()} chapters with ") +
+                engineName(engine), range.size, translating = translate)
             val folder = safeFileName(n.title)
             val failed = ArrayList<String>()
-            for (i in range) {
-                val c = chs[i]
-                val t0 = System.currentTimeMillis()
-                try {
-                    var paras = fetchChapter(n, c.path, true).filter { !it.startsWith(IMG) }
-                    if (translate) paras = Library.loadTranslation(n.key, c.path, Prefs.targetLang)
-                        ?: Translator.translate(paras, "auto", Prefs.targetLang).also { Library.saveTranslation(n.key, c.path, Prefs.targetLang, it) }
-                    val parts = chunks(c.name, paras)
-                    val audio = java.io.ByteArrayOutputStream()
-                    parts.forEachIndexed { k, text ->
-                        pr.note("parte", "🔊 " + L("«${c.name}»: parte ${k + 1} de ${parts.size}", "\"${c.name}\": part ${k + 1} of ${parts.size}"))
-                        var last: Exception? = null
-                        for (attempt in 0 until 3) {
-                            try {
-                                audio.write(EdgeTts.synth(text, voice, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume, words = false).mp3)
-                                last = null; break
-                            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                                last = e
-                                pr.note("reintento", "↻ " + L("Reintento ${attempt + 2}/3: ", "Retry ${attempt + 2}/3: ") + (e.message ?: "").take(60))
-                                delay(3000L * (attempt + 1))
+            val sys = if (engine == "system") SystemTtsFile(App.ctx).also { it.open() } else null
+            val tmpWav = File(App.ctx.cacheDir, "mp3_parte.wav")
+            try {
+                for (i in range) {
+                    val c = chs[i]
+                    val t0 = System.currentTimeMillis()
+                    val tmpOut = File(App.ctx.cacheDir, "audiolibro_cap.m4a")
+                    try {
+                        var paras = fetchChapter(n, c.path, true).filter { !it.startsWith(IMG) }
+                        if (translate) paras = Library.loadTranslation(n.key, c.path, Prefs.targetLang)
+                            ?: Translator.translate(paras, "auto", Prefs.targetLang).also { Library.saveTranslation(n.key, c.path, Prefs.targetLang, it) }
+                        val parts = if (engine == "edge") chunks(c.name, paras) else chunks(c.name, paras).flatMap { splitShort(it) }
+                        val audio = java.io.ByteArrayOutputStream()
+                        var aac: AacWriter? = null
+                        try {
+                            parts.forEachIndexed { k, text ->
+                                pr.note("parte", "🔊 " + L("«${c.name}»: parte ${k + 1} de ${parts.size}", "\"${c.name}\": part ${k + 1} of ${parts.size}"))
+                                var last: Exception? = null
+                                for (attempt in 0 until 3) {
+                                    try {
+                                        when (engine) {
+                                            "edge" -> audio.write(EdgeTts.synth(text, voice, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume, words = false).mp3)
+                                            else -> {
+                                                val wav = if (engine == "piper") Piper.synth(Prefs.piperVoice, text, Prefs.ttsRate).wav
+                                                          else sys!!.synth(text, tmpWav)
+                                                val pcm = readWav(wav)
+                                                val w = aac ?: AacWriter(tmpOut, pcm.rate, pcm.channels).also { aac = it }
+                                                w.write(pcm.data)
+                                                w.silence(if (k == 0) 700 else Prefs.ttsPause.coerceIn(0, 1500))
+                                            }
+                                        }
+                                        last = null; break
+                                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                        last = e
+                                        pr.note("reintento", "↻ " + L("Reintento ${attempt + 2}/3: ", "Retry ${attempt + 2}/3: ") + (e.message ?: "").take(60))
+                                        delay(if (engine == "edge") 3000L * (attempt + 1) else 500L)
+                                    }
+                                }
+                                pr.clear("reintento")
+                                last?.let { throw it }
                             }
-                        }
-                        pr.clear("reintento")
-                        last?.let { throw it }
-                    }
-                    pr.clear("parte")
-                    val name = "%03d - %s.mp3".format(i + 1, safeFileName(c.name).take(60))
-                    saveToDownloads(App.ctx, name, "audio/mpeg", "Audio/$folder") { it.write(audio.toByteArray()) }
-                } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    failed += c.name + ": " + (e.message ?: "")
-                    ErrorLog.note("MP3 ${n.title}", "${c.name}: ${e.message}")
+                            aac?.finish(); aac = null
+                        } finally { try { aac?.finish() } catch (_: Exception) { } }
+                        pr.clear("parte")
+                        val name = "%03d - %s.%s".format(i + 1, safeFileName(c.name).take(60), ext)
+                        if (engine == "edge") saveToDownloads(App.ctx, name, "audio/mpeg", "Audio/$folder") { it.write(audio.toByteArray()) }
+                        else saveToDownloads(App.ctx, name, "audio/mp4", "Audio/$folder") { o -> tmpOut.inputStream().use { it.copyTo(o) } }
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        failed += c.name + ": " + (e.message ?: "")
+                        ErrorLog.note("Audiolibro ${n.title}", "${c.name}: ${e.message}")
+                    } finally { tmpOut.delete() }
+                    pr.step(c.name, System.currentTimeMillis() - t0)
                 }
-                pr.step(c.name, System.currentTimeMillis() - t0)
-            }
+            } finally { sys?.close(); tmpWav.delete() }
             L("Guardado en Descargas/Shorekeeper/Audio/$folder", "Saved to Downloads/Shorekeeper/Audio/$folder") +
                 L(" · tardó ", " · took ") + fmtTime(System.currentTimeMillis() - t.startedAt) +
                 (if (failed.isNotEmpty()) "\n" + L("Con error: ", "Failed: ") + failed.size + "\n" + failed.take(6).joinToString("\n") else "")
         }
+
+    /** Piper y la voz del teléfono van mejor con trozos cortos (por frases, ~400 letras). */
+    private fun splitShort(text: String): List<String> {
+        if (text.length <= 450) return listOf(text)
+        val out = ArrayList<String>(); val cur = StringBuilder()
+        for (s in text.split(Regex("(?<=[.!?¡¿…。！？\n])\\s+"))) {
+            if (cur.isNotEmpty() && cur.length + s.length > 400) { out += cur.toString(); cur.setLength(0) }
+            if (s.length > 450) { s.chunked(400).forEach { out += it }; continue }
+            if (cur.isNotEmpty()) cur.append(' ')
+            cur.append(s)
+        }
+        if (cur.isNotEmpty()) out += cur.toString()
+        return out.filter { x -> x.any { it.isLetterOrDigit() } }
+    }
 }
