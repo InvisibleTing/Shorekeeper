@@ -118,6 +118,9 @@ class WorkService : Service() {
 
 /** Una tarea larga visible en la pestaña Actividad. */
 class Task(val title: String) {
+    val startedAt = System.currentTimeMillis()
+    /** Si existe, se vuelve a dibujar cada 2 s (así se ven las esperas aunque nada avance). */
+    @Volatile var render: (() -> Pair<String, Float>)? = null
     var text by mutableStateOf("")
     var progress by mutableStateOf(0f)
     var done by mutableStateOf(false)
@@ -144,6 +147,12 @@ object Work {
         val ctx = App.ctx
         if (active.getAndIncrement() == 0) Notifier.start(ctx)
         t.job = scope.launch {
+            val ticker = launch {
+                while (true) {
+                    delay(2000)
+                    t.render?.let { r -> val (txt, p) = r(); report(t, txt, p) }
+                }
+            }
             try {
                 t.result = block(t)
                 t.progress = 1f
@@ -155,6 +164,8 @@ object Work {
                 ErrorLog.record("Tarea: $title", e)
                 Notifier.done(ctx, title, L("Error: ", "Error: ") + t.result)
             } finally {
+                ticker.cancel()
+                t.render = null
                 t.done = true
                 if (active.decrementAndGet() == 0) Notifier.stop(ctx)
             }
@@ -170,8 +181,74 @@ object Work {
     fun clearFinished() { tasks.removeAll { it.done } }
 }
 
+fun fmtTime(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/**
+ * Progreso detallado de una tarea: fase, cuántos van, el último capítulo, tiempo transcurrido,
+ * tiempo estimado y por qué está esperando (límite de Google, reintentos, sitio lento…).
+ */
+class Progress(val task: Task) {
+    @Volatile var phase = ""
+    @Volatile var done = 0
+    @Volatile var total = 0
+    @Volatile var last = ""
+    @Volatile var lastMs = 0L
+    @Volatile var phaseStart = System.currentTimeMillis()
+    @Volatile var translating = false
+    @Volatile var weight = 0f to 1f          // parte de la barra que ocupa esta fase
+    private val notes = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val retries0 = Translator.retries
+
+    fun phase(name: String, total: Int, from: Float = 0f, to: Float = 1f, translating: Boolean = false) {
+        phase = name; this.total = total; done = 0; last = ""; phaseStart = System.currentTimeMillis()
+        weight = from to to; this.translating = translating
+        push()
+    }
+
+    fun step(name: String, ms: Long) { done++; last = name; lastMs = ms; push() }
+
+    /** Aviso temporal (p. ej. «reintentando el cap. 12»). Se borra con [clear]. */
+    fun note(key: String, text: String) { notes[key] = text; push() }
+    fun clear(key: String) { notes.remove(key) }
+
+    fun push() { val (txt, p) = render(); Work.report(task, txt, p) }
+
+    fun render(): Pair<String, Float> {
+        val now = System.currentTimeMillis()
+        val sb = StringBuilder()
+        val pct = if (total > 0) done * 100 / total else 0
+        sb.append(phase)
+        if (total > 0) sb.append(": ").append(done).append(" / ").append(total).append(" (").append(pct).append(" %)")
+        if (last.isNotBlank()) sb.append("\n").append(L("Último: ", "Last: ")).append(last).append(" · ").append(String.format(java.util.Locale.US, "%.1f s", lastMs / 1000f))
+        val elapsed = now - task.startedAt
+        sb.append("\n").append(L("Transcurrido ", "Elapsed ")).append(fmtTime(elapsed))
+        if (done in 1 until total) {
+            val per = (now - phaseStart) / done
+            sb.append(L(" · faltan ≈ ", " · ≈ ")).append(fmtTime(per * (total - done))).append(L("", " left"))
+        }
+        // Por qué tarda
+        if (translating) {
+            val w = Translator.waitSeconds()
+            if (w > 0) sb.append("\n⏳ ").append(L("Google limitó las traducciones por ir muy rápido; reanuda en $w s",
+                "Google is rate-limiting translations; resuming in $w s"))
+            val r = Translator.retries - retries0
+            if (r > 0) sb.append("\n↻ ").append(L("$r reintentos de traducción", "$r translation retries"))
+                .append(if (Translator.lastError.isNotBlank()) " (" + Translator.lastError.take(60) + ")" else "")
+            if (now - Translator.lastLocalAt < 15_000) sb.append("\n📱 ").append(L("Usando el traductor del teléfono (ML Kit), más lento, porque Google no respondió",
+                "Using on-device translator (ML Kit), slower, because Google didn't respond"))
+        }
+        if (done > 0 && lastMs > 15_000 && !translating) sb.append("\n🐢 ").append(L("El sitio responde lento", "The site is responding slowly"))
+        notes.values.take(3).forEach { sb.append("\n").append(it) }
+        val frac = if (total > 0) done.toFloat() / total else 0f
+        return sb.toString() to (weight.first + (weight.second - weight.first) * frac).coerceIn(0f, 1f)
+    }
+}
+
 /** Obtener el texto de un capítulo: guardado o desde la fuente (con reintentos). */
-suspend fun fetchChapter(n: LibNovel, path: String, save: Boolean): List<String> {
+suspend fun fetchChapter(n: LibNovel, path: String, save: Boolean, onRetry: ((Int, String) -> Unit)? = null): List<String> {
     Library.loadText(n.key, path)?.let { return it }
     val src = Sources.get(n.sourceId) ?: error(L("Fuente no disponible: ", "Source unavailable: ") + n.sourceId)
     var last: Exception? = null
@@ -185,6 +262,7 @@ suspend fun fetchChapter(n: LibNovel, path: String, save: Boolean): List<String>
             return p
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             last = e
+            if (attempt < 2) onRetry?.invoke(attempt + 2, e.message ?: e.javaClass.simpleName)
             delay(1200L * (attempt + 1))
         }
     }
@@ -198,28 +276,34 @@ object Downloads {
         val todo = indices.filter { it in chs.indices && !chs[it].downloaded }
         if (todo.isEmpty()) return null
         return Work.launch(L("Descargando: ", "Downloading: ") + n.title) { t ->
+            val pr = Progress(t)
+            t.render = { pr.render() }
             val sem = Semaphore(Prefs.parallel.coerceIn(1, 8))
-            val done = AtomicInteger()
             val failed = mutableListOf<String>()
+            pr.phase(L("Descargando capítulos de ", "Downloading chapters from ") + (Sources.get(n.sourceId)?.name ?: n.sourceId), todo.size)
             withContext(Dispatchers.IO) {
                 todo.map { i ->
                     async {
                         sem.withPermit {
                             if (!isActive) return@withPermit
                             val c = chs[i]
-                            try { fetchChapter(n, c.path, true) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                                synchronized(failed) { failed += c.name }
+                            val t0 = System.currentTimeMillis()
+                            try {
+                                fetchChapter(n, c.path, true) { k, why -> pr.note(c.path, "↻ " + L("Reintento $k/3 de «${c.name}»: ", "Retry $k/3 of \"${c.name}\": ") + why.take(70)) }
+                            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                synchronized(failed) { failed += c.name + ": " + (e.message ?: "") }
                                 ErrorLog.note("Descarga ${n.title}", "${c.name}: ${e.message}")
                             }
-                            val k = done.incrementAndGet()
-                            Work.report(t, "$k / ${todo.size} · ${c.name}", k.toFloat() / todo.size)
+                            pr.clear(c.path)
+                            pr.step(c.name, System.currentTimeMillis() - t0)
                         }
                     }
                 }.awaitAll()
             }
             Library.flushDirty()
-            if (failed.isEmpty()) L("${todo.size} capítulos descargados", "${todo.size} chapters downloaded")
-            else L("${todo.size - failed.size} descargados, ${failed.size} con error", "${todo.size - failed.size} downloaded, ${failed.size} failed") +
+            val time = L(" en ", " in ") + fmtTime(System.currentTimeMillis() - t.startedAt)
+            if (failed.isEmpty()) L("${todo.size} capítulos descargados", "${todo.size} chapters downloaded") + time
+            else L("${todo.size - failed.size} descargados, ${failed.size} con error", "${todo.size - failed.size} downloaded, ${failed.size} failed") + time +
                 "\n" + failed.take(10).joinToString("\n")
         }
     }
@@ -232,7 +316,10 @@ object Downloads {
             val errors = mutableListOf<String>()
             list.forEachIndexed { i, key ->
                 val n = Library.get(key) ?: return@forEachIndexed
-                Work.report(t, "${i + 1} / ${list.size} · ${n.title}", i.toFloat() / list.size.coerceAtLeast(1))
+                Work.report(t, L("Revisando ", "Checking ") + "${i + 1} / ${list.size}: ${n.title}\n" + L("Fuente: ", "Source: ") +
+                    (Sources.get(n.sourceId)?.name ?: n.sourceId) + "\n" + L("Transcurrido ", "Elapsed ") + fmtTime(System.currentTimeMillis() - t.startedAt) +
+                    (if (errors.isNotEmpty()) "\n⚠ " + L("${errors.size} con error hasta ahora", "${errors.size} failed so far") else ""),
+                    i.toFloat() / list.size.coerceAtLeast(1))
                 try {
                     val src = Sources.get(n.sourceId) ?: error("sin fuente")
                     val before = Library.chapters(key).size
@@ -284,37 +371,74 @@ object Exporter {
             val lang = Prefs.targetLang
             val out = ArrayList<Chapter>()
             val sem = Semaphore(Prefs.parallel.coerceIn(1, 8))
-            val done = AtomicInteger()
             val results = arrayOfNulls<Chapter>(range.size)
             val failed = mutableListOf<String>()
+            val pr = Progress(t)
+            t.render = { pr.render() }
+            val srcName = Sources.get(n.sourceId)?.name ?: n.sourceId
+
+            // Fase 1: capítulos que faltan por descargar.
+            val missing = range.filter { !Library.isDownloaded(n.key, chs[it].path) }
+            val texts = HashMap<Int, List<String>>()
+            pr.phase(if (missing.isEmpty()) L("Todos los capítulos ya estaban guardados", "All chapters already saved")
+                else L("Descargando ${missing.size} capítulos de $srcName (${range.size - missing.size} ya guardados)",
+                    "Downloading ${missing.size} chapters from $srcName (${range.size - missing.size} already saved)"),
+                missing.size, 0f, if (translate) 0.45f else 0.9f)
             withContext(Dispatchers.IO) {
                 range.mapIndexed { k, i ->
                     async {
                         sem.withPermit {
                             val c = chs[i]
+                            val wasMissing = i in missing
+                            val t0 = System.currentTimeMillis()
                             try {
-                                var paras = fetchChapter(n, c.path, true).filter { !it.startsWith(IMG) }
-                                var title = c.name
-                                if (translate) {
-                                    val cached = Library.loadTranslation(n.key, c.path, lang)
-                                    paras = cached ?: Translator.translate(paras, "auto", lang).also {
-                                        Library.saveTranslation(n.key, c.path, lang, it)
-                                    }
-                                    title = try { Translator.translate(listOf(title), "auto", lang).firstOrNull() ?: title } catch (e: Exception) { title }
-                                }
-                                results[k] = Chapter(title, paras)
+                                val p = fetchChapter(n, c.path, true) { a, why ->
+                                    pr.note(c.path, "↻ " + L("Reintento $a/3 de «${c.name}»: ", "Retry $a/3 of \"${c.name}\": ") + why.take(70))
+                                }.filter { !it.startsWith(IMG) }
+                                synchronized(texts) { texts[k] = p }
                             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                                 synchronized(failed) { failed += c.name }
                                 results[k] = Chapter(c.name, listOf(L("[No se pudo obtener este capítulo: ", "[Could not get this chapter: ") + e.message + "]"))
                             }
-                            val d = done.incrementAndGet()
-                            Work.report(t, "$d / ${range.size}", d.toFloat() / (range.size + 1))
+                            pr.clear(c.path)
+                            if (wasMissing) pr.step(c.name, System.currentTimeMillis() - t0)
                         }
                     }
                 }.awaitAll()
             }
+
+            // Fase 2: traducción (usa las traducciones ya guardadas).
+            if (translate) {
+                val toTranslate = texts.keys.filter { Library.loadTranslation(n.key, chs[range[it]].path, lang) == null }
+                pr.phase(L("Traduciendo ${toTranslate.size} capítulos a ${langName(lang)} (${texts.size - toTranslate.size} ya traducidos)",
+                    "Translating ${toTranslate.size} chapters to ${langName(lang)} (${texts.size - toTranslate.size} already translated)"),
+                    toTranslate.size, 0.45f, 0.92f, translating = true)
+            }
+            withContext(Dispatchers.IO) {
+                texts.keys.sorted().map { k ->
+                    async {
+                        sem.withPermit {
+                            val c = chs[range[k]]
+                            var paras = texts[k]!!
+                            var title = c.name
+                            if (translate) {
+                                val t0 = System.currentTimeMillis()
+                                val cached = Library.loadTranslation(n.key, c.path, lang)
+                                try {
+                                    paras = cached ?: Translator.translate(paras, "auto", lang).also { Library.saveTranslation(n.key, c.path, lang, it) }
+                                    title = try { Translator.translate(listOf(title), "auto", lang).firstOrNull() ?: title } catch (e: Exception) { title }
+                                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                    synchronized(failed) { failed += c.name + L(" (sin traducir)", " (untranslated)") }
+                                }
+                                if (cached == null) pr.step(c.name, System.currentTimeMillis() - t0)
+                            }
+                            results[k] = Chapter(title, paras)
+                        }
+                    }
+                }.awaitAll()
+            }
+            pr.phase(L("Creando el archivo ${if (manual) "DOCX" else format.uppercase()}…", "Building ${if (manual) "DOCX" else format.uppercase()} file…"), 0, 0.95f, 1f)
             results.forEach { if (it != null) out += it }
-            Work.report(t, L("Creando archivo…", "Building file…"), 0.97f)
             val cover = n.cover?.let { Covers.normalize(Http.bytes(it)) }
             var summary = n.summary
             var title = n.title
@@ -345,6 +469,7 @@ object Exporter {
                 }
             }
             L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + "$name.$format" +
-                (if (failed.isNotEmpty()) "\n" + L("Capítulos con error: ", "Failed chapters: ") + failed.size else "")
+                L(" · tardó ", " · took ") + fmtTime(System.currentTimeMillis() - t.startedAt) +
+                (if (failed.isNotEmpty()) "\n" + L("Capítulos con error: ", "Failed chapters: ") + failed.size + "\n" + failed.take(8).joinToString("\n") else "")
         }
 }

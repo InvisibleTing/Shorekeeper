@@ -130,6 +130,10 @@ object Translator {
     @Volatile var provider = "google"
         set(v) { field = v; edgeFails = 0; edgeError = "" }
     @Volatile var lastError = ""
+    /** Para explicar esperas al usuario: reintentos y uso del traductor del teléfono. */
+    @Volatile var retries = 0
+    @Volatile var lastLocalAt = 0L
+    fun waitSeconds(): Int = ((cooldownUntil - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
     @Volatile var edgeError = ""
     @Volatile private var edgeToken: String? = null
     @Volatile private var edgeFails = 0
@@ -259,6 +263,7 @@ object Translator {
             } catch (e: Exception) {
                 last = e
                 lastError = "${e.javaClass.simpleName}: ${e.message}"
+                retries++
                 val pause = 2000L * (attempt + 1) * (attempt + 1)      // 2s, 8s, 18s…
                 if (e.message?.contains("429") == true) {
                     backoff = if (backoff == 0L) 20_000L else minOf(backoff * 2, 120_000L)
@@ -296,6 +301,7 @@ object Translator {
         }
 
     private suspend fun mlkit(text: String, src: String, tgt: String): String {
+        lastLocalAt = System.currentTimeMillis()
         val s = TranslateLanguage.fromLanguageTag((if (src == "auto") "en" else src).substringBefore('-'))
             ?: TranslateLanguage.ENGLISH
         val t = TranslateLanguage.fromLanguageTag(tgt.substringBefore('-')) ?: TranslateLanguage.SPANISH

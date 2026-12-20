@@ -134,7 +134,7 @@ private fun TasksTab() {
                         if (t.progress > 0f) LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth())
                         else LinearProgressIndicator(Modifier.fillMaxWidth())
                         Gap(4)
-                        Text(t.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(t.text, style = MaterialTheme.typography.bodySmall)
                         TextButton(onClick = { t.job?.cancel() }) { Text(L("Cancelar", "Cancel")) }
                     } else {
                         Gap(4)
