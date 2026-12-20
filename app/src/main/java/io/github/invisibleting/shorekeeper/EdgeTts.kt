@@ -32,9 +32,10 @@ data class Voice(val id: String, val locale: String, val gender: String, val nam
  */
 object EdgeTts {
     private const val TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-    private const val CHROMIUM = "130.0.2849.68"
+    private const val CHROMIUM = "143.0.3650.75"
+    private const val GEC_VERSION = "2-$CHROMIUM"
     private const val BASE = "speech.platform.bing.com/consumer/speech/synthesize/readaloud"
-    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0"
+    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
     private val muid = UUID.randomUUID().toString().replace("-", "").uppercase()
 
     /** Voces de respaldo si no se puede descargar la lista. */
@@ -53,11 +54,17 @@ object EdgeTts {
 
     @Volatile var voices: List<Voice> = FALLBACK
 
-    private fun gec(): String {
-        var ticks = System.currentTimeMillis() / 1000L + 11644473600L
-        ticks -= ticks % 300
-        val s = "${ticks * 10_000_000L}$TOKEN"
-        return MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02X".format(it) }
+    /** Token Sec-MS-GEC v2 (ver EdgeGec.java), con corrección de reloj. */
+    private fun gec(): String = EdgeGec.now()
+
+    /** Si el servidor responde 403, ajusta la hora con su fecha (el reloj del teléfono puede ir desfasado). */
+    private fun adjustClock(response: Response?): Boolean {
+        val date = response?.header("Date") ?: return false
+        val server = try {
+            SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).parse(date)?.time
+        } catch (e: Exception) { null } ?: return false
+        EdgeGec.skewSeconds += (server - System.currentTimeMillis()) / 1000.0 - EdgeGec.skewSeconds
+        return true
     }
 
     private fun stamp(): String = SimpleDateFormat("EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'", Locale.US)
@@ -73,7 +80,7 @@ object EdgeTts {
 
     /** Descarga la lista completa de voces (cientos, en todos los idiomas). */
     suspend fun loadVoices(): List<Voice> = withContext(Dispatchers.IO) {
-        val url = "https://$BASE/voices/list?trustedclienttoken=$TOKEN&Sec-MS-GEC=${gec()}&Sec-MS-GEC-Version=1-$CHROMIUM"
+        val url = "https://$BASE/voices/list?trustedclienttoken=$TOKEN&Sec-MS-GEC=${gec()}&Sec-MS-GEC-Version=$GEC_VERSION"
         val req = Request.Builder().url(url).header("User-Agent", UA)
             .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold").build()
         Http.client.newCall(req).execute().use { r ->
@@ -96,16 +103,22 @@ object EdgeTts {
      */
     suspend fun synth(text: String, voice: String, rate: Float, pitch: Int, volume: Int, words: Boolean = true): EdgeAudio =
         withContext(Dispatchers.IO) {
-            val url = "wss://$BASE/edge/v1?TrustedClientToken=$TOKEN&Sec-MS-GEC=${gec()}&Sec-MS-GEC-Version=1-$CHROMIUM" +
+            synthOnce(text, voice, rate, pitch, volume, words, retry = true)
+        }
+
+    private suspend fun synthOnce(text: String, voice: String, rate: Float, pitch: Int, volume: Int, words: Boolean, retry: Boolean): EdgeAudio {
+            val url = "wss://$BASE/edge/v1?TrustedClientToken=$TOKEN&Sec-MS-GEC=${gec()}&Sec-MS-GEC-Version=$GEC_VERSION" +
                 "&ConnectionId=${UUID.randomUUID().toString().replace("-", "")}"
             val req = Request.Builder().url(url)
                 .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
                 .header("User-Agent", UA).header("Pragma", "no-cache").header("Cache-Control", "no-cache")
-                .header("Accept-Language", "en-US,en;q=0.9").header("Cookie", "muid=$muid;")
+                .header("Accept-Language", "en-US,en;q=0.9").header("Accept-Encoding", "gzip, deflate, br, zstd")
+                .header("Cookie", "muid=$muid;")
                 .build()
             val audio = ByteArrayOutputStream()
             val marks = ArrayList<WordMark>()
             val done = CompletableDeferred<Unit>()
+            var failResponse: Response? = null
             val ratePct = ((rate - 1f) * 100f).toInt().coerceIn(-50, 200)
             val ws = Http.client.newWebSocket(req, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -146,14 +159,23 @@ object EdgeTts {
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    failResponse = response
                     done.completeExceptionally(IllegalStateException("Edge: " + (response?.code?.let { "HTTP $it" } ?: t.message)))
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { done.complete(Unit) }
             })
-            try { withTimeout(45_000) { done.await() } } finally { ws.cancel() }
+            try { withTimeout(45_000) { done.await() } }
+            catch (e: IllegalStateException) {
+                // 403: casi siempre es el reloj; se corrige con la hora del servidor y se intenta una vez más.
+                if (retry && failResponse?.code == 403 && adjustClock(failResponse)) {
+                    ws.cancel()
+                    return synthOnce(text, voice, rate, pitch, volume, words, retry = false)
+                }
+                throw e
+            } finally { ws.cancel() }
             val bytes = synchronized(audio) { audio.toByteArray() }
             if (bytes.isEmpty()) error(L("Edge no devolvió audio", "Edge returned no audio"))
-            EdgeAudio(bytes, marks)
-        }
+            return EdgeAudio(bytes, marks)
+    }
 }

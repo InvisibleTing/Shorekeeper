@@ -421,6 +421,7 @@ private fun Credits() {
         "OkHttp, Jsoup, Coil, ML Kit, Jetpack Compose" to "Apache-2.0 / MIT",
         "sherpa-onnx (Apache-2.0), piper-phonemize, voces Piper" to L("Voces sin internet. Cada voz tiene su propia licencia (ver su carpeta).", "Offline voices. Each voice has its own license (see its folder)."),
         "pdfbox-android (Apache-2.0)" to L("Lectura de PDF.", "PDF reading."),
+        "edge-tts (LGPL-3.0)" to L("Referencia para conectar con las voces de Microsoft Edge (token Sec-MS-GEC).", "Reference for Microsoft Edge voices (Sec-MS-GEC token)."),
         "Lora (SIL OFL 1.1)" to L("Fuente serif de títulos y lectura.", "Serif font for titles and reading."),
     )
     items.forEach { (a, b) ->
