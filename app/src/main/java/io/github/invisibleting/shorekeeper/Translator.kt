@@ -26,7 +26,12 @@ import org.json.JSONArray
 object Translator {
     private const val CHUNK = 5000
 
-    suspend fun translate(paragraphs: List<String>, src: String, tgt: String): List<String> {
+    /** Entrada principal: con IA si está activada (con respaldo clásico), si no Google/Microsoft. */
+    suspend fun translate(paragraphs: List<String>, src: String, tgt: String): List<String> =
+        if (AiTranslator.ready()) AiTranslator.translate(paragraphs, src, tgt) { translateClassic(it, src, tgt) }
+        else translateClassic(paragraphs, src, tgt)
+
+    suspend fun translateClassic(paragraphs: List<String>, src: String, tgt: String): List<String> {
         val out = mutableListOf<String>()
         for (chunk in chunk(paragraphs)) {
             val text = chunk.joinToString("\n")

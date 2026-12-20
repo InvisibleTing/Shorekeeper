@@ -231,6 +231,8 @@ class Progress(val task: Task) {
         }
         // Por qué tarda
         if (translating) {
+            if (AiTranslator.ready() && AiTranslator.status.isNotBlank()) sb.append("\n🤖 ").append(AiTranslator.status)
+            if (AiTranslator.ready() && now - AiTranslator.lastSwitchAt < 30_000) sb.append("\n⇄ ").append(L("Cambio de IA — ", "AI switched — ")).append(AiTranslator.lastSwitch)
             val w = Translator.waitSeconds()
             if (w > 0) sb.append("\n⏳ ").append(L("Google limitó las traducciones por ir muy rápido; reanuda en $w s",
                 "Google is rate-limiting translations; resuming in $w s"))

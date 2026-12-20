@@ -185,15 +185,106 @@ private fun TranslationSettings() {
     Text(L("En el lector, el botón «Traducir» cambia entre original y traducción. Las traducciones de novelas en tu biblioteca se guardan para no repetirlas.",
         "In the reader, \"Translate\" switches between original and translation. Translations of library novels are saved."),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (Prefs.advanced) {
-        Gap(12)
-        Text(L("Motor (avanzado)", "Engine (advanced)"), style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(Prefs.translator == "google", { Prefs.setTranslator("google") }, { Text("Google") })
-            FilterChip(Prefs.translator == "edge", { Prefs.setTranslator("edge") }, { Text("Microsoft") })
+    Gap(12)
+    Text(L("Motor de traducción", "Translation engine"), style = MaterialTheme.typography.labelLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(Prefs.translator == "google", { Prefs.setTranslator("google") }, { Text("Google") })
+        FilterChip(Prefs.translator == "edge", { Prefs.setTranslator("edge") }, { Text("Microsoft") })
+        FilterChip(Prefs.translator == "ai", { Prefs.setTranslator("ai") }, { Text(L("IA", "AI")) })
+    }
+    Text(when (Prefs.translator) {
+        "ai" -> L("Cadena: tus IA en orden → Google → traductor del teléfono. Si una IA llega a su límite, sigue la siguiente sin detenerse.",
+            "Chain: your AIs in order → Google → on-device translator. If one AI hits its limit, the next one continues.")
+        "edge" -> L("Microsoft, con respaldo de Google y del traductor del teléfono.", "Microsoft, backed by Google and the on-device translator.")
+        else -> L("Google, con respaldo del traductor del teléfono (ML Kit).", "Google, backed by the on-device translator (ML Kit).")
+    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (Prefs.translator == "ai") AiProvidersSection()
+}
+
+@Composable
+private fun AiProvidersSection() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf<AiProvider?>(null) }
+    var tick by remember { mutableIntStateOf(0) }
+    Gap(12)
+    if (AiTranslator.active().isEmpty()) Text(L("⚠ Activa al menos una IA con su clave. Mientras tanto se usa Google.",
+        "⚠ Enable at least one AI with its key. Google is used meanwhile."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    Text(L("Orden de uso (la primera activa se usa primero)", "Order of use (first active one goes first)"), style = MaterialTheme.typography.labelLarge)
+    AiTranslator.providers.forEachIndexed { i, p ->
+        val state = remember(tick, p) { AiTranslator.stateOf(p.id) }
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { editing = p }, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${i + 1}. ${p.name}", style = MaterialTheme.typography.titleSmall)
+                Text(when {
+                    p.key.isBlank() -> L("Sin clave · toca para configurar", "No key · tap to set up")
+                    else -> p.model + if (state.isNotBlank()) " · $state" else ""
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            }
+            TextButton(onClick = { AiTranslator.move(p.id, -1) }, enabled = i > 0) { Text("↑") }
+            TextButton(onClick = { AiTranslator.move(p.id, 1) }, enabled = i < AiTranslator.providers.size - 1) { Text("↓") }
+            androidx.compose.material3.Switch(p.enabled, { v ->
+                if (v && p.key.isBlank()) editing = p else AiTranslator.update(p.copy(enabled = v))
+            })
         }
-        Text(L("Si falla, se usa ML Kit en el teléfono (descarga el idioma la primera vez).",
-            "If it fails, on-device ML Kit is used (downloads the language the first time)."), style = MaterialTheme.typography.bodySmall)
+    }
+    TextButton(onClick = { tick++ }) { Text(L("Actualizar estado", "Refresh status")) }
+    Text(L("Las claves se guardan solo en este teléfono. Gemini, Groq, OpenRouter y Mistral tienen planes gratuitos con límites; DeepSeek es de pago muy barato.",
+        "Keys stay on this phone only. Gemini, Groq, OpenRouter and Mistral have free plans with limits; DeepSeek is cheap paid."),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    editing?.let { p0 ->
+        var key by remember(p0.id) { mutableStateOf(p0.key) }
+        var model by remember(p0.id) { mutableStateOf(p0.model) }
+        var base by remember(p0.id) { mutableStateOf(p0.baseUrl) }
+        var result by remember(p0.id) { mutableStateOf("") }
+        var testing by remember(p0.id) { mutableStateOf(false) }
+        fun current() = p0.copy(key = key.trim(), model = model.trim(), baseUrl = base.trim())
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(p0.name) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (p0.keyUrl.isNotBlank()) {
+                        Text(L("1. Crea tu clave gratis en su página (inicia sesión allí).", "1. Create your free key on its page (sign in there)."),
+                            style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { ManualTranslate.open(ctx, p0.keyUrl) }) { Text(L("Abrir página de claves", "Open keys page")) }
+                        Text(L("2. Cópiala y pégala aquí.", "2. Copy it and paste it here."), style = MaterialTheme.typography.bodySmall)
+                        Gap(6)
+                    }
+                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(L("Clave (API key)", "API key")) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    Gap(6)
+                    OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(L("Modelo", "Model")) })
+                    if (p0.id == "custom") {
+                        Gap(6)
+                        OutlinedTextField(base, { base = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(L("Dirección base (…/v1)", "Base URL (…/v1)")) })
+                    }
+                    Gap(8)
+                    OutlinedButton(enabled = !testing && key.isNotBlank() && model.isNotBlank(), onClick = {
+                        testing = true; result = ""
+                        scope.launch { result = AiTranslator.test(current()); testing = false }
+                    }) { Text(if (testing) L("Probando…", "Testing…") else L("Probar", "Test")) }
+                    if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodySmall,
+                        color = if (result.startsWith("✓")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val c = current()
+                    AiTranslator.update(c.copy(enabled = c.key.isNotBlank() && c.model.isNotBlank()))
+                    editing = null
+                }) { Text(L("Guardar y activar", "Save and enable")) }
+            },
+            dismissButton = {
+                Row {
+                    if (p0.key.isNotBlank()) TextButton(onClick = { AiTranslator.update(p0.copy(key = "", enabled = false)); editing = null }) {
+                        Text(L("Borrar clave", "Remove key"), color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { editing = null }) { Text(L("Cancelar", "Cancel")) }
+                }
+            },
+        )
     }
 }
 

@@ -21,6 +21,7 @@ class App : Application() {
         Prefs.init(this)
         ErrorLog.init(this)
         Library.init(this)
+        AiTranslator.load()
         Sources.init(this)
     }
 
