@@ -161,6 +161,70 @@ Return EVERY paragraph with its same marker, in the same order, one per line. Ou
         }
     }
 
+    /** Lista los modelos que la clave puede usar. */
+    fun listModels(p: AiProvider): List<String> {
+        val req = if (p.kind == "gemini")
+            Request.Builder().url("${p.baseUrl.trimEnd('/')}/models?pageSize=200").header("x-goog-api-key", p.key).build()
+        else Request.Builder().url("${p.baseUrl.trimEnd('/')}/models").header("Authorization", "Bearer ${p.key}").build()
+        http.newCall(req).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw AiError(r.code, "HTTP ${r.code}")
+            val o = JSONObject(text)
+            val out = ArrayList<String>()
+            if (p.kind == "gemini") {
+                val arr = o.optJSONArray("models") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val m = arr.getJSONObject(i)
+                    val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
+                    if (methods.contains("generateContent")) out += m.optString("name").removePrefix("models/")
+                }
+            } else {
+                val arr = o.optJSONArray("data") ?: JSONArray()
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let { out += it }
+            }
+            return out.filterNot { id -> BAD.any { id.contains(it, true) } }
+        }
+    }
+
+    private val BAD = listOf("embed", "whisper", "tts", "audio", "image", "vision", "guard", "moderation", "transcribe", "realtime", "search", "aqa", "veo", "imagen", "learnlm", "robotics", "computer-use", "live")
+
+    /** Elige el mejor modelo de la lista para traducir (rápido, bueno y gratuito si se puede). */
+    fun bestModel(p: AiProvider, models: List<String>): String? {
+        if (models.isEmpty()) return null
+        val prefs = when (p.id) {
+            "gemini" -> listOf("flash", "pro")
+            "groq" -> listOf("llama-3.3-70b", "llama-4-maverick", "gpt-oss-120b", "kimi", "qwen", "llama-4-scout", "70b", "llama")
+            "openrouter" -> listOf("deepseek-chat", "deepseek-v3", "gemini", "llama-3.3-70b", "qwen", "llama")
+            "mistral" -> listOf("mistral-small-latest", "mistral-medium-latest", "mistral-large-latest", "small")
+            "deepseek" -> listOf("deepseek-chat")
+            else -> listOf("chat", "instruct")
+        }
+        fun score(id: String): Int {
+            var sc = 0
+            prefs.forEachIndexed { i, k -> if (id.contains(k, true)) sc = maxOf(sc, 100 - i * 10) }
+            if (p.id == "openrouter" && id.endsWith(":free")) sc += 50
+            if (id.contains("lite", true) || id.contains("preview", true) || id.contains("exp", true)) sc -= 15
+            if (id.contains("thinking", true) || id.contains("reason", true) || id.contains("r1", true)) sc -= 30
+            Regex("(\\d+)\\.(\\d+)").find(id)?.let { sc += (it.groupValues[1].toIntOrNull() ?: 0) * 2 }   // versiones más nuevas
+            return sc
+        }
+        return models.maxByOrNull { score(it) }
+    }
+
+    /** Si el modelo ya no existe, busca otro y lo guarda. Devuelve el proveedor actualizado o null. */
+    private fun repairModel(p: AiProvider): AiProvider? = try {
+        val m = bestModel(p, listModels(p))
+        if (m != null && m != p.model) {
+            val np = p.copy(model = m)
+            val i = providers.indexOfFirst { it.id == p.id }
+            if (i >= 0) providers[i] = np
+            save()
+            lastSwitch = L("${p.name}: el modelo «${p.model}» ya no existe; cambiado a «$m»", "${p.name}: model \"${p.model}\" is gone; switched to \"$m\"")
+            lastSwitchAt = System.currentTimeMillis()
+            np
+        } else null
+    } catch (e: Exception) { null }
+
     private val MARK = Regex("^\\s*\\[\\[(\\d+)]]\\s?")
 
     /** Devuelve los párrafos traducidos en el mismo orden, o null si la respuesta no cuadra. */
@@ -211,11 +275,19 @@ Return EVERY paragraph with its same marker, in the same order, one per line. Ou
     /** Traduce un trozo con la primera IA disponible; null si ninguna pudo. */
     private fun translateChunk(chunk: List<String>, tgt: String): List<String>? {
         val user = chunk.mapIndexed { i, s -> "[[${i + 1}]] ${s.replace('\n', ' ')}" }.joinToString("\n")
-        for (p in active()) {
-            if ((cooldown[p.id] ?: 0L) > System.currentTimeMillis()) continue
-            status = L("Traduciendo con ", "Translating with ") + p.name
+        for (p0 in active()) {
+            if ((cooldown[p0.id] ?: 0L) > System.currentTimeMillis()) continue
+            var p = p0
+            status = L("Traduciendo con ", "Translating with ") + p.name + " (" + p.model + ")"
             try {
-                val res = parse(call(p, prompt(tgt), user), chunk.size)
+                val res = try { parse(call(p, prompt(tgt), user), chunk.size) } catch (e: AiError) {
+                    // Modelo retirado o inexistente: se busca uno nuevo y se reintenta una vez.
+                    if (e.code == 404 || (e.code == 400 && (e.message ?: "").contains("model", true))) {
+                        p = repairModel(p) ?: throw e
+                        status = L("Traduciendo con ", "Translating with ") + p.name + " (" + p.model + ")"
+                        parse(call(p, prompt(tgt), user), chunk.size)
+                    } else throw e
+                }
                 if (res != null) return res
                 pause(p, AiError(0, L("no devolvió todos los párrafos", "didn't return every paragraph")))
             } catch (e: CancellationException) { throw e } catch (e: Exception) { pause(p, e) }
@@ -242,11 +314,24 @@ Return EVERY paragraph with its same marker, in the same order, one per line. Ou
         }
 
     /** Prueba una IA con una frase corta (botón «Probar» en Ajustes). */
-    suspend fun test(p: AiProvider): String = withContext(Dispatchers.IO) {
+    /** Devuelve (resultado, modelo que funcionó). Si el modelo no existe, elige otro automáticamente. */
+    suspend fun test(p: AiProvider): Pair<String, String> = withContext(Dispatchers.IO) {
+        val sample = "[[1]] The moonlight fell softly on the quiet shore."
         try {
-            val r = parse(call(p, prompt(Prefs.targetLang), "[[1]] The moonlight fell softly on the quiet shore."), 1)
+            val r = parse(call(p, prompt(Prefs.targetLang), sample), 1)
             cooldown.remove(p.id); reason.remove(p.id)
-            "✓ " + (r?.firstOrNull() ?: L("respondió, pero en otro formato", "answered in another format"))
-        } catch (e: Exception) { "✗ " + (e.message ?: "error") }
+            ("✓ " + (r?.firstOrNull() ?: L("respondió, pero en otro formato", "answered in another format"))) to p.model
+        } catch (e: AiError) {
+            if (e.code == 404 || e.code == 400) {
+                val m = try { bestModel(p, listModels(p)) } catch (e2: Exception) { null }
+                if (m != null && m != p.model) {
+                    try {
+                        val r = parse(call(p.copy(model = m), prompt(Prefs.targetLang), sample), 1)
+                        return@withContext ("✓ " + L("Modelo cambiado a «$m»: ", "Model changed to \"$m\": ") + (r?.firstOrNull() ?: "")) to m
+                    } catch (e3: Exception) { return@withContext ("✗ " + (e3.message ?: "error")) to p.model }
+                }
+            }
+            ("✗ " + (e.message ?: "error")) to p.model
+        } catch (e: Exception) { ("✗ " + (e.message ?: "error")) to p.model }
     }
 }

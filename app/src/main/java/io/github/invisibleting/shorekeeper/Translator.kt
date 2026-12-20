@@ -247,18 +247,35 @@ object Translator {
         error("Bing: respuesta inválida")
     }
 
+    /** Google y Microsoft se respaldan entre sí: si el elegido falla, se prueba el otro al momento. */
     private suspend fun provide(text: String, src: String, tgt: String): String {
-        if (provider == "edge" && edgeFails < 3) {
+        val edgeFirst = provider == "edge"
+        var first: Exception? = null
+        if (edgeFirst && edgeFails < 3) {
+            try { return edge(text, src, tgt).also { edgeFails = 0; edgeError = "" } }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { edgeFails++; edgeError = "${e.javaClass.simpleName}: ${e.message}"; first = e }
+        }
+        try { return google(text, src, tgt) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { if (first == null) first = e }
+        if (!edgeFirst) {
             try { return edge(text, src, tgt).also { edgeFails = 0; edgeError = "" } }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { edgeFails++; edgeError = "${e.javaClass.simpleName}: ${e.message}" }
         }
-        return google(text, src, tgt)
+        throw first ?: IllegalStateException("Google y Microsoft fallaron")
+    }
+
+    private fun retryable(e: Exception): Boolean {
+        val m = e.message ?: return true
+        val code = Regex("HTTP (\\d{3})").find(m)?.groupValues?.get(1)?.toIntOrNull() ?: return true
+        return code == 429 || code >= 500
     }
 
     private suspend fun googleWithRetry(text: String, src: String, tgt: String): String {
         var last: Exception? = null
-        for (attempt in 0 until 5) {
+        for (attempt in 0 until 4) {
             try {
                 val wait = cooldownUntil - System.currentTimeMillis()
                 if (wait > 0) delay(wait)
@@ -269,7 +286,9 @@ object Translator {
                 last = e
                 lastError = "${e.javaClass.simpleName}: ${e.message}"
                 retries++
-                val pause = 2000L * (attempt + 1) * (attempt + 1)      // 2s, 8s, 18s…
+                // Un error que no se arregla esperando (405, 400…) no se reintenta: pasa al siguiente respaldo.
+                if (!retryable(e)) break
+                val pause = 2000L * (attempt + 1)
                 if (e.message?.contains("429") == true) {
                     backoff = if (backoff == 0L) 20_000L else minOf(backoff * 2, 120_000L)
                     cooldownUntil = maxOf(cooldownUntil, System.currentTimeMillis() + backoff)
@@ -281,28 +300,55 @@ object Translator {
         throw last ?: IllegalStateException("Fallo de traducción")
     }
 
+    /** Google dejó de aceptar POST en algunos casos (HTTP 405): entonces se piden trozos cortos por GET. */
+    @Volatile private var postBroken = false
+
+    private fun googleRequest(text: String, src: String, tgt: String, useGet: Boolean, alt: Boolean): String {
+        val url = (if (alt) "https://translate.google.com/translate_a/single" else "https://translate.googleapis.com/translate_a/single").toHttpUrl().newBuilder()
+            .addQueryParameter("client", "gtx")
+            .addQueryParameter("sl", src)
+            .addQueryParameter("tl", tgt)
+            .addQueryParameter("dt", "t")
+            .apply { if (useGet) addQueryParameter("q", text) }
+            .build()
+        val req = Request.Builder().url(url)
+            .header("User-Agent", Http.UA)
+            .apply { if (useGet) get() else post(FormBody.Builder().add("q", text).build()) }
+            .build()
+        Http.client.newCall(req).execute().use {
+            if (!it.isSuccessful) error("Google HTTP ${it.code}")
+            val arr = JSONArray(it.body!!.string()).getJSONArray(0)
+            val sb = StringBuilder()
+            for (i in 0 until arr.length()) sb.append(arr.getJSONArray(i).optString(0, ""))
+            return sb.toString()
+        }
+    }
+
+    private fun shortPieces(text: String, max: Int = 1500): List<String> {
+        val out = ArrayList<String>(); val cur = StringBuilder()
+        for (line in text.split("\n")) {
+            if (cur.isNotEmpty() && cur.length + line.length + 1 > max) { out += cur.toString(); cur.setLength(0) }
+            if (line.length > max) { line.chunked(max).forEach { out += it }; continue }
+            if (cur.isNotEmpty()) cur.append('\n')
+            cur.append(line)
+        }
+        if (cur.isNotEmpty()) out += cur.toString()
+        return out
+    }
+
     private suspend fun google(text: String, src: String, tgt: String): String =
         withContext(Dispatchers.IO) {
-            val getAlt = useAlt && text.length <= 3500
-            val url = (if (getAlt) "https://translate.google.com/translate_a/single" else "https://translate.googleapis.com/translate_a/single").toHttpUrl().newBuilder()
-                .addQueryParameter("client", "gtx")
-                .addQueryParameter("sl", src)
-                .addQueryParameter("tl", tgt)
-                .addQueryParameter("dt", "t")
-                .apply { if (getAlt) addQueryParameter("q", text) }
-                .build()
-            val req = Request.Builder().url(url)
-                .header("User-Agent", Http.UA)
-                .apply { if (getAlt) get() else post(FormBody.Builder().add("q", text).build()) }
-                .build()
-            Http.client.newCall(req).execute().use {
-                if (!it.isSuccessful) error("Google HTTP ${it.code}")
-                backoff = 0L
-                val arr = JSONArray(it.body!!.string()).getJSONArray(0)
-                val sb = StringBuilder()
-                for (i in 0 until arr.length()) sb.append(arr.getJSONArray(i).optString(0, ""))
-                sb.toString()
-            }
+            val r = if (!postBroken && text.length > 1500) {
+                try { googleRequest(text, src, tgt, useGet = false, alt = false) }
+                catch (e: IllegalStateException) {
+                    if (e.message?.contains("405") == true || e.message?.contains("411") == true) {
+                        postBroken = true
+                        shortPieces(text).joinToString("\n") { googleRequest(it, src, tgt, useGet = true, alt = useAlt) }
+                    } else throw e
+                }
+            } else shortPieces(text).joinToString("\n") { googleRequest(it, src, tgt, useGet = true, alt = useAlt) }
+            backoff = 0L
+            r
         }
 
     private suspend fun mlkit(text: String, src: String, tgt: String): String {

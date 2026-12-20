@@ -263,8 +263,25 @@ private fun AiProvidersSection() {
                     Gap(8)
                     OutlinedButton(enabled = !testing && key.isNotBlank() && model.isNotBlank(), onClick = {
                         testing = true; result = ""
-                        scope.launch { result = AiTranslator.test(current()); testing = false }
+                        scope.launch { val (r, m) = AiTranslator.test(current()); result = r; model = m; testing = false }
                     }) { Text(if (testing) L("Probando…", "Testing…") else L("Probar", "Test")) }
+                    var models by remember(p0.id) { mutableStateOf<List<String>>(emptyList()) }
+                    var loadingModels by remember(p0.id) { mutableStateOf(false) }
+                    TextButton(enabled = !loadingModels && key.isNotBlank(), onClick = {
+                        loadingModels = true
+                        scope.launch {
+                            models = try {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AiTranslator.listModels(current()) }.sorted()
+                            } catch (e: Exception) { result = "✗ " + (e.message ?: "error"); emptyList() }
+                            loadingModels = false
+                        }
+                    }) { Text(if (loadingModels) L("Buscando modelos…", "Loading models…") else L("Ver modelos disponibles", "Show available models")) }
+                    if (models.isNotEmpty()) Column(Modifier.height(180.dp).verticalScroll(rememberScrollState())) {
+                        models.forEach { m ->
+                            Text((if (m == model) "✓ " else "") + m, Modifier.fillMaxWidth().clickable { model = m }.padding(vertical = 6.dp),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodySmall,
                         color = if (result.startsWith("✓")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                 }
