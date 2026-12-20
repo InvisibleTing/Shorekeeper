@@ -181,6 +181,7 @@ fun Root(showSplash: Boolean, sharedUrl: String?) {
             dismissButton = { TextButton(enabled = updating < 0f, onClick = { update = null }) { Text(L("Después", "Later")) } },
         )
     }
+    ManualTranslate.job?.let { if (!splash) ManualTranslateDialog(it) }
     if (!splash && versionNotes.isNotBlank()) {
         AlertDialog(
             onDismissRequest = { versionNotes = "" },

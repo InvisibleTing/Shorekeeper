@@ -1,0 +1,138 @@
+package io.github.invisibleting.shorekeeper
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
+import java.net.URLEncoder
+import java.util.zip.ZipInputStream
+
+/**
+ * Traducción manual con Google Traductor (como en Quetzal):
+ *  1. Shorekeeper crea un DOCX sin traducir en Descargas/Shorekeeper.
+ *  2. Lo subes a Google Traductor → Documentos y descargas el traducido.
+ *  3. «Importar traducido» lo convierte al formato elegido (EPUB, PDF o DOCX).
+ */
+class ManualJob(val key: String, val format: String, val savedAs: String, val chapters: Int)
+
+object ManualTranslate {
+    var job by mutableStateOf<ManualJob?>(null)
+    /** Último trabajo por novela, para importar más tarde. */
+    val last = HashMap<String, ManualJob>()
+
+    fun googleDocsUrl(): String = "https://translate.google.com/?sl=auto&tl=${Prefs.targetLang}&op=docs"
+
+    /** Página del capítulo traducida por Google (traducción web, fuera de la app). */
+    fun googleWebUrl(url: String): String =
+        "https://translate.google.com/translate?sl=auto&tl=${Prefs.targetLang}&u=" + URLEncoder.encode(url, "UTF-8")
+
+    fun open(ctx: Context, url: String) {
+        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (e: Exception) { toast(ctx, e.message ?: "") }
+    }
+
+    /** Lee el DOCX traducido: título, sinopsis y capítulos (cada «Título 1» es un capítulo). */
+    private fun parseDocx(bytes: ByteArray, expected: Int): Triple<String, String, List<Chapter>> {
+        var xml: String? = null
+        ZipInputStream(bytes.inputStream()).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                if (e.name == "word/document.xml") { xml = z.readBytes().toString(Charsets.UTF_8); break }
+            }
+        }
+        val doc = Jsoup.parse(xml ?: error(L("El archivo no es un DOCX válido", "Not a valid DOCX file")), "", Parser.xmlParser())
+        var title = ""
+        val sections = ArrayList<Pair<String, MutableList<String>>>()
+        for (p in doc.select("w|p")) {
+            val style = p.selectFirst("w|pStyle")?.attr("w:val").orEmpty()
+            val text = p.select("w|t").joinToString("") { it.wholeText() }.trim()
+            when {
+                style.equals("Title", true) -> if (title.isBlank()) title = text
+                style.equals("Heading1", true) ->
+                    sections += text to mutableListOf()
+                text.isNotEmpty() && sections.isNotEmpty() -> sections.last().second += text
+            }
+        }
+        require(sections.isNotEmpty()) { L("No encontré capítulos en el archivo traducido", "No chapters found in the translated file") }
+        // Los últimos «expected» apartados son los capítulos; antes están el índice y la sinopsis.
+        val chapters = sections.takeLast(minOf(expected, sections.size)).map { Chapter(it.first, it.second) }
+        val before = sections.dropLast(chapters.size)
+        val synopsis = if (before.size >= 2) before.first().second.joinToString("\n") else ""
+        return Triple(title, synopsis, chapters)
+    }
+
+    fun importTranslated(ctx: Context, uri: Uri, j: ManualJob): Task =
+        Work.launch(L("Importando traducción", "Importing translation")) { t ->
+            val n = Library.get(j.key) ?: error(L("La novela ya no está", "Novel no longer exists"))
+            Work.report(t, L("Leyendo el archivo…", "Reading file…"), 0.2f)
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error(L("No se pudo abrir", "Could not open"))
+            val (title0, synopsis, chapters) = parseDocx(bytes, j.chapters)
+            val title = title0.ifBlank { n.title }
+            Work.report(t, L("Creando archivo…", "Building file…"), 0.7f)
+            val cover = n.cover?.let { Covers.normalize(Http.bytes(it)) }
+            val link = Sources.get(n.sourceId)?.takeIf { it.kind != "local" }?.webUrl(n.path).orEmpty()
+            val name = safeFileName("$title (${Prefs.targetLang})")
+            when (j.format) {
+                "pdf" -> saveToDownloads(ctx, "$name.pdf", "application/pdf") { PdfBuilder.build(it, title, n.author, synopsis, cover, chapters, link) }
+                "docx" -> saveToDownloads(ctx, "$name.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+                    DocxBuilder.build(it, title, n.author, synopsis, cover, chapters, link)
+                }
+                else -> saveToDownloads(ctx, "$name.epub", "application/epub+zip") {
+                    EpubBuilder.build(it, title, n.author, Prefs.targetLang, cover, synopsis, chapters, link)
+                }
+            }
+            L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + "$name.${j.format}" +
+                "\n" + L("${chapters.size} capítulos", "${chapters.size} chapters")
+        }
+}
+
+@Composable
+fun ManualTranslateDialog(j: ManualJob) {
+    val ctx = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            ManualTranslate.importTranslated(ctx, uri, j)
+            ManualTranslate.job = null
+            toast(ctx, L("Importando… mira Actividad", "Importing… see Activity"))
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { },
+        title = { Text(L("Traducir con Google Traductor", "Translate with Google Translate")) },
+        text = {
+            Column {
+                Text(L("1. Abre Google Traductor → «Documentos» y sube «${j.savedAs}» (está en Descargas/Shorekeeper).",
+                    "1. Open Google Translate → \"Documents\" and upload \"${j.savedAs}\" (in Downloads/Shorekeeper)."))
+                Gap()
+                Text(L("2. Traduce y descarga el resultado.", "2. Translate and download the result."))
+                Gap()
+                Text(L("3. Vuelve aquí y toca «Importar traducido». Se creará el ${j.format.uppercase()} traducido.",
+                    "3. Come back and tap \"Import translated\". The translated ${j.format.uppercase()} will be created."))
+                Gap()
+                Text(L("Google acepta archivos de hasta 10 MB; si la novela es muy larga, exporta por partes.",
+                    "Google accepts files up to 10 MB; for long novels, export in parts."), style = MaterialTheme.typography.bodySmall)
+                Gap(12)
+                OutlinedButton(onClick = { ManualTranslate.open(ctx, ManualTranslate.googleDocsUrl()) }) {
+                    Text(L("Abrir Google Traductor", "Open Google Translate"))
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text(L("Importar traducido", "Import translated")) } },
+        dismissButton = { TextButton(onClick = { ManualTranslate.last[j.key] = j; ManualTranslate.job = null }) { Text(L("Después", "Later")) } },
+    )
+}

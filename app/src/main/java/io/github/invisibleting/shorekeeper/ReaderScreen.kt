@@ -65,6 +65,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -297,6 +299,17 @@ fun ReaderScreen(key: String, startIndex: Int) {
                         Text(n.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(chapters[index].name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     }
+                    // Día / noche del lector: Papel ↔ el tema oscuro elegido.
+                    IconButton(onClick = {
+                        if (theme.bg.luminance() < 0.5f) { Prefs.setString("readerNight", theme.id); Prefs.setReaderTheme(Prefs.getString("readerDay", "papel")) }
+                        else { Prefs.setString("readerDay", theme.id); Prefs.setReaderTheme(Prefs.getString("readerNight", "noche")) }
+                    }) {
+                        Icon(painterResource(if (theme.bg.luminance() < 0.5f) R.drawable.ic_sun else R.drawable.ic_moon), L("Día / noche", "Day / night"))
+                    }
+                    val src = Sources.get(n.sourceId)
+                    if (src != null && src.kind != "local") TextButton(onClick = {
+                        ManualTranslate.open(ctx, ManualTranslate.googleWebUrl(src.webUrl(chapters[index].path)))
+                    }) { Text("G", color = theme.accent, fontWeight = FontWeight.Bold) }
                     TextButton(onClick = {
                         showTranslated = !showTranslated
                         if (showTranslated && translated == null) scope.launch { translateNow() }

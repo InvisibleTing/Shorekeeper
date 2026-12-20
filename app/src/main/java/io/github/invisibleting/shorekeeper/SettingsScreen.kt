@@ -79,6 +79,14 @@ fun SettingsHome() {
         Text(L("Ajustes", "Settings"), Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp).glass(14).padding(horizontal = 14.dp, vertical = 4.dp),
             style = MaterialTheme.typography.headlineMedium)
       Column(Modifier.padding(horizontal = 10.dp).glass()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(L("Modo día / noche", "Day / night mode"), style = MaterialTheme.typography.titleMedium)
+                Text(if (isDark()) L("Ahora: noche", "Now: night") else L("Ahora: día", "Now: day"), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DayNightButton()
+        }
         SettingsLink(L("Apariencia", "Appearance"), L("Tema, paletas, fondo y animación de entrada", "Theme, palettes, background and intro animation")) {
             Nav.go(Screen.Settings("apariencia")) }
         SettingsLink(L("Lectura", "Reading"), L("Letra, tamaño, tema del lector y voz", "Font, size, reader theme and voice")) { Nav.go(Screen.Settings("lector")) }

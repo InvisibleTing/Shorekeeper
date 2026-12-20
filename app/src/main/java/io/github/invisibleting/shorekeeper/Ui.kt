@@ -251,6 +251,16 @@ fun SimpleMarkdown(md: String) {
 
 val ScreenPadding = PaddingValues(horizontal = 16.dp)
 
+/** Botón rápido de día / noche para toda la app. */
+@Composable
+fun DayNightButton() {
+    val dark = isDark()
+    androidx.compose.material3.IconButton(onClick = { Prefs.setThemeMode(if (dark) "claro" else "oscuro") }) {
+        androidx.compose.material3.Icon(painterResource(if (dark) R.drawable.ic_sun else R.drawable.ic_moon),
+            if (dark) L("Modo día", "Day mode") else L("Modo noche", "Night mode"))
+    }
+}
+
 /** Color «cristal»: superficie translúcida para que el texto se lea sobre el fondo con arte. */
 @Composable
 fun glassColor(): Color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark()) 0.70f else 0.82f)

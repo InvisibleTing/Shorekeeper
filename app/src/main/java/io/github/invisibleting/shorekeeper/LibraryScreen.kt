@@ -121,6 +121,7 @@ fun LibraryScreen() {
                     Text(L("${all.size} novelas", "${all.size} novels"), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                DayNightButton()
                 IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, L("Buscar", "Search")) }
                 IconButton(onClick = { Downloads.checkNew(); toast(ctx, L("Buscando capítulos nuevos…", "Checking for new chapters…")) }) {
                     Icon(Icons.Default.Refresh, L("Buscar capítulos nuevos", "Check new chapters"))

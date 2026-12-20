@@ -143,6 +143,10 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
                             try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src.webUrl(path)))) } catch (e: Exception) { toast(ctx, e.message ?: "") }
                         })
                         DropdownMenuItem(text = { Text(L("Exportar EPUB / PDF / DOCX", "Export EPUB / PDF / DOCX")) }, onClick = { menu = false; showExport = true })
+                        ManualTranslate.last[key]?.let { j ->
+                            DropdownMenuItem(text = { Text(L("Importar traducción de Google", "Import Google translation")) }, onClick = {
+                                menu = false; ManualTranslate.job = j })
+                        }
                         DropdownMenuItem(text = { Text(L("Marcar todo como leído", "Mark all as read")) }, onClick = {
                             menu = false; Library.setRead(key, chapters.indices.toList(), true); version++ })
                         if ((n?.downloaded ?: 0) > 0) DropdownMenuItem(text = { Text(L("Borrar descargas", "Delete downloads")) }, onClick = {
@@ -279,7 +283,7 @@ private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
     var format by remember { mutableStateOf("epub") }
     var from by remember { mutableStateOf("1") }
     var to by remember { mutableStateOf(total.toString()) }
-    var translate by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf("none") }   // none | auto | manual
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(L("Exportar", "Export")) },
@@ -296,13 +300,15 @@ private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
                 Gap()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(L("Traducir al exportar", "Translate on export"))
-                        Text(L("Idioma: ", "Language: ") + langName(Prefs.targetLang), style = MaterialTheme.typography.bodySmall)
-                    }
-                    Switch(translate, { translate = it })
+                Text(L("Traducción a ", "Translation to ") + langName(Prefs.targetLang), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(mode == "none", { mode = "none" }, { Text(L("No", "No")) })
+                    FilterChip(mode == "auto", { mode = "auto" }, { Text(L("Automática", "Automatic")) })
+                    FilterChip(mode == "manual", { mode = "manual" }, { Text("Google (manual)") })
                 }
+                if (mode == "manual") Text(L("Se crea un DOCX para subir a Google Traductor → Documentos; luego importas el traducido y se convierte a ${format.uppercase()}.",
+                    "Creates a DOCX to upload to Google Translate → Documents; then import the translated file and it becomes ${format.uppercase()}."),
+                    style = MaterialTheme.typography.bodySmall)
                 Gap(4)
                 Text(L("Los capítulos que falten se descargan primero. Se guarda en Descargas/Shorekeeper.",
                     "Missing chapters are downloaded first. Saved to Downloads/Shorekeeper."), style = MaterialTheme.typography.bodySmall)
@@ -312,7 +318,7 @@ private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
             TextButton(onClick = {
                 val a = (from.toIntOrNull() ?: 1) - 1
                 val b = (to.toIntOrNull() ?: total) - 1
-                Exporter.export(n, minOf(a, b), maxOf(a, b), format, translate)
+                Exporter.export(n, minOf(a, b), maxOf(a, b), format, mode == "auto", manual = mode == "manual")
                 toast(ctx, L("Exportación iniciada (mira Actividad)", "Export started (see Activity)"))
                 onDismiss()
             }) { Text(L("Exportar", "Export")) }

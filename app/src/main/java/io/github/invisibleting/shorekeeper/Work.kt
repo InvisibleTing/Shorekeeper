@@ -274,8 +274,10 @@ fun safeFileName(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ")
 
 /** Exporta capítulos a EPUB, PDF o DOCX (opcionalmente traducidos). */
 object Exporter {
-    fun export(n: LibNovel, from: Int, to: Int, format: String, translate: Boolean): Task =
-        Work.launch(L("Exportando ", "Exporting ") + format.uppercase() + ": " + n.title) { t ->
+    /** [manual] = crea un DOCX sin traducir para Google Traductor; luego se importa y se convierte a [format]. */
+    fun export(n: LibNovel, from: Int, to: Int, format: String, translate0: Boolean, manual: Boolean = false): Task =
+        Work.launch((if (manual) L("Preparando para Google Traductor: ", "Preparing for Google Translate: ") else L("Exportando ", "Exporting ") + format.uppercase() + ": ") + n.title) { t ->
+            val translate = translate0 && !manual
             val chs = Library.chapters(n.key)
             val range = (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).toList()
             require(range.isNotEmpty()) { L("Rango vacío", "Empty range") }
@@ -324,6 +326,15 @@ object Exporter {
             val suffix = if (range.size == chs.size) "" else " (${range.first() + 1}-${range.last() + 1})"
             val name = safeFileName(title + suffix)
             val ctx = App.ctx
+            if (manual) {
+                val file = safeFileName("$title$suffix") + " (para traducir).docx"
+                saveToDownloads(ctx, file, "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+                    DocxBuilder.build(it, title, n.author, summary, cover, out, link)
+                }
+                withContext(Dispatchers.Main) { ManualTranslate.job = ManualJob(n.key, format, file, out.size) }
+                return@launch L("Listo: «$file». Súbelo a Google Traductor y luego importa el traducido.",
+                    "Ready: \"$file\". Upload it to Google Translate, then import the translated file.")
+            }
             when (format) {
                 "pdf" -> saveToDownloads(ctx, "$name.pdf", "application/pdf") { PdfBuilder.build(it, title, n.author, summary, cover, out, link) }
                 "docx" -> saveToDownloads(ctx, "$name.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
