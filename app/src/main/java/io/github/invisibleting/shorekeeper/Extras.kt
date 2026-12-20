@@ -79,8 +79,8 @@ fun TiltListener() {
     }
 }
 
-private class Fly(val x: Float, val y: Float, val size: Float, val speed: Float, val phase: Float, val flap: Float, val hue: Int)
-private class Spark(val x: Float, val y: Float, val size: Float, val speed: Float, val phase: Float)
+private class LiveFly(val x: Float, val y: Float, val size: Float, val speed: Float, val phase: Float, val flap: Float, val hue: Int)
+private class LiveSpark(val x: Float, val y: Float, val size: Float, val speed: Float, val phase: Float)
 
 /** Capa animada encima de la imagen de fondo. Solo se redibuja; no recalcula la pantalla. */
 @Composable
@@ -88,12 +88,12 @@ fun LiveLayer(dark: Boolean) {
     if (!Live.on) return
     val flies = remember {
         val r = java.util.Random(7)
-        List(7) { Fly(r.nextFloat(), r.nextFloat(), 0.6f + r.nextFloat() * 0.7f, 0.012f + r.nextFloat() * 0.018f,
+        List(7) { LiveFly(r.nextFloat(), r.nextFloat(), 0.6f + r.nextFloat() * 0.7f, 0.012f + r.nextFloat() * 0.018f,
             r.nextFloat() * 6.28f, 5f + r.nextFloat() * 3f, r.nextInt(3)) }
     }
     val sparks = remember {
         val r = java.util.Random(11)
-        List(26) { Spark(r.nextFloat(), r.nextFloat() * 0.85f, 0.5f + r.nextFloat(), 0.6f + r.nextFloat() * 1.4f, r.nextFloat() * 6.28f) }
+        List(26) { LiveSpark(r.nextFloat(), r.nextFloat() * 0.85f, 0.5f + r.nextFloat(), 0.6f + r.nextFloat() * 1.4f, r.nextFloat() * 6.28f) }
     }
     val time = produceState(0f) {
         val start = withFrameNanos { it }
