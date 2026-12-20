@@ -48,9 +48,9 @@ object Live {
     var on by mutableStateOf(Prefs.getString("liveBg", "1") == "1")
     var tilt by mutableStateOf(Prefs.getString("liveTilt", "1") == "1")
     var haptics by mutableStateOf(Prefs.getString("haptics", "1") == "1")
-    fun setOn(v: Boolean) { on = v; Prefs.setString("liveBg", if (v) "1" else "0") }
-    fun setTilt(v: Boolean) { tilt = v; Prefs.setString("liveTilt", if (v) "1" else "0") }
-    fun setHaptics(v: Boolean) { haptics = v; Prefs.setString("haptics", if (v) "1" else "0") }
+    fun putOn(v: Boolean) { on = v; Prefs.setString("liveBg", if (v) "1" else "0") }
+    fun putTilt(v: Boolean) { tilt = v; Prefs.setString("liveTilt", if (v) "1" else "0") }
+    fun putHaptics(v: Boolean) { haptics = v; Prefs.setString("haptics", if (v) "1" else "0") }
 
     // Inclinación suavizada (-1..1), compartida por todos los fondos.
     var tx by mutableFloatStateOf(0f)

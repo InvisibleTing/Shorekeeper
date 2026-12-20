@@ -171,10 +171,10 @@ private fun Appearance() {
         Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.1f..1f)
     }
     SwitchRow(L("Fondo vivo", "Live background"), Live.on,
-        L("Mariposas de luz y destellos que se mueven despacio", "Light butterflies and sparkles drifting slowly")) { Live.setOn(it) }
-    if (Live.on) SwitchRow(L("Mover el fondo al inclinar el teléfono", "Move background when tilting"), Live.tilt) { Live.setTilt(it) }
+        L("Mariposas de luz y destellos que se mueven despacio", "Light butterflies and sparkles drifting slowly")) { Live.putOn(it) }
+    if (Live.on) SwitchRow(L("Mover el fondo al inclinar el teléfono", "Move background when tilting"), Live.tilt) { Live.putTilt(it) }
     SwitchRow(L("Vibración suave", "Gentle haptics"), Live.haptics,
-        L("Al cambiar de pestaña, girar el carrusel y terminar una tarea", "When switching tabs, spinning the carousel and finishing a task")) { Live.setHaptics(it) }
+        L("Al cambiar de pestaña, girar el carrusel y terminar una tarea", "When switching tabs, spinning the carousel and finishing a task")) { Live.putHaptics(it) }
     SwitchRow(L("Animación de entrada", "Intro animation"), Prefs.splash, L("Al abrir desde el ícono. Se salta tocando la pantalla.", "When opening from the icon. Tap to skip.")) {
         Prefs.setSplash(it)
     }
