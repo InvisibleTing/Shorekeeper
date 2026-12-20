@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -119,9 +120,20 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Portada desenfocada como fondo de la cabecera.
-        if (!cover.isNullOrBlank()) AsyncImage(cover, null, Modifier.fillMaxWidth().height(320.dp).blur(28.dp).alpha(0.35f), contentScale = ContentScale.Crop)
-        else androidx.compose.foundation.Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxWidth().height(320.dp).alpha(0.18f), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxWidth().height(320.dp).background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
+        // La portada de la novela, grande y difuminada, es el fondo de su ficha; se mueve al bajar (parallax).
+        val bgMod = Modifier.fillMaxSize().graphicsLayer {
+            val off = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else 900f
+            translationY = -off * 0.25f - Live.ty * 18f
+            translationX = -Live.tx * 18f
+            scaleX = 1.2f; scaleY = 1.2f
+        }
+        val strong = if (android.os.Build.VERSION.SDK_INT >= 31) 0.75f else 0.4f
+        if (!cover.isNullOrBlank()) AsyncImage(cover, null, bgMod.blur(36.dp).alpha(if (isDark()) strong else strong * 0.8f), contentScale = ContentScale.Crop)
+        else androidx.compose.foundation.Image(painterResource(R.drawable.fondo), null, bgMod.alpha(0.5f), contentScale = ContentScale.Crop)
+        val bgc = MaterialTheme.colorScheme.background
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bgc.copy(alpha = 0.15f), 0.35f to bgc.copy(alpha = 0.35f), 1f to bgc.copy(alpha = 0.8f))))
+        TiltListener()
+        LiveLayer(isDark())
 
         Column(Modifier.fillMaxSize()) {
             if (selection.isNotEmpty()) {

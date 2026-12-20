@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -79,6 +80,8 @@ fun SettingsHome() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text(L("Ajustes", "Settings"), Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp).glass(14).padding(horizontal = 14.dp, vertical = 4.dp),
             style = MaterialTheme.typography.headlineMedium)
+      ProfileSummary()
+      Gap(10)
       Column(Modifier.padding(horizontal = 10.dp).glass()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -117,7 +120,8 @@ fun SettingsPage(page: String) {
     val title = when (page) {
         "apariencia" -> L("Apariencia", "Appearance"); "lector" -> L("Lectura", "Reading"); "traduccion" -> L("Traducción", "Translation")
         "biblioteca" -> L("Biblioteca y descargas", "Library and downloads"); "fuentes" -> L("Fuentes", "Sources")
-        "creditos" -> L("Créditos y licencias", "Credits and licenses"); "voz" -> L("Lectura en voz alta", "Read aloud"); else -> L("Acerca de", "About")
+        "creditos" -> L("Créditos y licencias", "Credits and licenses"); "voz" -> L("Lectura en voz alta", "Read aloud")
+        "perfil" -> L("Tu perfil de lector", "Your reader profile"); else -> L("Acerca de", "About")
     }
     Box(Modifier.fillMaxSize()) {
         ArtBackground()
@@ -132,6 +136,7 @@ fun SettingsPage(page: String) {
                     "biblioteca" -> LibrarySettings()
                     "fuentes" -> SourceSettings()
                     "creditos" -> Credits()
+                    "perfil" -> ProfilePage()
                     else -> About()
                 }
             }
@@ -165,6 +170,11 @@ private fun Appearance() {
         Text(L("Intensidad del fondo", "Background strength"), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.1f..1f)
     }
+    SwitchRow(L("Fondo vivo", "Live background"), Live.on,
+        L("Mariposas de luz y destellos que se mueven despacio", "Light butterflies and sparkles drifting slowly")) { Live.setOn(it) }
+    if (Live.on) SwitchRow(L("Mover el fondo al inclinar el teléfono", "Move background when tilting"), Live.tilt) { Live.setTilt(it) }
+    SwitchRow(L("Vibración suave", "Gentle haptics"), Live.haptics,
+        L("Al cambiar de pestaña, girar el carrusel y terminar una tarea", "When switching tabs, spinning the carousel and finishing a task")) { Live.setHaptics(it) }
     SwitchRow(L("Animación de entrada", "Intro animation"), Prefs.splash, L("Al abrir desde el ícono. Se salta tocando la pantalla.", "When opening from the icon. Tap to skip.")) {
         Prefs.setSplash(it)
     }
@@ -493,4 +503,70 @@ fun Guide(onDone: () -> Unit) {
             }
         }
     }
+}
+
+
+/** Tarjeta corta al inicio de Ajustes. */
+@Composable
+private fun ProfileSummary() {
+    val name = Prefs.getString("readerName", "")
+    androidx.compose.material3.Surface(onClick = { Nav.go(Screen.Settings("perfil")) }, color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.padding(horizontal = 10.dp).fillMaxWidth()) {
+        Row(Modifier.glass(24).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.Image(painterResource(R.drawable.ic_mark), null, Modifier.size(46.dp))
+            HGap(14)
+            Column(Modifier.weight(1f)) {
+                Text(name.ifBlank { L("Tu perfil de lector", "Your reader profile") }, style = MaterialTheme.typography.titleLarge)
+                Text("${Stats.chapters} " + L("capítulos", "chapters") + " · " + Stats.hours(Stats.readMs + Stats.listenMs),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("›", style = MaterialTheme.typography.headlineMedium)
+        }
+    }
+}
+
+@Composable
+private fun ProfilePage() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(Prefs.getString("readerName", "")) }
+    val card = remember(name, Stats.chapters, Stats.readMs, Stats.listenMs) { profileCard(ctx, name).asImageBitmap() }
+    androidx.compose.foundation.Image(card, null, Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)))
+    Gap(14)
+    OutlinedTextField(name, { name = it.take(24); Prefs.setString("readerName", name) }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(L("Tu nombre en la tarjeta", "Your name on the card")) })
+    Gap(10)
+    val fav = Stats.favorite()
+    for ((k, v) in listOf(
+        L("Capítulos terminados", "Chapters finished") to Stats.chapters.toString(),
+        L("Tiempo leyendo", "Time reading") to Stats.hours(Stats.readMs),
+        L("Tiempo escuchando", "Time listening") to Stats.hours(Stats.listenMs),
+        L("Días activos", "Active days") to Stats.days.toString(),
+        L("Novelas en tu biblioteca", "Novels in your library") to Library.novels.values.count { it.inLibrary }.toString(),
+        L("Novela favorita", "Favorite novel") to (fav?.title ?: "—"),
+    )) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Text(k, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(v, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+        }
+    }
+    Gap(12)
+    Button(onClick = {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val bmp = profileCard(ctx, name)
+                    saveToDownloads(ctx, "Perfil Shorekeeper ${java.time.LocalDate.now()}.png", "image/png", "Perfil") {
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                    }
+                }
+                Haptics.done(ctx)
+                toast(ctx, L("Guardada en Descargas/Shorekeeper/Perfil", "Saved to Downloads/Shorekeeper/Profile"))
+            } catch (e: Exception) { toast(ctx, e.message ?: "error") }
+        }
+    }, Modifier.fillMaxWidth()) { Text(L("Guardar tarjeta como imagen", "Save card as image")) }
+    Gap(4)
+    Text(L("El tiempo se cuenta desde esta versión.", "Time is counted from this version on."), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

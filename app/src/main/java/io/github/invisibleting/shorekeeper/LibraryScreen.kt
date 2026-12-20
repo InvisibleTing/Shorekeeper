@@ -297,6 +297,11 @@ fun LibraryScreen() {
 private fun RecentCarousel(items: List<LibNovel>) {
     val pager = rememberPagerState { items.size }
     val scope = rememberCoroutineScope()
+    val hctx = LocalContext.current
+    LaunchedEffect(pager) {
+        var first = true
+        snapshotFlow { pager.currentPage }.collect { if (!first) Haptics.tick(hctx); first = false }
+    }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(L("Continuar leyendo", "Continue reading"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Gap(10)

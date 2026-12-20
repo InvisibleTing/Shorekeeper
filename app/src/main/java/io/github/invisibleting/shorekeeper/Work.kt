@@ -158,6 +158,7 @@ object Work {
                 t.result = block(t)
                 t.progress = 1f
                 Notifier.done(ctx, title, t.result)
+                Haptics.done(ctx)
             } catch (e: CancellationException) {
                 t.failed = true; t.result = L("Cancelado", "Cancelled")
             } catch (e: Throwable) {

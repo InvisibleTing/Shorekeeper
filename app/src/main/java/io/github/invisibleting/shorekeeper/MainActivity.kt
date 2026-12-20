@@ -141,7 +141,9 @@ fun ArtBackground(progress: Float = 1f) {
                     alpha = a
                     val sc = 1.12f - 0.04f * p
                     scaleX = sc; scaleY = sc
-                    translationY = -p * with(dens) { 70.dp.toPx() }
+                    val tilt = with(dens) { 14.dp.toPx() }
+                    translationX = -Live.tx * tilt
+                    translationY = -p * with(dens) { 70.dp.toPx() } + Live.ty * tilt
                 },
                 contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
             val top = 0.30f * (1f - p)
@@ -151,6 +153,8 @@ fun ArtBackground(progress: Float = 1f) {
                 (top + 0.22f) to bg.copy(alpha = 0.42f),
                 1f to bg.copy(alpha = 0.70f),
             )))
+            TiltListener()
+            LiveLayer(isDark())
         }
     }
 }
@@ -269,7 +273,11 @@ fun Home() {
         if (pager.currentPage != Nav.tab || pager.currentPageOffsetFraction != 0f)
             pager.animateScrollToPage(Nav.tab, animationSpec = tween(480, easing = FastOutSlowInEasing))
     }
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { Nav.tab = it } }
+    val hctx = LocalContext.current
+    LaunchedEffect(pager) {
+        var first = true
+        snapshotFlow { pager.settledPage }.collect { Nav.tab = it; if (!first) Haptics.tick(hctx); first = false }
+    }
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { Nav.pagerPos = it } }
 
     Box(Modifier.fillMaxSize()) {

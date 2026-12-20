@@ -324,11 +324,14 @@ object Speech {
 
     private suspend fun speak(i: Int, u: Utt) {
         val text = paras[u.para].substring(u.start, u.end)
-        when (engineInUse) {
-            "edge" -> speakEdge(i, u, text)
-            "piper" -> speakPiper(i, u, text)
-            else -> speakSystem(u, text)
-        }
+        val t0 = System.currentTimeMillis()
+        try {
+            when (engineInUse) {
+                "edge" -> speakEdge(i, u, text)
+                "piper" -> speakPiper(i, u, text)
+                else -> speakSystem(u, text)
+            }
+        } finally { Stats.addListen(novelKey, System.currentTimeMillis() - t0) }
     }
 
     // ── Edge ──

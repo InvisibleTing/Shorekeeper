@@ -179,6 +179,12 @@ fun ReaderScreen(key: String, startIndex: Int) {
         else -> paras
     }
 
+    // Tiempo de lectura para el perfil.
+    DisposableEffect(key) {
+        val t0 = System.currentTimeMillis()
+        onDispose { Stats.addRead(key, System.currentTimeMillis() - t0) }
+    }
+
     // Pantalla encendida, brillo y pantalla completa.
     DisposableEffect(Prefs.keepScreenOn) {
         view.keepScreenOn = Prefs.keepScreenOn
@@ -258,7 +264,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
             .collectLatest { (first, last) ->
                 if (loading || paras.isEmpty()) return@collectLatest
                 Library.setProgress(key, index, first)
-                if (last >= shown.size && Library.chapters(key).getOrNull(index)?.read == false) Library.setRead(key, listOf(index), true)
+                if (last >= shown.size && Library.chapters(key).getOrNull(index)?.read == false) { Library.setRead(key, listOf(index), true); Stats.chapterDone() }
             }
     }
 

@@ -58,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,6 +122,8 @@ fun ExploreScreen() {
                 }
             }
         }
+        // Cinta de géneros que pasa sola; toca uno para buscarlo en todas tus fuentes.
+        item { GenreRibbon() }
         item {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -538,6 +542,29 @@ fun LinkSitesScreen() {
                         supportingContent = { Text(langName(r.lang) + if (r.canSearch) L(" · con búsqueda", " · searchable") else "") })
                 }
             }
+        }
+    }
+}
+
+
+private val GENRES = listOf(
+    "Cultivo" to "cultivation", "Sistema" to "system", "Reencarnación" to "reincarnation", "Fantasía" to "fantasy",
+    "Inmortal" to "immortal", "Romance" to "romance", "Dragón" to "dragon", "Magia" to "magic", "Espada" to "sword",
+    "Villano" to "villain", "Longevidad" to "longevity", "Dios" to "god", "Academia" to "academy", "Regreso" to "regression",
+)
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun GenreRibbon() {
+    val ctx = LocalContext.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)
+        .basicMarquee(iterations = Int.MAX_VALUE, velocity = 28.dp, spacing = androidx.compose.foundation.MarqueeSpacing(8.dp)),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((es, en) in GENRES) {
+            val label = if (Lang.code == "es") es else en.replaceFirstChar { it.uppercase() }
+            Text(label.uppercase(), Modifier.glass(18).clickable { Haptics.tick(ctx); Nav.go(Screen.GlobalSearch(en)) }
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = androidx.compose.ui.unit.TextUnit(1.5f, androidx.compose.ui.unit.TextUnitType.Sp)))
         }
     }
 }
