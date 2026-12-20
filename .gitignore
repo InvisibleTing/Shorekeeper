@@ -8,3 +8,4 @@ local.properties
 node_modules/
 plugin-runtime/package-lock.json
 app/src/main/assets/runtime/libs.js
+app/libs/*.aar

@@ -81,6 +81,7 @@ object Prefs {
         repos = sp.getString("repos", DEFAULT_REPO)!!
         categories = sp.getString("categories", "")!!
         ttsEngine = sp.getString("ttsEngine", "edge")!!
+        piperVoice = sp.getString("piperVoice", "vits-piper-es_MX-claude-high")!!
         ttsVoice = sp.getString("ttsVoice", "es-MX-DaliaNeural")!!
         ttsPitch = sp.getInt("ttsPitch", 0)
         ttsVolume = sp.getInt("ttsVolume", 100)
@@ -141,6 +142,7 @@ object Prefs {
     var repos by mutableStateOf(DEFAULT_REPO); private set
     var categories by mutableStateOf(""); private set
     var ttsEngine by mutableStateOf("edge"); private set
+    var piperVoice by mutableStateOf("vits-piper-es_MX-claude-high"); private set
     var ttsVoice by mutableStateOf("es-MX-DaliaNeural"); private set
     var ttsPitch by mutableStateOf(0); private set
     var ttsVolume by mutableStateOf(100); private set
@@ -182,6 +184,7 @@ object Prefs {
     @JvmName("putRepos") fun setRepos(v: String) { repos = v; put("repos", v) }
     @JvmName("putCategories") fun setCategories(v: String) { categories = v; put("categories", v) }
     @JvmName("putTtsEngine") fun setTtsEngine(v: String) { ttsEngine = v; put("ttsEngine", v) }
+    @JvmName("putPiperVoice") fun setPiperVoice(v: String) { piperVoice = v; put("piperVoice", v) }
     @JvmName("putTtsVoice") fun setTtsVoice(v: String) { ttsVoice = v; put("ttsVoice", v) }
     @JvmName("putTtsPitch") fun setTtsPitch(v: Int) { ttsPitch = v.coerceIn(-50, 50); put("ttsPitch", ttsPitch) }
     @JvmName("putTtsVolume") fun setTtsVolume(v: Int) { ttsVolume = v.coerceIn(0, 100); put("ttsVolume", ttsVolume) }

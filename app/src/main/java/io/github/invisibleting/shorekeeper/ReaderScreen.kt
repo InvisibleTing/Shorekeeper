@@ -522,7 +522,11 @@ fun VoicePanel(theme: ReadTheme, onVoice: () -> Unit, onCollapse: () -> Unit, on
             Box(Modifier.size(8.dp).clip(CircleShape).background(if (Speech.playing) theme.accent else theme.fg.copy(alpha = 0.3f)))
             HGap(8)
             Text(
-                (if (Speech.engineInUse == "edge") "Edge · " + Prefs.ttsVoice.substringAfterLast('-').removeSuffix("Neural") else L("Voz del teléfono", "Phone voice")) +
+                (when (Speech.engineInUse) {
+                    "edge" -> "Edge · " + Prefs.ttsVoice.substringAfterLast('-').removeSuffix("Neural")
+                    "piper" -> "Piper · " + (Piper.VOICES.firstOrNull { it.id == Prefs.piperVoice }?.name ?: "")
+                    else -> L("Voz del teléfono", "Phone voice")
+                }) +
                     "  ·  " + L("frase ", "sentence ") + "${(Speech.idx + 1).coerceAtMost(Speech.units.size)}/${Speech.units.size}" +
                     (if (Speech.sleepAt > 0) "  ·  ⏲ " + fmtTime(Speech.sleepAt - System.currentTimeMillis()) else if (Speech.sleepEndChapter) "  ·  ⏲ " + L("fin de cap.", "end of ch.") else ""),
                 Modifier.weight(1f), color = theme.fg.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -576,9 +580,14 @@ fun VoiceSettings() {
         Gap()
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(Prefs.ttsEngine == "edge", { Prefs.setTtsEngine("edge"); Speech.settingsChanged() }, { Text(L("Edge neural (internet)", "Edge neural (online)")) })
+            FilterChip(Prefs.ttsEngine == "piper", { Prefs.setTtsEngine("piper"); Speech.settingsChanged() }, { Text(L("Piper (sin internet)", "Piper (offline)")) })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(Prefs.ttsEngine == "system", { Prefs.setTtsEngine("system"); Speech.settingsChanged() }, { Text(L("Voz del teléfono", "Phone voice")) })
         }
-        Text(if (Prefs.ttsEngine == "edge") L("Voces naturales de Microsoft con resaltado palabra por palabra. Si fallan, sigue la voz del teléfono.",
+        if (Prefs.ttsEngine == "piper") {
+            PiperVoices()
+        } else Text(if (Prefs.ttsEngine == "edge") L("Voces naturales de Microsoft con resaltado palabra por palabra. Si fallan, sigue la voz del teléfono.",
             "Natural Microsoft voices with word-by-word highlight. If they fail, the phone voice continues.")
         else L("Funciona sin internet. Para cambiar de voz usa los ajustes de texto a voz de Android.", "Works offline. Change the voice in Android's text-to-speech settings."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -589,7 +598,9 @@ fun VoiceSettings() {
             for (l in langs.take(40)) FilterChip(langFilter == l, { langFilter = l }, { Text(langName(l)) })
         }
         if (loadingVoices) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp))
-        if (Prefs.ttsEngine == "edge") {
+        if (Prefs.ttsEngine == "piper") {
+            // la lista de Piper ya se mostró arriba
+        } else if (Prefs.ttsEngine == "edge") {
             Gap(6)
             voices.filter { it.locale.startsWith("$langFilter-") }.sortedBy { it.locale + it.name }.forEach { v ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -624,6 +635,50 @@ fun VoiceSettings() {
         if (Speech.sleepAt > 0) Text(L("Se detiene en ", "Stops in ") + fmtTime(Speech.sleepAt - System.currentTimeMillis()),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
+}
+
+/** Voces Piper: descargar, elegir y borrar. */
+@Composable
+fun PiperVoices() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Text(L("Voces naturales que funcionan sin internet. Se descargan una vez (unos 60 MB cada una) y se guardan en el teléfono.",
+        "Natural voices that work offline. Each downloads once (about 60 MB) and stays on the phone."),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Gap(6)
+    Piper.VOICES.forEach { v ->
+        val have = Piper.installed(v.id)
+        val prog = Piper.downloading[v.id]
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(if (v.id == Prefs.piperVoice && have) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .clickable(enabled = have) { Prefs.setPiperVoice(v.id); Speech.settingsChanged() }
+            .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text((if (v.gender == "F") "♀ " else if (v.gender == "M") "♂ " else "") + v.name)
+                Text(langName(v.lang) + " · ~${v.mb} MB" + if (have) L(" · descargada", " · downloaded") else "",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (prog != null) LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            }
+            when {
+                prog != null -> Text("${(prog * 100).toInt()} %", style = MaterialTheme.typography.labelMedium)
+                have -> TextButton(onClick = { Piper.delete(v.id); Speech.settingsChanged() }) { Text(L("Borrar", "Delete"), color = MaterialTheme.colorScheme.error) }
+                else -> TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            Piper.download(v) { }
+                            Prefs.setPiperVoice(v.id); Speech.settingsChanged()
+                            toast(ctx, L("Voz lista: ", "Voice ready: ") + v.name)
+                        } catch (e: Exception) {
+                            ErrorLog.record("Descargar voz Piper", e)
+                            toast(ctx, L("No se pudo descargar: ", "Download failed: ") + e.message)
+                        }
+                    }
+                }) { Text(L("Descargar", "Download")) }
+            }
+        }
+    }
+    if (Piper.installedVoices().isEmpty()) Text(L("Descarga una voz para usar Piper. Mientras tanto se usa la voz del teléfono.",
+        "Download a voice to use Piper. Meanwhile the phone voice is used."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

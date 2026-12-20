@@ -133,7 +133,12 @@ object Speech {
 
     private fun ctx() = App.ctx
 
-    val engineInUse: String get() = if (Prefs.ttsEngine == "edge" && !fallback) "edge" else "system"
+    val engineInUse: String get() = when {
+        fallback -> "system"
+        Prefs.ttsEngine == "edge" -> "edge"
+        Prefs.ttsEngine == "piper" && Piper.installed(Prefs.piperVoice) -> "piper"
+        else -> "system"
+    }
 
     // ── API pública ──
 
@@ -211,7 +216,8 @@ object Speech {
     /** Ajustes de voz cambiados: se vuelve a sintetizar desde la frase actual. */
     fun settingsChanged() {
         synchronized(edgeCache) { edgeCache.values.forEach { it.cancel() }; edgeCache.clear() }
-        if (Prefs.ttsEngine == "edge") { fallback = false; edgeFails = 0 }
+        synchronized(piperCache) { piperCache.values.forEach { it.cancel() }; piperCache.clear() }
+        fallback = false; edgeFails = 0
         if (playing) runFrom(idx)
     }
 
@@ -279,12 +285,13 @@ object Speech {
                 try {
                     speak(idx, u)
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    if (engineInUse == "edge") {
+                    if (engineInUse != "system") {
                         edgeFails++
-                        ErrorLog.note("Voz Edge", e.message ?: "")
+                        ErrorLog.note(if (engineInUse == "edge") "Voz Edge" else "Voz Piper", e.message ?: "")
                         if (edgeFails >= 2) {
                             fallback = true
-                            status = L("Edge no responde: usando la voz del teléfono", "Edge not responding: using phone voice")
+                            status = (if (engineInUse == "edge") L("Edge no responde", "Edge not responding") else L("Piper falló", "Piper failed")) +
+                                L(": usando la voz del teléfono", ": using phone voice")
                         }
                         continue   // reintenta la misma frase
                     } else {
@@ -317,7 +324,11 @@ object Speech {
 
     private suspend fun speak(i: Int, u: Utt) {
         val text = paras[u.para].substring(u.start, u.end)
-        if (engineInUse == "edge") speakEdge(i, u, text) else speakSystem(u, text)
+        when (engineInUse) {
+            "edge" -> speakEdge(i, u, text)
+            "piper" -> speakPiper(i, u, text)
+            else -> speakSystem(u, text)
+        }
     }
 
     // ── Edge ──
@@ -361,7 +372,41 @@ object Speech {
         coroutineScopeWithTracker(f, u, marks)
     }
 
-    private suspend fun coroutineScopeWithTracker(f: File, u: Utt, marks: List<Triple<Long, Int, Int>>) {
+    // ── Piper (sin internet) ──
+    private val piperCache = HashMap<Int, Deferred<PcmAudio>>()
+    private var piperSig = ""
+
+    private fun piperFor(i: Int): Deferred<PcmAudio>? {
+        val u = units.getOrNull(i) ?: return null
+        val s = "${Prefs.piperVoice}|${Prefs.ttsRate}|$chapter"
+        synchronized(piperCache) {
+            if (s != piperSig) { piperCache.values.forEach { it.cancel() }; piperCache.clear(); piperSig = s }
+            piperCache[i]?.let { return it }
+            val text = paras[u.para].substring(u.start, u.end)
+            val d = scope.async(Dispatchers.Default) { Piper.synth(Prefs.piperVoice, text, Prefs.ttsRate) }
+            piperCache[i] = d
+            piperCache.keys.filter { it < i - 2 }.forEach { piperCache.remove(it)?.cancel() }
+            return d
+        }
+    }
+
+    private suspend fun speakPiper(i: Int, u: Utt, text: String) {
+        val d = piperFor(i) ?: return
+        val audio = try { d.await() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            synchronized(piperCache) { piperCache.remove(i) }; throw e
+        }
+        edgeFails = 0
+        piperFor(i + 1)
+        val f = File(ctx().cacheDir, "voz_${i % 4}.wav")
+        withContext(Dispatchers.IO) { f.writeBytes(audio.wav) }
+        // Piper no indica las palabras: se reparten en el tiempo según su posición en la frase.
+        val marks = Regex("\\S+").findAll(text).map { m ->
+            Triple(audio.ms * m.range.first / text.length.coerceAtLeast(1), m.range.first, m.range.last + 1)
+        }.toList()
+        coroutineScopeWithTracker(f, u, marks, pitch = 1f + Prefs.ttsPitch / 100f, volume = Prefs.ttsVolume / 100f)
+    }
+
+    private suspend fun coroutineScopeWithTracker(f: File, u: Utt, marks: List<Triple<Long, Int, Int>>, pitch: Float = 1f, volume: Float = 1f) {
         val tracker = scope.launch {
             while (isActive) {
                 val mp = player
@@ -373,10 +418,10 @@ object Speech {
                 delay(50)
             }
         }
-        try { playFile(f) } finally { tracker.cancel() }
+        try { playFile(f, pitch, volume) } finally { tracker.cancel() }
     }
 
-    private suspend fun playFile(f: File) = suspendCancellableCoroutine<Unit> { cont ->
+    private suspend fun playFile(f: File, pitch: Float = 1f, volume: Float = 1f) = suspendCancellableCoroutine<Unit> { cont ->
         val mp = MediaPlayer()
         player = mp
         try {
@@ -388,6 +433,8 @@ object Speech {
                 if (cont.isActive) cont.resumeWithException(IllegalStateException("MediaPlayer $what/$extra")); true
             }
             mp.prepare()
+            if (volume < 0.999f) mp.setVolume(volume, volume)
+            if (pitch < 0.99f || pitch > 1.01f) try { mp.playbackParams = mp.playbackParams.setPitch(pitch.coerceIn(0.5f, 2f)) } catch (_: Exception) { }
             mp.start()
         } catch (e: Exception) {
             if (cont.isActive) cont.resumeWithException(e)
@@ -447,7 +494,11 @@ object Speech {
     fun preview(text: String) {
         scope.launch {
             try {
-                if (Prefs.ttsEngine == "edge") {
+                if (Prefs.ttsEngine == "piper" && Piper.installed(Prefs.piperVoice)) {
+                    val a = Piper.synth(Prefs.piperVoice, text, Prefs.ttsRate)
+                    val f = File(ctx().cacheDir, "voz_prueba.wav"); withContext(Dispatchers.IO) { f.writeBytes(a.wav) }
+                    if (!playing) playFile(f, 1f + Prefs.ttsPitch / 100f, Prefs.ttsVolume / 100f)
+                } else if (Prefs.ttsEngine == "edge") {
                     val a = EdgeTts.synth(text, Prefs.ttsVoice, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume, words = false)
                     val f = File(ctx().cacheDir, "voz_prueba.mp3"); withContext(Dispatchers.IO) { f.writeBytes(a.mp3) }
                     if (!playing) playFile(f)

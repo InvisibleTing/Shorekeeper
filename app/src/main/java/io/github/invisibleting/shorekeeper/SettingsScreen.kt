@@ -419,6 +419,8 @@ private fun Credits() {
         "Quetzal Crawler" to L("Rastreador, traductor y generadores EPUB/PDF/DOCX.", "Crawler, translator and EPUB/PDF/DOCX builders."),
         "cheerio, htmlparser2, dayjs, @noble/ciphers (MIT)" to L("Bibliotecas del motor de plugins.", "Plugin engine libraries."),
         "OkHttp, Jsoup, Coil, ML Kit, Jetpack Compose" to "Apache-2.0 / MIT",
+        "sherpa-onnx (Apache-2.0), piper-phonemize, voces Piper" to L("Voces sin internet. Cada voz tiene su propia licencia (ver su carpeta).", "Offline voices. Each voice has its own license (see its folder)."),
+        "pdfbox-android (Apache-2.0)" to L("Lectura de PDF.", "PDF reading."),
         "Lora (SIL OFL 1.1)" to L("Fuente serif de títulos y lectura.", "Serif font for titles and reading."),
     )
     items.forEach { (a, b) ->

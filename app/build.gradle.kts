@@ -62,7 +62,10 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    packaging {
+        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        jniLibs { pickFirsts += listOf("**/libc++_shared.so", "**/libonnxruntime.so") }
+    }
 }
 
 dependencies {
@@ -82,4 +85,8 @@ dependencies {
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.media:media:1.7.0")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // Voces Piper sin internet: sherpa-onnx (se descarga al compilar, ver plugin-runtime/sherpa.sh) y piper-phonemize.
+    implementation(files("libs/sherpa-onnx.aar"))
+    implementation("com.github.csukuangfj.piper-phonemize:piper-phonemize:v1.6.1")
+    implementation("org.apache.commons:commons-compress:1.26.2")
 }

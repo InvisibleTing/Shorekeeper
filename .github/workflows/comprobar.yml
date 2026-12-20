@@ -17,6 +17,9 @@ jobs:
           node-version: 20
       - name: Empaquetar el motor de plugins
         run: bash plugin-runtime/build.sh
+
+      - name: Descargar motor de voces Piper (sherpa-onnx)
+        run: bash plugin-runtime/sherpa.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
