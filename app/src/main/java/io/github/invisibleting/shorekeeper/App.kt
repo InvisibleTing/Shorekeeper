@@ -185,7 +185,7 @@ object ErrorLog {
     @Synchronized
     fun record(where: String, e: Throwable) {
         try {
-            val entry = "[${fmt.format(Date())}] $where\n${stack(e).lines().take(25).joinToString("\n")}\n\n"
+            val entry = AiTranslator.mask("[${fmt.format(Date())}] $where\n${stack(e).lines().take(25).joinToString("\n")}\n\n")
             val old = if (file.exists()) file.readText() else ""
             file.writeText((entry + old).take(60_000))
         } catch (_: Throwable) { }
@@ -195,7 +195,7 @@ object ErrorLog {
     fun note(where: String, msg: String) {
         try {
             val old = if (file.exists()) file.readText() else ""
-            file.writeText(("[${fmt.format(Date())}] $where: $msg\n\n" + old).take(60_000))
+            file.writeText((AiTranslator.mask("[${fmt.format(Date())}] $where: $msg") + "\n\n" + old).take(60_000))
         } catch (_: Throwable) { }
     }
 
@@ -212,6 +212,6 @@ object ErrorLog {
         if (extra.isNotBlank()) append("\n── Detalle ──\n").append(extra).append('\n')
         if (crashFile.exists()) append("\n── Último cierre inesperado ──\n").append(crashFile.readText().take(8000)).append('\n')
         append("\n── Errores recientes ──\n")
-        append(if (file.exists()) file.readText().take(20_000) else "(ninguno)")
+        append(if (file.exists()) AiTranslator.mask(file.readText().take(20_000)) else "(ninguno)")
     }
 }

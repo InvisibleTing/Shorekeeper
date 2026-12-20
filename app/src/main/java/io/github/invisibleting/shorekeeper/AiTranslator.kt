@@ -46,6 +46,32 @@ object AiTranslator {
 
     val providers = mutableStateListOf<AiProvider>()
 
+    private val KEY_PATTERNS = listOf(
+        Regex("x-goog-api-key\\s*[:=]\\s*['\"]?([A-Za-z0-9._\\-]{20,})"),
+        Regex("Bearer\\s+([A-Za-z0-9._\\-]{20,})"),
+        Regex("[?&]key=([A-Za-z0-9._\\-]{20,})"),
+        Regex("(AIza[0-9A-Za-z_\\-]{20,}|AQ\\.[0-9A-Za-z_\\-.]{20,}|gsk_[0-9A-Za-z]{20,}|sk-or-v1-[0-9a-f]{20,}|sk-[0-9A-Za-z_\\-]{20,})"),
+    )
+
+    /**
+     * Saca la clave de lo que se pegó: acepta la clave sola o un ejemplo completo (curl, código…)
+     * que la contenga. Quita espacios y saltos de línea.
+     */
+    fun cleanKey(raw: String): String {
+        val t = raw.trim()
+        if (t.isEmpty()) return ""
+        for (r in KEY_PATTERNS) r.find(t)?.let { return it.groupValues[1].trim('\'', '"') }
+        return t.split(Regex("\\s+")).firstOrNull { it.length >= 16 }?.trim('\'', '"') ?: t.filterNot { it.isWhitespace() }
+    }
+
+    /** Oculta cualquier clave dentro de un texto (para informes y notificaciones). */
+    fun mask(text: String): String {
+        var out = text
+        providers.forEach { if (it.key.length >= 8) out = out.replace(it.key, "•••") }
+        for (r in KEY_PATTERNS) out = r.replace(out) { m -> m.value.replace(m.groupValues[1], m.groupValues[1].take(4) + "•••") }
+        return out
+    }
+
     /** id → momento hasta el que esa IA descansa (por límite o error). */
     private val cooldown = ConcurrentHashMap<String, Long>()
     private val reason = ConcurrentHashMap<String, String>()
@@ -70,7 +96,7 @@ object AiTranslator {
             val p = PRESETS.firstOrNull { it.id == id } ?: continue
             val o = byId[id]
             providers += if (o == null) p else p.copy(
-                key = o.optString("key"), enabled = o.optBoolean("enabled"),
+                key = cleanKey(o.optString("key")), enabled = o.optBoolean("enabled"),
                 model = o.optString("model").ifBlank { p.model },
                 baseUrl = if (id == "custom") o.optString("baseUrl").ifBlank { p.baseUrl } else p.baseUrl,
             )
@@ -85,7 +111,8 @@ object AiTranslator {
         Prefs.setString("aiProviders", arr.toString())
     }
 
-    fun update(p: AiProvider) {
+    fun update(p0: AiProvider) {
+        val p = p0.copy(key = cleanKey(p0.key))
         val i = providers.indexOfFirst { it.id == p.id }
         if (i >= 0) providers[i] = p
         cooldown.remove(p.id); reason.remove(p.id)
@@ -267,9 +294,9 @@ Return EVERY paragraph with its same marker, in the same order, one per line. Ou
         }
         if (ms > 0) cooldown[p.id] = System.currentTimeMillis() + ms
         reason[p.id] = why
-        lastSwitch = "${p.name}: $why (${e.message?.take(80)})"
+        lastSwitch = mask("${p.name}: $why (${e.message?.lineSequence()?.firstOrNull()?.take(80)})")
         lastSwitchAt = System.currentTimeMillis()
-        ErrorLog.note("IA ${p.name}", e.message ?: why)
+        ErrorLog.note("IA ${p.name}", mask((e.message ?: why).lineSequence().first().take(200)))
     }
 
     /** Traduce un trozo con la primera IA disponible; null si ninguna pudo. */
@@ -315,7 +342,8 @@ Return EVERY paragraph with its same marker, in the same order, one per line. Ou
 
     /** Prueba una IA con una frase corta (botón «Probar» en Ajustes). */
     /** Devuelve (resultado, modelo que funcionó). Si el modelo no existe, elige otro automáticamente. */
-    suspend fun test(p: AiProvider): Pair<String, String> = withContext(Dispatchers.IO) {
+    suspend fun test(p0: AiProvider): Pair<String, String> = withContext(Dispatchers.IO) {
+        val p = p0.copy(key = cleanKey(p0.key))
         val sample = "[[1]] The moonlight fell softly on the quiet shore."
         try {
             val r = parse(call(p, prompt(Prefs.targetLang), sample), 1)
@@ -328,10 +356,10 @@ Return EVERY paragraph with its same marker, in the same order, one per line. Ou
                     try {
                         val r = parse(call(p.copy(model = m), prompt(Prefs.targetLang), sample), 1)
                         return@withContext ("✓ " + L("Modelo cambiado a «$m»: ", "Model changed to \"$m\": ") + (r?.firstOrNull() ?: "")) to m
-                    } catch (e3: Exception) { return@withContext ("✗ " + (e3.message ?: "error")) to p.model }
+                    } catch (e3: Exception) { return@withContext ("✗ " + mask(e3.message ?: "error")) to p.model }
                 }
             }
-            ("✗ " + (e.message ?: "error")) to p.model
-        } catch (e: Exception) { ("✗ " + (e.message ?: "error")) to p.model }
+            ("✗ " + mask(e.message ?: "error")) to p.model
+        } catch (e: Exception) { ("✗ " + mask(e.message ?: "error")) to p.model }
     }
 }

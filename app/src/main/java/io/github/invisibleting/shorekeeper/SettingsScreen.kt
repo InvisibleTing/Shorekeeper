@@ -252,8 +252,10 @@ private fun AiProvidersSection() {
                         Text(L("2. Cópiala y pégala aquí.", "2. Copy it and paste it here."), style = MaterialTheme.typography.bodySmall)
                         Gap(6)
                     }
-                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(L("Clave (API key)", "API key")) },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    OutlinedTextField(key, { key = AiTranslator.cleanKey(it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(L("Clave (API key)", "API key")) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        supportingText = { Text(L("Pega solo la clave; si pegas un ejemplo completo, la app la saca sola.",
+                            "Paste just the key; if you paste a full example, the app extracts it.")) })
                     Gap(6)
                     OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(L("Modelo", "Model")) })
                     if (p0.id == "custom") {
