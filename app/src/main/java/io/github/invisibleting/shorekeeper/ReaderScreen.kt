@@ -607,6 +607,8 @@ fun VoiceSettings() {
                     .background(if (v.id == Prefs.ttsVoice) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                     .clickable { Prefs.setTtsVoice(v.id); Speech.settingsChanged() }.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { Speech.previewVoice(v.id, if (v.locale.startsWith("es")) "Hola, soy ${v.name.substringBefore(' ')}. Así sonará tu novela." else "Hello, this is how your novel will sound.") },
+                        Modifier.size(36.dp)) { Icon(painterResource(R.drawable.ic_n_play), L("Escuchar", "Listen"), tint = MaterialTheme.colorScheme.primary) }
                     Text((if (v.gender == "F") "♀ " else "♂ ") + v.name, Modifier.weight(1f))
                     Text(v.locale, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -642,37 +644,41 @@ fun VoiceSettings() {
 fun PiperVoices() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    Text(L("Voces naturales que funcionan sin internet. Se descargan una vez (unos 60 MB cada una) y se guardan en el teléfono.",
-        "Natural voices that work offline. Each downloads once (about 60 MB) and stays on the phone."),
+    Text(L("Voces naturales que funcionan sin internet. Toca ▶ para escuchar una muestra; luego descarga la que te guste (unos 60 MB, una sola vez).",
+        "Natural voices that work offline. Tap ▶ to hear a sample, then download the one you like (about 60 MB, once)."),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Gap(6)
     Piper.VOICES.forEach { v ->
         val have = Piper.installed(v.id)
         val prog = Piper.downloading[v.id]
+        val queued = prog != null && prog < 0f
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(if (v.id == Prefs.piperVoice && have) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
             .clickable(enabled = have) { Prefs.setPiperVoice(v.id); Speech.settingsChanged() }
-            .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Escuchar la muestra antes de descargar
+            IconButton(onClick = { Piper.playSample(v) { toast(ctx, L("No se pudo reproducir la muestra", "Couldn't play the sample")) } }) {
+                Icon(painterResource(if (Piper.playingSample.value == v.id) R.drawable.ic_n_stop else R.drawable.ic_n_play),
+                    L("Escuchar muestra", "Play sample"), tint = MaterialTheme.colorScheme.primary)
+            }
             Column(Modifier.weight(1f)) {
                 Text((if (v.gender == "F") "♀ " else if (v.gender == "M") "♂ " else "") + v.name)
-                Text(langName(v.lang) + " · ~${v.mb} MB" + if (have) L(" · descargada", " · downloaded") else "",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (prog != null) LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                Text(langName(v.lang) + " · ~${v.mb} MB" + when {
+                    have -> L(" · descargada", " · downloaded")
+                    queued -> L(" · en cola", " · queued")
+                    else -> ""
+                }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (prog != null && prog >= 0f) LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             }
             when {
+                queued -> Text(L("En cola", "Queued"), style = MaterialTheme.typography.labelMedium)
                 prog != null -> Text("${(prog * 100).toInt()} %", style = MaterialTheme.typography.labelMedium)
                 have -> TextButton(onClick = { Piper.delete(v.id); Speech.settingsChanged() }) { Text(L("Borrar", "Delete"), color = MaterialTheme.colorScheme.error) }
                 else -> TextButton(onClick = {
-                    scope.launch {
-                        try {
-                            Piper.download(v) { }
-                            Prefs.setPiperVoice(v.id); Speech.settingsChanged()
-                            toast(ctx, L("Voz lista: ", "Voice ready: ") + v.name)
-                        } catch (e: Exception) {
-                            ErrorLog.record("Descargar voz Piper", e)
-                            toast(ctx, L("No se pudo descargar: ", "Download failed: ") + e.message)
-                        }
+                    Piper.download(v) {
+                        if (Piper.installedVoices().size == 1 || !Piper.installed(Prefs.piperVoice)) { Prefs.setPiperVoice(v.id); Speech.settingsChanged() }
                     }
+                    toast(ctx, L("Descarga en segundo plano (mira la notificación)", "Downloading in the background (see notification)"))
                 }) { Text(L("Descargar", "Download")) }
             }
         }

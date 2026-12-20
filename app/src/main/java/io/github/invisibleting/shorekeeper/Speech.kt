@@ -490,6 +490,17 @@ object Speech {
         }
     }
 
+    /** Escuchar una voz de Edge concreta (botón ▶ de la lista). */
+    fun previewVoice(voiceId: String, text: String) {
+        scope.launch {
+            try {
+                val a = EdgeTts.synth(text, voiceId, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume, words = false)
+                val f = File(ctx().cacheDir, "voz_prueba.mp3"); withContext(Dispatchers.IO) { f.writeBytes(a.mp3) }
+                if (!playing) playFile(f)
+            } catch (e: Exception) { toast(ctx(), L("No se pudo probar la voz: ", "Voice test failed: ") + e.message) }
+        }
+    }
+
     /** Frase de prueba en Ajustes. */
     fun preview(text: String) {
         scope.launch {

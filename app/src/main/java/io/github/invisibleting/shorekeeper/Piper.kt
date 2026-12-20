@@ -67,43 +67,128 @@ object Piper {
         dir(id).deleteRecursively()
     }
 
-    /** Descarga y descomprime una voz (.tar.bz2). No guarda los datos de espeak, que ya vienen en la app. */
-    suspend fun download(v: PiperVoice, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
-        downloading[v.id] = 0f
-        val tmp = File(root, v.id + ".partial").apply { deleteRecursively(); mkdirs() }
+    /** Muestra oficial de la voz (de rhasspy/piper-voices), para escucharla antes de descargarla. */
+    fun sampleUrl(v: PiperVoice): String {
+        val rest = v.id.removePrefix("vits-piper-")            // es_MX-claude-high
+        val locale = rest.substringBefore('-')                  // es_MX
+        val quality = rest.substringAfterLast('-')              // high / x_low
+        val name = rest.removePrefix("$locale-").removeSuffix("-$quality")
+        return "https://huggingface.co/rhasspy/piper-voices/resolve/main/${locale.substringBefore('_')}/$locale/$name/$quality/samples/speaker_0.mp3"
+    }
+
+    private var sample: android.media.MediaPlayer? = null
+    val playingSample = androidx.compose.runtime.mutableStateOf("")
+
+    fun stopSample() {
+        sample?.let { try { it.stop() } catch (_: Exception) { }; it.release() }
+        sample = null; playingSample.value = ""
+    }
+
+    /** Reproduce la muestra (se escucha por internet, sin descargar la voz). */
+    fun playSample(v: PiperVoice, onError: (String) -> Unit) {
+        val wasThis = playingSample.value == v.id
+        stopSample()
+        if (wasThis) return
+        val mp = android.media.MediaPlayer()
+        sample = mp; playingSample.value = v.id
         try {
-            val req = Request.Builder().url(BASE + v.id + ".tar.bz2").header("User-Agent", Http.UA).build()
-            Http.client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-                .newCall(req).execute().use { r ->
+            mp.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            mp.setDataSource(sampleUrl(v))
+            mp.setOnPreparedListener { it.start() }
+            mp.setOnCompletionListener { stopSample() }
+            mp.setOnErrorListener { _, w, e -> stopSample(); onError("$w/$e"); true }
+            mp.prepareAsync()
+        } catch (e: Exception) { stopSample(); onError(e.message ?: "error") }
+    }
+
+    /** -1 = en cola. */
+    private val queue = Mutex()
+
+    /**
+     * Descarga una voz en segundo plano (con notificación), una a la vez y reanudando si se corta.
+     * Después la descomprime (.tar.bz2) sin los datos de espeak, que ya vienen en la app.
+     */
+    fun download(v: PiperVoice, onDone: () -> Unit): Task {
+        downloading[v.id] = -1f
+        return Work.launch(L("Descargando voz: ", "Downloading voice: ") + v.name) { t ->
+            try {
+                queue.withLock { downloadNow(v, t) }
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onDone() }
+                L("Voz lista: ", "Voice ready: ") + v.name
+            } finally { downloading.remove(v.id) }
+        }
+    }
+
+    private suspend fun downloadNow(v: PiperVoice, t: Task) = withContext(Dispatchers.IO) {
+        val part = File(root, v.id + ".tar.bz2.part")
+        val client = Http.client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+        var total = -1L
+        var attempt = 0
+        while (true) {
+            val have = if (part.exists()) part.length() else 0L
+            if (total > 0 && have >= total) break
+            try {
+                val b = Request.Builder().url(BASE + v.id + ".tar.bz2").header("User-Agent", Http.UA)
+                if (have > 0) b.header("Range", "bytes=$have-")
+                client.newCall(b.build()).execute().use { r ->
+                    if (r.code == 416) { total = have; return@use }
                     if (!r.isSuccessful) error("HTTP ${r.code}")
-                    val body = r.body!!
-                    val total = body.contentLength().takeIf { it > 0 } ?: (v.mb * 1_048_576L)
-                    var read = 0L
-                    val counting = object : java.io.FilterInputStream(body.byteStream()) {
-                        override fun read(b: ByteArray, off: Int, len: Int): Int {
-                            val n = super.read(b, off, len)
-                            if (n > 0) { read += n; val p = (read.toFloat() / total).coerceIn(0f, 1f); downloading[v.id] = p; onProgress(p) }
-                            return n
-                        }
-                    }
-                    TarArchiveInputStream(BZip2CompressorInputStream(counting.buffered())).use { tar ->
-                        while (true) {
-                            val e = tar.nextEntry ?: break
-                            if (e.isDirectory) continue
-                            val name = e.name.substringAfter('/')       // quita la carpeta raíz del archivo
-                            if (name.contains("espeak-ng-data") || name.isBlank() || name.contains("..")) continue
-                            val f = File(tmp, name)
-                            f.parentFile?.mkdirs()
-                            f.outputStream().use { out -> tar.copyTo(out) }
+                    val append = r.code == 206
+                    val len = r.body!!.contentLength()
+                    total = if (append) have + len else len
+                    var done = if (append) have else 0L
+                    java.io.FileOutputStream(part, append).use { out ->
+                        r.body!!.byteStream().use { inp ->
+                            val buf = ByteArray(64 * 1024)
+                            var last = 0L
+                            while (true) {
+                                val n = inp.read(buf); if (n < 0) break
+                                out.write(buf, 0, n); done += n
+                                val now = System.currentTimeMillis()
+                                if (now - last > 400) {
+                                    last = now
+                                    val p = if (total > 0) done.toFloat() / total else 0f
+                                    downloading[v.id] = p
+                                    Work.report(t, "${done / 1_048_576} / ${(total / 1_048_576).coerceAtLeast(1)} MB" +
+                                        (if (attempt > 0) "\n↻ " + L("Reanudada tras un corte ($attempt)", "Resumed after a drop ($attempt)") else ""), p * 0.95f)
+                                }
+                            }
                         }
                     }
                 }
+                if (total <= 0 || part.length() >= total) break
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                attempt++
+                if (attempt > 8) throw e
+                Work.report(t, "↻ " + L("Se cortó la conexión; reintentando en ${attempt * 3} s (${e.message?.take(50)})",
+                    "Connection dropped; retrying in ${attempt * 3} s"), downloading[v.id]?.coerceAtLeast(0f) ?: 0f)
+                kotlinx.coroutines.delay(attempt * 3000L)
+            }
+        }
+        Work.report(t, L("Descomprimiendo…", "Extracting…"), 0.97f)
+        val tmp = File(root, v.id + ".partial").apply { deleteRecursively(); mkdirs() }
+        try {
+            TarArchiveInputStream(BZip2CompressorInputStream(part.inputStream().buffered())).use { tar ->
+                while (true) {
+                    val e = tar.nextEntry ?: break
+                    if (e.isDirectory) continue
+                    val name = e.name.substringAfter('/')
+                    if (name.contains("espeak-ng-data") || name.isBlank() || name.contains("..")) continue
+                    val f = File(tmp, name)
+                    f.parentFile?.mkdirs()
+                    f.outputStream().use { out -> tar.copyTo(out) }
+                }
+            }
             require(tmp.listFiles()?.any { it.name.endsWith(".onnx") } == true) { L("La voz descargada está incompleta", "Downloaded voice is incomplete") }
             dir(v.id).deleteRecursively()
             if (!tmp.renameTo(dir(v.id))) { tmp.copyRecursively(dir(v.id), true); tmp.deleteRecursively() }
+            part.delete()
         } catch (e: Exception) {
-            tmp.deleteRecursively(); throw e
-        } finally { downloading.remove(v.id) }
+            tmp.deleteRecursively()
+            part.delete()          // archivo dañado: la próxima vez se baja de nuevo
+            throw e
+        }
     }
 
     private fun load(id: String): OfflineTts {
