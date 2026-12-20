@@ -12,6 +12,27 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -106,13 +127,30 @@ class MainActivity : ComponentActivity() {
 
 /** Fondo con el arte de la app, tenue, detrás de las pantallas principales. */
 @Composable
-fun ArtBackground() {
+fun ArtBackground(progress: Float = 1f) {
     val bg = MaterialTheme.colorScheme.background
+    val dens = androidx.compose.ui.platform.LocalDensity.current
     Box(Modifier.fillMaxSize().background(bg)) {
         if (Prefs.artBackground) {
-            val a = Prefs.artStrength * (if (isDark()) 1f else 0.55f)
-            Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxSize().alpha(a), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(bg.copy(alpha = 0.15f), bg.copy(alpha = 0.55f), bg.copy(alpha = 0.9f)))))
+            val p = progress.coerceIn(0f, 1f)
+            val base = Prefs.artStrength * (if (isDark()) 1f else 0.8f)
+            // Arriba de la Biblioteca el fondo se ve casi completo; al bajar se atenúa hasta la intensidad elegida.
+            val a = (1f - p) * 1f + p * base
+            Image(painterResource(R.drawable.fondo), null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = a
+                    val sc = 1.12f - 0.04f * p
+                    scaleX = sc; scaleY = sc
+                    translationY = -p * with(dens) { 70.dp.toPx() }
+                },
+                contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
+            val top = 0.30f * (1f - p)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to bg.copy(alpha = 0.10f * p),
+                top to bg.copy(alpha = 0.18f * p),
+                (top + 0.22f) to bg.copy(alpha = 0.42f),
+                1f to bg.copy(alpha = 0.70f),
+            )))
         }
     }
 }
@@ -198,7 +236,15 @@ fun Main() {
     BackHandler(enabled = Nav.stack.size > 1 || Nav.tab != 0) {
         if (!Nav.back()) Nav.tab = 0
     }
-    AnimatedContent(targetState = Nav.top, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "nav") { s ->
+    var lastDepth by remember { androidx.compose.runtime.mutableIntStateOf(Nav.stack.size) }
+    AnimatedContent(targetState = Nav.top, transitionSpec = {
+        val fwd = Nav.stack.size >= lastDepth
+        val move = tween<androidx.compose.ui.unit.IntOffset>(420, easing = FastOutSlowInEasing)
+        if (fwd) (slideInHorizontally(move) { it / 3 } + fadeIn(tween(320))) togetherWith
+            (slideOutHorizontally(move) { -it / 8 } + fadeOut(tween(260)))
+        else (slideInHorizontally(move) { -it / 8 } + fadeIn(tween(320))) togetherWith
+            (slideOutHorizontally(move) { it / 3 } + fadeOut(tween(260)))
+    }, label = "nav") { s ->
         when (s) {
             is Screen.Home -> Home()
             is Screen.Source -> SourceScreen(s.id, s.query)
@@ -212,44 +258,71 @@ fun Main() {
             is Screen.Settings -> SettingsPage(s.page)
         }
     }
+    androidx.compose.runtime.SideEffect { lastDepth = Nav.stack.size }
 }
 
 @Composable
 fun Home() {
+    val pager = rememberPagerState(initialPage = Nav.tab) { 4 }
+    // La barra y el deslizador siempre van de acuerdo.
+    LaunchedEffect(Nav.tab) {
+        if (pager.currentPage != Nav.tab || pager.currentPageOffsetFraction != 0f)
+            pager.animateScrollToPage(Nav.tab, animationSpec = tween(480, easing = FastOutSlowInEasing))
+    }
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { Nav.tab = it } }
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { Nav.pagerPos = it } }
+
     Box(Modifier.fillMaxSize()) {
-        ArtBackground()
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
-                    val items = listOf(
-                        Triple(L("Biblioteca", "Library"), 0, R.drawable.ic_book),
-                        Triple(L("Explorar", "Browse"), 1, R.drawable.ic_globe),
-                        Triple(L("Actividad", "Activity"), 2, 0),
-                        Triple(L("Ajustes", "Settings"), 3, -1),
-                    )
-                    for ((label, i, icon) in items) {
-                        NavigationBarItem(
-                            selected = Nav.tab == i, onClick = { Nav.tab = i }, label = { Text(label) },
-                            icon = {
-                                when (icon) {
-                                    0 -> Icon(Icons.Default.Notifications, label)
-                                    -1 -> Icon(Icons.Default.Settings, label)
-                                    else -> Icon(painterResource(icon), label)
-                                }
-                            },
-                        )
+        // Fuera de la Biblioteca el fondo se atenúa poco a poco según se desliza.
+        val pos = Nav.pagerPos.coerceIn(0f, 3f)
+        val away = pos.coerceAtMost(1f)
+        ArtBackground(Hero.lib + (1f - Hero.lib) * away)
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                val d = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                alpha = 1f - 0.45f * d
+                val sc = 1f - 0.06f * d
+                scaleX = sc; scaleY = sc
+            }) {
+                when (page) {
+                    0 -> LibraryScreen()
+                    else -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 92.dp)) {
+                        when (page) { 1 -> ExploreScreen(); 2 -> ActivityScreen(); else -> SettingsHome() }
                     }
                 }
-            },
-        ) { pad ->
-            Box(Modifier.fillMaxSize().padding(pad)) {
-                when (Nav.tab) {
-                    0 -> LibraryScreen()
-                    1 -> ExploreScreen()
-                    2 -> ActivityScreen()
-                    else -> SettingsHome()
+            }
+        }
+        FloatingNav(pos, Modifier.align(androidx.compose.ui.Alignment.BottomCenter)) { Nav.tab = it }
+    }
+}
+
+/** Barra de pestañas flotante en forma de cápsula; el resaltado sigue al dedo. */
+@Composable
+fun FloatingNav(pos: Float, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+    val items = listOf(
+        L("Biblioteca", "Library") to 0, L("Explorar", "Browse") to 1,
+        L("Actividad", "Activity") to 2, L("Ajustes", "Settings") to 3,
+    )
+    val pill = RoundedCornerShape(34.dp)
+    BoxWithConstraints(modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)
+        .fillMaxWidth().height(66.dp).glass(34)) {
+        val cell = maxWidth / 4
+        Box(Modifier.offset(x = cell * pos).width(cell).fillMaxHeight().padding(5.dp).clip(pill)
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)))
+        Row(Modifier.fillMaxSize()) {
+            for ((label, i) in items) {
+                val near = (1f - kotlin.math.abs(pos - i)).coerceIn(0f, 1f)
+                val tint = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onPrimaryContainer, near)
+                Column(Modifier.weight(1f).fillMaxHeight().clip(pill).clickable { onSelect(i) },
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    val ic = Modifier.size(22.dp).graphicsLayer { val s = 1f + 0.12f * near; scaleX = s; scaleY = s }
+                    when (i) {
+                        0 -> Icon(painterResource(R.drawable.ic_book), label, ic, tint = tint)
+                        1 -> Icon(painterResource(R.drawable.ic_globe), label, ic, tint = tint)
+                        2 -> Icon(Icons.Default.Notifications, label, ic, tint = tint)
+                        else -> Icon(Icons.Default.Settings, label, ic, tint = tint)
+                    }
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
                 }
             }
         }

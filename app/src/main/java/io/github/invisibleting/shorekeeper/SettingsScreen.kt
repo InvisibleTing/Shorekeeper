@@ -162,7 +162,7 @@ private fun Appearance() {
     SwitchRow(L("Fondo con el arte de Shorekeeper", "Shorekeeper art background"), Prefs.artBackground) { Prefs.setArtBackground(it) }
     if (Prefs.artBackground) {
         Text(L("Intensidad del fondo", "Background strength"), style = MaterialTheme.typography.labelLarge)
-        Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.05f..0.5f)
+        Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.1f..1f)
     }
     SwitchRow(L("Animación de entrada", "Intro animation"), Prefs.splash, L("Al abrir desde el ícono. Se salta tocando la pantalla.", "When opening from the icon. Tap to skip.")) {
         Prefs.setSplash(it)

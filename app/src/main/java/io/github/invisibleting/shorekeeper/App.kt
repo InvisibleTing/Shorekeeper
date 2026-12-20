@@ -57,7 +57,7 @@ object Prefs {
         language = sp.getString("language", "auto")!!
         splash = sp.getBoolean("splash", true)
         artBackground = sp.getBoolean("artBackground", true)
-        artStrength = sp.getFloat("artStrength", 0.22f)
+        artStrength = sp.getFloat("artStrength2", 0.6f)
         advanced = sp.getBoolean("advanced", false)
         guideSeen = sp.getBoolean("guideSeen", false)
         autoUpdate = sp.getBoolean("autoUpdate", true)
@@ -118,7 +118,7 @@ object Prefs {
     var language by mutableStateOf("auto"); private set
     var splash by mutableStateOf(true); private set
     var artBackground by mutableStateOf(true); private set
-    var artStrength by mutableStateOf(0.22f); private set
+    var artStrength by mutableStateOf(0.6f); private set
     var advanced by mutableStateOf(false); private set
     var guideSeen by mutableStateOf(false); private set
     var autoUpdate by mutableStateOf(true); private set
@@ -160,7 +160,7 @@ object Prefs {
     @JvmName("putLanguage") fun setLanguage(v: String) { language = v; put("language", v); Lang.refresh() }
     @JvmName("putSplash") fun setSplash(v: Boolean) { splash = v; put("splash", v) }
     @JvmName("putArtBackground") fun setArtBackground(v: Boolean) { artBackground = v; put("artBackground", v) }
-    @JvmName("putArtStrength") fun setArtStrength(v: Float) { artStrength = v; put("artStrength", v) }
+    @JvmName("putArtStrength") fun setArtStrength(v: Float) { artStrength = v; put("artStrength2", v) }
     @JvmName("putAdvanced") fun setAdvanced(v: Boolean) { advanced = v; put("advanced", v) }
     @JvmName("putGuideSeen") fun setGuideSeen(v: Boolean) { guideSeen = v; put("guideSeen", v) }
     @JvmName("putAutoUpdate") fun setAutoUpdate(v: Boolean) { autoUpdate = v; put("autoUpdate", v) }

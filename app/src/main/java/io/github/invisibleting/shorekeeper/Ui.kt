@@ -74,6 +74,8 @@ sealed class Screen {
 }
 
 object Nav {
+    /** Posición continua del deslizador de pestañas (0..3), para animar el fondo y la barra. */
+    var pagerPos by androidx.compose.runtime.mutableFloatStateOf(0f)
     val stack = mutableStateListOf<Screen>(Screen.Home)
     var tab by mutableStateOf(0)
     val top: Screen get() = stack.last()
@@ -264,7 +266,10 @@ fun DayNightButton() {
 
 /** Color «cristal»: superficie translúcida para que el texto se lea sobre el fondo con arte. */
 @Composable
-fun glassColor(): Color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark()) 0.70f else 0.82f)
+fun glassColor(): Color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark()) 0.60f else 0.72f)
+
+/** Cuánto se ha bajado en la portada de la Biblioteca (0 = arriba del todo, 1 = abajo). Mueve el fondo. */
+object Hero { var lib by androidx.compose.runtime.mutableFloatStateOf(0f) }
 
 @Composable
 fun Modifier.glass(corner: Int = 20): Modifier {
