@@ -351,7 +351,7 @@ private fun LibrarySettings() {
 private fun SourceSettings() {
     SettingsLinkPlain(L("Plugins de LNReader", "LNReader plugins"), L("${Plugins.installed.size} instalados", "${Plugins.installed.size} installed")) { Nav.go(Screen.PluginsManager) }
     SettingsLinkPlain(L("Mis reglas JSON", "My JSON rules"), L("${Sources.userRules.size} reglas", "${Sources.userRules.size} rules")) { Nav.go(Screen.RulesManager) }
-    SettingsLinkPlain(L("Sitios por enlace", "Sites by link"), L("${Sources.builtinRules.size} reglas incluidas", "${Sources.builtinRules.size} built-in rules")) { Nav.go(Screen.LinkSites) }
+    SettingsLinkPlain(L("Sitios por enlace", "Sites by link"), L("${SiteList.all.size} sitios, con navegador integrado", "${SiteList.all.size} sites, with built-in browser")) { Nav.go(Screen.LinkSites) }
     Gap()
     Text(L("Motor de plugins: ", "Plugin engine: ") + PluginEngine.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

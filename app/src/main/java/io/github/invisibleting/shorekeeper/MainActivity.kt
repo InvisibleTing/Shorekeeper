@@ -258,7 +258,8 @@ fun Main() {
             is Screen.Player -> PlayerScreen(s.key)
             is Screen.PluginsManager -> PluginsScreen()
             is Screen.RulesManager -> RulesScreen()
-            is Screen.LinkSites -> LinkSitesScreen()
+            is Screen.LinkSites -> SitesScreen()
+            is Screen.Browser -> BrowserScreen(s.url)
             is Screen.Settings -> SettingsPage(s.page)
         }
     }

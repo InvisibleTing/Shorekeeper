@@ -1,0 +1,234 @@
+package io.github.invisibleting.shorekeeper
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import org.json.JSONArray
+
+/** Un sitio de novelas: con reglas propias (lightnovel-crawler) o leído con detección automática (lista de WebToEpub). */
+class SiteInfo(val host: String, val name: String, val lang: String, val hasRules: Boolean)
+
+object SiteList {
+    val all: List<SiteInfo> by lazy {
+        try {
+            val a = JSONArray(App.ctx.assets.open("sites.json").bufferedReader().readText())
+            List(a.length()) { i -> a.getJSONObject(i).let { SiteInfo(it.getString("h"), it.optString("n"), it.optString("l", "en"), it.optInt("r") == 1) } }
+        } catch (e: Exception) { ErrorLog.record("Lista de sitios", e); emptyList() }
+    }
+}
+
+private val GLYPH = mapOf(
+    "en" to "Aa", "zh" to "中", "ja" to "あ", "ko" to "한", "es" to "Ñ", "pt" to "Ç", "id" to "Id", "ru" to "Я",
+    "fr" to "É", "vi" to "Ư", "ar" to "ع", "tr" to "Ş", "de" to "ß", "multi" to "∞",
+)
+
+@Composable
+fun SitesScreen() {
+    var query by remember { mutableStateOf("") }
+    var lang by remember { mutableStateOf<String?>(null) }
+    val all = SiteList.all
+    BackHandler(enabled = lang != null && query.isBlank()) { lang = null }
+    val counts = all.groupingBy { it.lang }.eachCount().entries.sortedByDescending { it.value }
+    val showList = query.isNotBlank() || lang != null
+    val list = all.filter { (lang == null || lang == "*" || it.lang == lang) && (query.isBlank() || it.host.contains(query, true) || it.name.contains(query, true)) }
+
+    Box(Modifier.fillMaxSize()) {
+        ArtBackground()
+        Column(Modifier.fillMaxSize()) {
+            BackBar(
+                when (lang) { null, "*" -> L("Sitios", "Sites"); "multi" -> L("Varios idiomas", "Multiple languages"); else -> langName(lang!!) },
+                L("${all.size} sitios · toca uno para explorarlo aquí", "${all.size} sites · tap one to browse it here"),
+            )
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 14.dp).glass(18), singleLine = true,
+                shape = RoundedCornerShape(18.dp), leadingIcon = { Icon(Icons.Default.Search, null) },
+                placeholder = { Text(L("Buscar sitio o pegar enlace", "Search site or paste link")) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = {
+                    val q = query.trim()
+                    if (q.startsWith("http") || (q.contains('.') && !q.contains(' '))) Nav.go(Screen.Browser(if (q.startsWith("http")) q else "https://$q"))
+                }))
+            LazyVerticalGrid(GridCells.Fixed(if (showList) 1 else 2), Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(14.dp, 12.dp, 14.dp, 40.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (showList) 8.dp else 12.dp)) {
+                if (!showList) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(L("Los marcados «auto» no tienen reglas propias y se leen con la detección automática. Si tu sitio no aparece, escribe su dirección arriba: se abre igual en el navegador.",
+                            "Sites marked \"auto\" have no own rules and use auto-detection. If yours isn't listed, type its address above: it still opens in the browser."),
+                            Modifier.glass(14).padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                    item { LangBubble("✦", L("Todos", "All"), all.size) { lang = "*" } }
+                    items(counts, key = { it.key }) { (l, n) ->
+                        LangBubble(GLYPH[l] ?: l.uppercase(), if (l == "multi") L("Varios", "Multiple") else langName(l), n) { lang = l }
+                    }
+                } else {
+                    if (list.isEmpty()) item {
+                        Text(L("Ningún sitio coincide. Escribe la dirección completa y pulsa Ir para abrirla.", "No match. Type the full address and press Go to open it."),
+                            Modifier.glass(14).padding(14.dp))
+                    }
+                    items(list, key = { it.host }) { s -> SiteRow(s) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LangBubble(glyph: String, label: String, count: Int, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape).glass(500)
+        .clickable { Haptics.tick(ctx); onClick() }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(glyph, style = MaterialTheme.typography.displaySmall.copy(fontSize = 46.sp), color = MaterialTheme.colorScheme.primary)
+        Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(L("$count sitios", "$count sites"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SiteRow(s: SiteInfo) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).glass(16).clickable { Nav.go(Screen.Browser("https://${s.host}/")) }
+        .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.padding(end = 12.dp)) { SourceIcon("https://${s.host}/favicon.ico", s.name) }
+        Column(Modifier.weight(1f)) {
+            Text(s.name.ifBlank { s.host }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            Text(s.host + " · " + (if (s.lang == "multi") L("varios idiomas", "multiple languages") else langName(s.lang)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (!s.hasRules) Badge("auto", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Navegador dentro de la app: exploras el sitio y abres la novela en Shorekeeper con un toque. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun BrowserScreen(start: String) {
+    val ctx = LocalContext.current
+    var url by remember { mutableStateOf(start) }
+    var title by remember { mutableStateOf("") }
+    var progress by remember { mutableIntStateOf(0) }
+    var canBack by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf(start) }
+    val web = remember {
+        WebView(ctx).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.userAgentString = Http.UA
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                    val s = req.url.scheme ?: return true
+                    return s != "http" && s != "https"       // nada de abrir otras apps ni enlaces raros
+                }
+                override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) { url = u; if (!editing) typed = u }
+                override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { url = u; canBack = view.canGoBack(); if (!editing) typed = u }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView, p: Int) { progress = p }
+                override fun onReceivedTitle(view: WebView, t: String?) { title = t.orEmpty() }
+            }
+            loadUrl(start)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { web.stopLoading(); web.destroy() } }
+    BackHandler(enabled = canBack) { web.goBack() }
+
+    val host = try { java.net.URI(url).host?.removePrefix("www.") ?: url } catch (_: Exception) { url }
+    val path = try { java.net.URI(url).path.orEmpty() } catch (_: Exception) { "" }
+    val looksNovel = path.trim('/').isNotEmpty()
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.statusBarsPadding().padding(8.dp).fillMaxWidth().glass(22), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { Nav.back() }) { Icon(Icons.Default.Close, L("Cerrar", "Close")) }
+                if (editing) {
+                    OutlinedTextField(typed, { typed = it }, Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(14.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = {
+                            val t = typed.trim()
+                            web.loadUrl(if (t.startsWith("http")) t else if (t.contains('.') && !t.contains(' ')) "https://$t"
+                                else "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode("$t site:$host", "UTF-8"))
+                            editing = false
+                        }))
+                } else {
+                    Column(Modifier.weight(1f).clickable { typed = url; editing = true }.padding(vertical = 6.dp)) {
+                        Text(title.ifBlank { host }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                        Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                IconButton(onClick = { web.reload() }) { Icon(Icons.Default.Refresh, L("Recargar", "Reload")) }
+            }
+            if (progress in 1..99) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            AndroidView({ web }, Modifier.weight(1f).fillMaxWidth())
+        }
+        ExtendedFloatingActionButton(
+            onClick = {
+                Haptics.tick(ctx)
+                Http.importBrowserCookies(url)
+                val (src, p) = Sources.forUrl(url)
+                Nav.openNovel(src.id, p)
+            },
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 18.dp),
+            containerColor = if (looksNovel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = if (looksNovel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+        ) { Text(if (looksNovel) L("Abrir esta novela en Shorekeeper", "Open this novel in Shorekeeper") else L("Entra a una novela y tócame", "Open a novel, then tap me")) }
+    }
+}
+

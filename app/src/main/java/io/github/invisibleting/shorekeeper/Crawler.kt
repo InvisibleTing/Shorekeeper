@@ -1,6 +1,7 @@
 package io.github.invisibleting.shorekeeper
 
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -39,6 +40,20 @@ object Http {
                 saved + okhttp3.Cookie.Builder().name("over18").value("yes").domain("syosetu.com").path("/").build()
             else saved
         }
+    }
+
+    /** Pasa a la app las cookies que el navegador interno obtuvo (por ejemplo, tras la verificación de Cloudflare). */
+    fun importBrowserCookies(url: String) {
+        try {
+            val u = url.toHttpUrlOrNull() ?: return
+            val raw = android.webkit.CookieManager.getInstance().getCookie(url) ?: return
+            val list = raw.split(';').mapNotNull { p ->
+                val i = p.indexOf('='); if (i <= 0) return@mapNotNull null
+                okhttp3.Cookie.Builder().name(p.substring(0, i).trim()).value(p.substring(i + 1).trim())
+                    .domain(u.host).path("/").expiresAt(System.currentTimeMillis() + 6 * 3600_000L).build()
+            }
+            if (list.isNotEmpty()) jar.saveFromResponse(u, list)
+        } catch (_: Exception) { }
     }
 
     val client: OkHttpClient = OkHttpClient.Builder()
