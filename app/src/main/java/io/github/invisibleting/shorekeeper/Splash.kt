@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -221,7 +222,7 @@ fun SplashScreen(onDone: () -> Unit) {
             val solid = easeOut(seg(t, 1.95f, 2.35f))
             if (solid > 0f) {
                 translate(cx, cy) {
-                    androidx.compose.ui.graphics.drawscope.scale(markScale, markScale, Offset.Zero) {
+                    scale(markScale, markScale, Offset.Zero) {
                         for ((wid, al) in listOf(0.22f to 0.06f, 0.12f to 0.12f, 0.06f to 0.22f)) {
                             drawPath(model.markPath, C_CYAN.copy(alpha = al * solid), style = Stroke(wid, cap = StrokeCap.Round))
                         }
