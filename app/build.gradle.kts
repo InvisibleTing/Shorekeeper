@@ -80,4 +80,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("androidx.webkit:webkit:1.11.0")
+    implementation("androidx.media:media:1.7.0")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 }

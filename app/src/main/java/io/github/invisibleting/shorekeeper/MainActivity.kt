@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra("openPlayer", false) && Speech.active && Nav.top !is Screen.Player) Nav.go(Screen.Player(Speech.novelKey))
         sharedLink(intent)?.let { url -> val (src, path) = Sources.forUrl(url); Nav.openNovel(src.id, path) }
     }
 
@@ -204,6 +205,7 @@ fun Main() {
             is Screen.GlobalSearch -> GlobalSearchScreen(s.query)
             is Screen.Novel -> NovelScreen(s.sourceId, s.path, s.title, s.cover)
             is Screen.Reader -> ReaderScreen(s.key, s.index)
+            is Screen.Player -> PlayerScreen(s.key)
             is Screen.PluginsManager -> PluginsScreen()
             is Screen.RulesManager -> RulesScreen()
             is Screen.LinkSites -> LinkSitesScreen()

@@ -1,0 +1,587 @@
+package io.github.invisibleting.shorekeeper
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Una frase dentro de un párrafo: [start, end) en el texto del párrafo. */
+data class Utt(val para: Int, val start: Int, val end: Int)
+
+/** Divide los párrafos en frases (para leer y resaltar frase por frase). */
+fun splitUnits(paras: List<String>): List<Utt> {
+    val ends = ".!?。！？…"
+    val closers = ".!?。！？…\"'”’」』)]）»"
+    val out = ArrayList<Utt>()
+    paras.forEachIndexed { p, text ->
+        if (text.startsWith(IMG) || text.none { it.isLetterOrDigit() }) return@forEachIndexed
+        val local = ArrayList<Utt>()
+        fun add(a0: Int, b: Int) {
+            var a = a0
+            while (a < b && text[a].isWhitespace()) a++
+            if (b > a && text.substring(a, b).any { it.isLetterOrDigit() }) local += Utt(p, a, b)
+        }
+        var start = 0
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c in ends) {
+                var j = i + 1
+                while (j < text.length && text[j] in closers) j++
+                if (j >= text.length || text[j].isWhitespace() || c in "。！？") { add(start, j); start = j; i = j; continue }
+            } else if (i - start > 260 && c in ",;，；:") { add(start, i + 1); start = i + 1 }
+            i++
+        }
+        if (start < text.length) add(start, text.length)
+        // Frases muy cortas («…», «¡Ah!») se unen a la siguiente.
+        var k = 0
+        while (k < local.size) {
+            val u = local[k]
+            if (k + 1 < local.size && u.end - u.start < 12) { local[k + 1] = Utt(p, u.start, local[k + 1].end); local.removeAt(k) } else k++
+        }
+        out += local
+    }
+    return out
+}
+
+/**
+ * Lectura en voz alta: frase por frase, con resaltado de la palabra que se dice.
+ * Motor «edge» (voces neurales de Microsoft, con internet) o «system» (voz del teléfono).
+ * Si Edge falla, sigue solo con la voz del teléfono.
+ */
+object Speech {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    var active by mutableStateOf(false); private set
+    var playing by mutableStateOf(false); private set
+    var loading by mutableStateOf(false); private set
+    var novelKey by mutableStateOf(""); private set
+    var novelTitle by mutableStateOf(""); private set
+    var chapter by mutableIntStateOf(-1); private set
+    var chapterName by mutableStateOf(""); private set
+    var paras by mutableStateOf<List<String>>(emptyList()); private set
+    var units by mutableStateOf<List<Utt>>(emptyList()); private set
+    var idx by mutableIntStateOf(0); private set
+    var wordStart by mutableIntStateOf(-1); private set
+    var wordEnd by mutableIntStateOf(-1); private set
+    var status by mutableStateOf(""); private set
+    var sleepAt by mutableLongStateOf(0L)
+    var sleepEndChapter by mutableStateOf(false)
+    var translated = false; private set
+
+    val current: Utt? get() = units.getOrNull(idx)
+    val currentText: String get() = current?.let { u -> paras.getOrNull(u.para)?.substring(u.start, u.end) }.orEmpty()
+
+    private var job: Job? = null
+    private var fallback = false
+    private var edgeFails = 0
+
+    // ── Voz del teléfono ──
+    private var tts: TextToSpeech? = null
+    private var ttsReady = CompletableDeferred<Boolean>()
+    private val pending = ConcurrentHashMap<String, CancellableContinuation<Unit>>()
+    private var sysOffset = 0
+    private var seq = 0
+
+    // ── Edge ──
+    private var player: MediaPlayer? = null
+    private val edgeCache = HashMap<Int, Deferred<EdgeAudio>>()
+    private var edgeSig = ""
+
+    private fun ctx() = App.ctx
+
+    val engineInUse: String get() = if (Prefs.ttsEngine == "edge" && !fallback) "edge" else "system"
+
+    // ── API pública ──
+
+    /** Empieza a leer el capítulo [ch] desde el párrafo [fromPara]. Si [paragraphs] es null, se carga. */
+    fun play(n: LibNovel, ch: Int, paragraphs: List<String>?, fromPara: Int, translated: Boolean) {
+        job?.cancel()
+        stopAudio()
+        fallback = false; edgeFails = 0; status = ""
+        this.translated = translated
+        novelKey = n.key; novelTitle = n.title
+        active = true; playing = true
+        job = scope.launch {
+            try {
+                loadChapter(n, ch, paragraphs, fromPara)
+                loop()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                status = L("No se pudo leer: ", "Couldn't read: ") + e.message
+                ErrorLog.record("Lectura en voz alta", e)
+                playing = false; SpeechService.update()
+            }
+        }
+    }
+
+    fun pause() {
+        job?.cancel(); job = null
+        stopAudio()
+        playing = false
+        SpeechService.update()
+    }
+
+    fun resume() {
+        if (!active || units.isEmpty()) return
+        runFrom(idx)
+    }
+
+    fun toggle() = if (playing) pause() else resume()
+
+    fun stop() {
+        job?.cancel(); job = null
+        stopAudio()
+        playing = false; active = false; wordStart = -1; wordEnd = -1
+        sleepAt = 0L; sleepEndChapter = false
+        abandonFocus()
+        SpeechService.stop(ctx())
+    }
+
+    /** Frase siguiente/anterior. */
+    fun skip(delta: Int) {
+        if (!active || units.isEmpty()) return
+        val target = (idx + delta).coerceIn(0, units.size - 1)
+        if (playing) runFrom(target) else { idx = target; wordStart = -1; SpeechService.update() }
+    }
+
+    /** Ir a una frase concreta (barra de avance del audiolibro). */
+    fun seek(i: Int) = skip(i - idx)
+
+    /** Empezar en un párrafo concreto del capítulo actual (tocar un párrafo en el lector). */
+    fun fromParagraph(p: Int) {
+        val i = units.indexOfFirst { it.para >= p }
+        if (i >= 0) { if (playing) runFrom(i) else { idx = i; wordStart = -1 } }
+    }
+
+    fun chapterSkip(delta: Int) {
+        val n = Library.get(novelKey) ?: return
+        val target = chapter + delta
+        if (target !in Library.chapters(novelKey).indices) return
+        job?.cancel(); stopAudio()
+        playing = true
+        job = scope.launch {
+            try { loadChapter(n, target, null, 0); loop() }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { status = e.message ?: "error"; playing = false; SpeechService.update() }
+        }
+    }
+
+    /** Ajustes de voz cambiados: se vuelve a sintetizar desde la frase actual. */
+    fun settingsChanged() {
+        synchronized(edgeCache) { edgeCache.values.forEach { it.cancel() }; edgeCache.clear() }
+        if (Prefs.ttsEngine == "edge") { fallback = false; edgeFails = 0 }
+        if (playing) runFrom(idx)
+    }
+
+    fun setSleep(minutes: Int) {
+        sleepEndChapter = minutes == -1
+        sleepAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
+    }
+
+    // ── Bucle de lectura ──
+
+    private fun runFrom(i: Int) {
+        job?.cancel()
+        stopAudio()
+        idx = i.coerceIn(0, (units.size - 1).coerceAtLeast(0))
+        playing = true
+        job = scope.launch {
+            try { loop() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                status = e.message ?: "error"; playing = false; SpeechService.update()
+            }
+        }
+    }
+
+    private suspend fun loadChapter(n: LibNovel, ch: Int, given: List<String>?, fromPara: Int) {
+        loading = true
+        try {
+            val chs = Library.chapters(n.key)
+            val c = chs[ch]
+            val list = given ?: withContext(Dispatchers.IO) {
+                val raw = fetchChapter(n, c.path, save = n.inLibrary)
+                if (!translated) raw else {
+                    Library.loadTranslation(n.key, c.path, Prefs.targetLang)
+                        ?: Translator.translate(raw.filter { !it.startsWith(IMG) }, "auto", Prefs.targetLang).also {
+                            if (n.inLibrary) Library.saveTranslation(n.key, c.path, Prefs.targetLang, it)
+                        }
+                }
+            }
+            synchronized(edgeCache) { edgeCache.values.forEach { it.cancel() }; edgeCache.clear() }
+            paras = list
+            units = splitUnits(list)
+            chapter = ch
+            chapterName = c.name
+            idx = units.indexOfFirst { it.para >= fromPara }.coerceAtLeast(0)
+            wordStart = -1; wordEnd = -1
+            Library.setProgress(n.key, ch, fromPara)
+            Library.touchHistory(n.key)
+        } finally { loading = false }
+    }
+
+    private suspend fun loop() {
+        requestFocus()
+        SpeechService.start(ctx())
+        while (currentCoroutineActive()) {
+            if (idx >= units.size) {
+                if (!advanceChapter()) { pause(); return }
+                continue
+            }
+            if (sleepAt > 0 && System.currentTimeMillis() >= sleepAt) {
+                sleepAt = 0L; status = L("Temporizador: lectura detenida", "Sleep timer: stopped")
+                pause(); return
+            }
+            val u = units[idx]
+            wordStart = -1; wordEnd = -1
+            SpeechService.update()
+            if (u.end - u.start > 0) {
+                try {
+                    speak(idx, u)
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    if (engineInUse == "edge") {
+                        edgeFails++
+                        ErrorLog.note("Voz Edge", e.message ?: "")
+                        if (edgeFails >= 2) {
+                            fallback = true
+                            status = L("Edge no responde: usando la voz del teléfono", "Edge not responding: using phone voice")
+                        }
+                        continue   // reintenta la misma frase
+                    } else {
+                        status = L("La voz del teléfono falló: ", "Phone voice failed: ") + e.message
+                        ErrorLog.note("Voz del teléfono", e.message ?: "")
+                    }
+                }
+            }
+            if (Prefs.ttsPause > 0) delay(Prefs.ttsPause.toLong())
+            // Progreso de lectura: el lector abrirá en este párrafo.
+            if (idx % 4 == 0) Library.setProgress(novelKey, chapter, u.para)
+            idx++
+        }
+    }
+
+    private suspend fun currentCoroutineActive(): Boolean = kotlin.coroutines.coroutineContext.isActive
+
+    private suspend fun advanceChapter(): Boolean {
+        val n = Library.get(novelKey) ?: return false
+        Library.setRead(novelKey, listOf(chapter), true)
+        if (sleepEndChapter) {
+            sleepEndChapter = false
+            status = L("Fin del capítulo: lectura detenida", "End of chapter: stopped")
+            return false
+        }
+        if (!Prefs.ttsContinue || chapter + 1 >= Library.chapters(novelKey).size) return false
+        loadChapter(n, chapter + 1, null, 0)
+        return true
+    }
+
+    private suspend fun speak(i: Int, u: Utt) {
+        val text = paras[u.para].substring(u.start, u.end)
+        if (engineInUse == "edge") speakEdge(i, u, text) else speakSystem(u, text)
+    }
+
+    // ── Edge ──
+
+    private fun sig() = "${Prefs.ttsVoice}|${Prefs.ttsRate}|${Prefs.ttsPitch}|${Prefs.ttsVolume}"
+
+    private fun edgeFor(i: Int): Deferred<EdgeAudio>? {
+        val u = units.getOrNull(i) ?: return null
+        val s = sig()
+        synchronized(edgeCache) {
+            if (s != edgeSig) { edgeCache.values.forEach { it.cancel() }; edgeCache.clear(); edgeSig = s }
+            edgeCache[i]?.let { return it }
+            val text = paras[u.para].substring(u.start, u.end)
+            val d = scope.async(Dispatchers.IO) { EdgeTts.synth(text, Prefs.ttsVoice, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume) }
+            edgeCache[i] = d
+            // Limpia lo ya leído.
+            edgeCache.keys.filter { it < i - 2 }.forEach { edgeCache.remove(it)?.cancel() }
+            return d
+        }
+    }
+
+    private suspend fun speakEdge(i: Int, u: Utt, text: String) {
+        val d = edgeFor(i) ?: return
+        val audio = try { d.await() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            synchronized(edgeCache) { edgeCache.remove(i) }
+            throw e
+        }
+        edgeFails = 0
+        if (status.startsWith("Edge")) status = ""
+        edgeFor(i + 1); edgeFor(i + 2)              // las siguientes frases se preparan mientras suena esta
+        val f = File(ctx().cacheDir, "voz_${i % 4}.mp3")
+        withContext(Dispatchers.IO) { f.writeBytes(audio.mp3) }
+        // Posición de cada palabra dentro de la frase.
+        val marks = ArrayList<Triple<Long, Int, Int>>()
+        var from = 0
+        for (w in audio.words) {
+            if (w.text.isBlank()) continue
+            val at = text.indexOf(w.text, from, ignoreCase = true)
+            if (at >= 0) { marks += Triple(w.ms, at, at + w.text.length); from = at + w.text.length }
+        }
+        coroutineScopeWithTracker(f, u, marks)
+    }
+
+    private suspend fun coroutineScopeWithTracker(f: File, u: Utt, marks: List<Triple<Long, Int, Int>>) {
+        val tracker = scope.launch {
+            while (isActive) {
+                val mp = player
+                if (mp != null) {
+                    val pos = try { mp.currentPosition.toLong() } catch (e: Exception) { -1L }
+                    val m = marks.lastOrNull { it.first <= pos + 60 }
+                    if (m != null) { wordStart = u.start + m.second; wordEnd = u.start + m.third }
+                }
+                delay(50)
+            }
+        }
+        try { playFile(f) } finally { tracker.cancel() }
+    }
+
+    private suspend fun playFile(f: File) = suspendCancellableCoroutine<Unit> { cont ->
+        val mp = MediaPlayer()
+        player = mp
+        try {
+            mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            mp.setDataSource(f.path)
+            mp.setOnCompletionListener { if (cont.isActive) cont.resume(Unit) }
+            mp.setOnErrorListener { _, what, extra ->
+                if (cont.isActive) cont.resumeWithException(IllegalStateException("MediaPlayer $what/$extra")); true
+            }
+            mp.prepare()
+            mp.start()
+        } catch (e: Exception) {
+            if (cont.isActive) cont.resumeWithException(e)
+        }
+        cont.invokeOnCancellation { scope.launch { stopAudio() } }
+    }
+
+    private fun stopAudio() {
+        player?.let { p -> try { p.stop() } catch (_: Exception) { }; try { p.release() } catch (_: Exception) { } }
+        player = null
+        try { tts?.stop() } catch (_: Exception) { }
+        pending.values.forEach { if (it.isActive) it.cancel() }
+        pending.clear()
+    }
+
+    // ── Voz del teléfono ──
+
+    private suspend fun ensureTts(): TextToSpeech {
+        tts?.let { if (ttsReady.isCompleted) return it }
+        if (tts == null) {
+            ttsReady = CompletableDeferred()
+            tts = TextToSpeech(ctx()) { st -> ttsReady.complete(st == TextToSpeech.SUCCESS) }
+            tts!!.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { id?.let { pending.remove(it)?.let { c -> if (c.isActive) c.resume(Unit) } } }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) { id?.let { pending.remove(it)?.let { c -> if (c.isActive) c.resumeWithException(IllegalStateException("TTS")) } } }
+                override fun onError(id: String?, code: Int) { id?.let { pending.remove(it)?.let { c -> if (c.isActive) c.resumeWithException(IllegalStateException("TTS $code")) } } }
+                override fun onRangeStart(id: String?, start: Int, end: Int, frame: Int) {
+                    scope.launch { wordStart = sysOffset + start; wordEnd = sysOffset + end }
+                }
+            })
+        }
+        val ok = withTimeoutOrNull(10_000) { ttsReady.await() } ?: false
+        if (!ok) error(L("La voz del teléfono no está disponible", "Phone voice unavailable"))
+        return tts!!
+    }
+
+    private suspend fun speakSystem(u: Utt, text: String) {
+        val t = ensureTts()
+        t.setLanguage(Locale.forLanguageTag(Prefs.ttsVoice.substringBefore('-').ifBlank { Prefs.targetLang }))
+        t.setSpeechRate(Prefs.ttsRate)
+        t.setPitch((1f + Prefs.ttsPitch / 100f).coerceIn(0.5f, 1.5f))
+        sysOffset = u.start
+        val id = "u${seq++}"
+        suspendCancellableCoroutine<Unit> { cont ->
+            pending[id] = cont
+            val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, Prefs.ttsVolume / 100f) }
+            if (t.speak(text, TextToSpeech.QUEUE_FLUSH, params, id) != TextToSpeech.SUCCESS) {
+                pending.remove(id); if (cont.isActive) cont.resumeWithException(IllegalStateException("speak"))
+            }
+            cont.invokeOnCancellation { try { t.stop() } catch (_: Exception) { } }
+        }
+    }
+
+    /** Frase de prueba en Ajustes. */
+    fun preview(text: String) {
+        scope.launch {
+            try {
+                if (Prefs.ttsEngine == "edge") {
+                    val a = EdgeTts.synth(text, Prefs.ttsVoice, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume, words = false)
+                    val f = File(ctx().cacheDir, "voz_prueba.mp3"); withContext(Dispatchers.IO) { f.writeBytes(a.mp3) }
+                    if (!playing) playFile(f)
+                } else {
+                    val t = ensureTts()
+                    t.setLanguage(Locale.forLanguageTag(Prefs.ttsVoice.substringBefore('-')))
+                    t.setSpeechRate(Prefs.ttsRate); t.setPitch((1f + Prefs.ttsPitch / 100f).coerceIn(0.5f, 1.5f))
+                    t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "prueba")
+                }
+            } catch (e: Exception) { toast(ctx(), L("No se pudo probar la voz: ", "Voice test failed: ") + e.message) }
+        }
+    }
+
+    // ── Foco de audio ──
+
+    private var focus: AudioFocusRequest? = null
+
+    private fun requestFocus() {
+        if (focus != null) return
+        val am = ctx().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setOnAudioFocusChangeListener { change ->
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) scope.launch { if (playing) pause() }
+            }.build()
+        am.requestAudioFocus(req)
+        focus = req
+    }
+
+    private fun abandonFocus() {
+        focus?.let { (ctx().getSystemService(Context.AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(it) }
+        focus = null
+    }
+}
+
+/** Servicio en primer plano con controles en la notificación y en la pantalla de bloqueo. */
+class SpeechService : Service() {
+    companion object {
+        private const val CH = "lectura_voz"
+        private const val ID = 81
+        const val ACT_TOGGLE = "sk.toggle"
+        const val ACT_NEXT = "sk.next"
+        const val ACT_PREV = "sk.prev"
+        const val ACT_STOP = "sk.stop"
+        @Volatile private var instance: SpeechService? = null
+
+        fun start(c: Context) {
+            if (instance == null) try { ContextCompat.startForegroundService(c, Intent(c, SpeechService::class.java)) } catch (e: Exception) { ErrorLog.record("SpeechService", e) }
+            else update()
+        }
+        fun update() { instance?.refresh() }
+        fun stop(c: Context) { try { c.stopService(Intent(c, SpeechService::class.java)) } catch (_: Exception) { } }
+    }
+
+    private lateinit var session: MediaSessionCompat
+    private val art by lazy { try { BitmapFactory.decodeResource(resources, R.drawable.ic_launcher_art) } catch (e: Exception) { null } }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        session = MediaSessionCompat(this, "Shorekeeper").apply {
+            setCallback(object : MediaSessionCompat.Callback() {
+                override fun onPlay() = Speech.resume()
+                override fun onPause() = Speech.pause()
+                override fun onSkipToNext() = Speech.skip(1)
+                override fun onSkipToPrevious() = Speech.skip(-1)
+                override fun onStop() = Speech.stop()
+            })
+            isActive = true
+        }
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+            .createNotificationChannel(NotificationChannel(CH, L("Lectura en voz alta", "Read aloud"), NotificationManager.IMPORTANCE_LOW))
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACT_TOGGLE -> Speech.toggle()
+            ACT_NEXT -> Speech.skip(1)
+            ACT_PREV -> Speech.skip(-1)
+            ACT_STOP -> { Speech.stop(); return START_NOT_STICKY }
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            else startForeground(ID, build())
+        } catch (e: Exception) { ErrorLog.record("SpeechService.start", e); stopSelf() }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        instance = null
+        session.release()
+        super.onDestroy()
+    }
+
+    private fun action(act: String, icon: Int, title: String) = NotificationCompat.Action(icon, title,
+        PendingIntent.getService(this, act.hashCode(), Intent(this, SpeechService::class.java).setAction(act), PendingIntent.FLAG_IMMUTABLE))
+
+    private fun build(): android.app.Notification {
+        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).putExtra("openPlayer", true)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val playing = Speech.playing
+        session.setMetadata(MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, Speech.chapterName)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, Speech.novelTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "Shorekeeper")
+            .apply { art?.let { putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it) } }
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, Speech.units.size.toLong() * 1000L)
+            .build())
+        session.setPlaybackState(PlaybackStateCompat.Builder()
+            .setActions(PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_STOP)
+            .setState(if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED, Speech.idx * 1000L, if (playing) 1f else 0f)
+            .build())
+        return NotificationCompat.Builder(this, CH)
+            .setSmallIcon(R.drawable.ic_stat_wave)
+            .setLargeIcon(art)
+            .setContentTitle(Speech.chapterName.ifBlank { "Shorekeeper" })
+            .setContentText(Speech.novelTitle)
+            .setSubText(Speech.status.ifBlank { null })
+            .setContentIntent(open)
+            .setOnlyAlertOnce(true)
+            .setOngoing(playing)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(action(ACT_PREV, R.drawable.ic_n_prev, L("Anterior", "Previous")))
+            .addAction(action(ACT_TOGGLE, if (playing) R.drawable.ic_n_pause else R.drawable.ic_n_play, if (playing) L("Pausa", "Pause") else L("Leer", "Play")))
+            .addAction(action(ACT_NEXT, R.drawable.ic_n_next, L("Siguiente", "Next")))
+            .addAction(action(ACT_STOP, R.drawable.ic_n_stop, L("Detener", "Stop")))
+            .setStyle(androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
+            .build()
+    }
+
+    fun refresh() {
+        try { (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(ID, build()) } catch (_: Exception) { }
+    }
+}

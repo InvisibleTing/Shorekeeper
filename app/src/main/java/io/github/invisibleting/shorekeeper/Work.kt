@@ -340,11 +340,11 @@ object Downloads {
 }
 
 /** Guarda un archivo en Descargas/Shorekeeper y devuelve su Uri. */
-fun saveToDownloads(ctx: Context, name: String, mime: String, write: (OutputStream) -> Unit): Uri {
+fun saveToDownloads(ctx: Context, name: String, mime: String, subdir: String = "", write: (OutputStream) -> Unit): Uri {
     val values = ContentValues().apply {
         put(MediaStore.Downloads.DISPLAY_NAME, name)
         put(MediaStore.Downloads.MIME_TYPE, mime)
-        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Shorekeeper")
+        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Shorekeeper" + (if (subdir.isNotBlank()) "/$subdir" else ""))
         put(MediaStore.Downloads.IS_PENDING, 1)
     }
     val r = ctx.contentResolver
@@ -473,5 +473,74 @@ object Exporter {
             L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + "$name.$format" +
                 L(" · tardó ", " · took ") + fmtTime(System.currentTimeMillis() - t.startedAt) +
                 (if (failed.isNotEmpty()) "\n" + L("Capítulos con error: ", "Failed chapters: ") + failed.size + "\n" + failed.take(8).joinToString("\n") else "")
+        }
+}
+
+
+/** Audiolibro en MP3: un archivo por capítulo con la voz neural de Edge elegida. */
+object AudioExport {
+    private fun chunks(title: String, paras: List<String>): List<String> {
+        val out = ArrayList<String>()
+        out += title
+        val cur = StringBuilder()
+        for (p in paras) {
+            if (cur.isNotEmpty() && cur.length + p.length > 2500) { out += cur.toString(); cur.setLength(0) }
+            if (p.length > 2500) { p.chunked(2500).forEach { out += it }; continue }
+            if (cur.isNotEmpty()) cur.append("\n")
+            cur.append(p)
+        }
+        if (cur.isNotEmpty()) out += cur.toString()
+        return out.filter { s -> s.any { it.isLetterOrDigit() } }
+    }
+
+    fun export(n: LibNovel, from: Int, to: Int, translate: Boolean): Task =
+        Work.launch(L("Creando audiolibro: ", "Creating audiobook: ") + n.title) { t ->
+            val chs = Library.chapters(n.key)
+            val range = (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).toList()
+            require(range.isNotEmpty()) { L("Rango vacío", "Empty range") }
+            val pr = Progress(t)
+            t.render = { pr.render() }
+            val voice = Prefs.ttsVoice.takeIf { it.endsWith("Neural") } ?: "es-MX-DaliaNeural"
+            pr.phase(L("Generando ${range.size} capítulos en MP3 con la voz ", "Generating ${range.size} MP3 chapters with voice ") +
+                voice.substringAfterLast('-').removeSuffix("Neural"), range.size, translating = translate)
+            val folder = safeFileName(n.title)
+            val failed = ArrayList<String>()
+            for (i in range) {
+                val c = chs[i]
+                val t0 = System.currentTimeMillis()
+                try {
+                    var paras = fetchChapter(n, c.path, true).filter { !it.startsWith(IMG) }
+                    if (translate) paras = Library.loadTranslation(n.key, c.path, Prefs.targetLang)
+                        ?: Translator.translate(paras, "auto", Prefs.targetLang).also { Library.saveTranslation(n.key, c.path, Prefs.targetLang, it) }
+                    val parts = chunks(c.name, paras)
+                    val audio = java.io.ByteArrayOutputStream()
+                    parts.forEachIndexed { k, text ->
+                        pr.note("parte", "🔊 " + L("«${c.name}»: parte ${k + 1} de ${parts.size}", "\"${c.name}\": part ${k + 1} of ${parts.size}"))
+                        var last: Exception? = null
+                        for (attempt in 0 until 3) {
+                            try {
+                                audio.write(EdgeTts.synth(text, voice, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume, words = false).mp3)
+                                last = null; break
+                            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                last = e
+                                pr.note("reintento", "↻ " + L("Reintento ${attempt + 2}/3: ", "Retry ${attempt + 2}/3: ") + (e.message ?: "").take(60))
+                                delay(3000L * (attempt + 1))
+                            }
+                        }
+                        pr.clear("reintento")
+                        last?.let { throw it }
+                    }
+                    pr.clear("parte")
+                    val name = "%03d - %s.mp3".format(i + 1, safeFileName(c.name).take(60))
+                    saveToDownloads(App.ctx, name, "audio/mpeg", "Audio/$folder") { it.write(audio.toByteArray()) }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    failed += c.name + ": " + (e.message ?: "")
+                    ErrorLog.note("MP3 ${n.title}", "${c.name}: ${e.message}")
+                }
+                pr.step(c.name, System.currentTimeMillis() - t0)
+            }
+            L("Guardado en Descargas/Shorekeeper/Audio/$folder", "Saved to Downloads/Shorekeeper/Audio/$folder") +
+                L(" · tardó ", " · took ") + fmtTime(System.currentTimeMillis() - t.startedAt) +
+                (if (failed.isNotEmpty()) "\n" + L("Con error: ", "Failed: ") + failed.size + "\n" + failed.take(6).joinToString("\n") else "")
         }
 }

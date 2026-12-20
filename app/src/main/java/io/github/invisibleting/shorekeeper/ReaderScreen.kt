@@ -1,31 +1,40 @@
 package io.github.invisibleting.shorekeeper
 
 import android.app.Activity
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.BatteryManager
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,8 +42,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,8 +53,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -65,17 +74,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -85,22 +104,45 @@ import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import kotlin.random.Random
 
-/** Temas de lectura: fondo y texto. */
+/** Temas de lectura: fondo, texto y acento (resaltado de la voz). */
 data class ReadTheme(val id: String, val name: String, val bg: Color, val fg: Color, val accent: Color)
 
 val READ_THEMES = listOf(
     ReadTheme("noche", "Noche", Color(0xFF0D0C1F), Color(0xFFDAD7EC), Color(0xFF9DB8F5)),
     ReadTheme("mar", "Mar", Color(0xFF0A1430), Color(0xFFCFE0FF), Color(0xFF7FD6FF)),
+    ReadTheme("grafito", "Grafito", Color(0xFF26272B), Color(0xFFD9D9DC), Color(0xFF7FD6FF)),
     ReadTheme("amoled", "AMOLED", Color(0xFF000000), Color(0xFFC9C9C9), Color(0xFF9DB8F5)),
     ReadTheme("papel", "Papel", Color(0xFFFAF7F0), Color(0xFF2A2A2A), Color(0xFF2D4D9B)),
     ReadTheme("sepia", "Sepia", Color(0xFFF1E7D0), Color(0xFF5B4636), Color(0xFF8A5A2B)),
 )
+
+/** Textura de papel generada una vez (grano muy suave que se repite). */
+private val paperGrain: ImageBitmap by lazy {
+    val size = 192
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val px = IntArray(size * size)
+    val r = Random(7)
+    for (i in px.indices) {
+        val a = r.nextInt(0, 26)
+        val v = if (r.nextBoolean()) 255 else 0
+        px[i] = (a shl 24) or (v shl 16) or (v shl 8) or v
+    }
+    bmp.setPixels(px, 0, size, 0, 0, size, size)
+    bmp.asImageBitmap()
+}
+
+@Composable
+fun readTheme(): ReadTheme = READ_THEMES.firstOrNull { it.id == Prefs.readerTheme } ?: READ_THEMES[0]
 
 @OptIn(ExperimentalMaterial3Api::class, kotlinx.coroutines.FlowPreview::class)
 @Composable
@@ -118,21 +160,35 @@ fun ReaderScreen(key: String, startIndex: Int) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var bars by remember { mutableStateOf(false) }
-    var sheet by remember { mutableStateOf("") }        // "", "ajustes", "capitulos"
+    var sheet by remember { mutableStateOf("") }        // "", "ajustes", "capitulos", "voz"
+    var panelOpen by remember { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
     val list = rememberLazyListState()
-    val theme = READ_THEMES.firstOrNull { it.id == Prefs.readerTheme } ?: READ_THEMES[0]
+    val theme = readTheme()
 
     if (n == null || chapters.isEmpty()) {
         Column(Modifier.fillMaxSize().background(theme.bg)) { BackBar(L("Lector", "Reader")); ErrorBox(L("No hay capítulos", "No chapters")) }
         return
     }
 
-    // Pantalla siempre encendida y pantalla completa mientras se lee.
+    // La voz está leyendo esta misma novela y capítulo.
+    val speechHere = Speech.active && Speech.novelKey == key && Speech.chapter == index && !Speech.loading
+    val shown: List<String> = when {
+        speechHere -> Speech.paras
+        showTranslated && translated != null -> translated!!
+        else -> paras
+    }
+
+    // Pantalla encendida, brillo y pantalla completa.
     DisposableEffect(Prefs.keepScreenOn) {
         view.keepScreenOn = Prefs.keepScreenOn
         VolumeKeys.readerOpen = true
         onDispose { view.keepScreenOn = false; VolumeKeys.readerOpen = false }
+    }
+    DisposableEffect(Prefs.brightness) {
+        val w = (view.context as? Activity)?.window
+        w?.let { it.attributes = it.attributes.apply { screenBrightness = if (Prefs.brightness < 0f) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else Prefs.brightness.coerceIn(0.02f, 1f) } }
+        onDispose { w?.let { it.attributes = it.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } } }
     }
     DisposableEffect(bars) {
         val w = (view.context as? Activity)?.window
@@ -161,62 +217,38 @@ fun ReaderScreen(key: String, startIndex: Int) {
         translating = false
     }
 
-    // ── Lectura en voz alta ──
-    var speaking by remember { mutableStateOf(false) }
-    var speakIdx by remember { mutableIntStateOf(-1) }
-    val tts = remember { arrayOfNulls<TextToSpeech>(1) }
-    DisposableEffect(Unit) { onDispose { tts[0]?.stop(); tts[0]?.shutdown() } }
-    var autoContinue by remember { mutableStateOf(false) }
-
-    fun speakFrom(i: Int) {
-        val t = tts[0] ?: return
-        val cur = translated.takeIf { showTranslated } ?: paras
-        val text = cur.filter { !it.startsWith(IMG) }
-        if (i >= text.size) {
-            // Fin del capítulo: sigue con el siguiente cuando termine de cargar.
-            if (index < chapters.size - 1) { autoContinue = true; index++ } else speaking = false
-            return
-        }
-        speakIdx = i
-        t.setSpeechRate(Prefs.ttsRate)
-        t.speak(text[i], TextToSpeech.QUEUE_FLUSH, null, "p$i")
-    }
-    fun toggleSpeak() {
-        if (speaking) { tts[0]?.stop(); speaking = false; return }
-        speaking = true
-        val start = (list.firstVisibleItemIndex - 1).coerceAtLeast(0)
-        if (tts[0] == null) {
-            tts[0] = TextToSpeech(ctx) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    tts[0]?.setLanguage(if (showTranslated) Locale.forLanguageTag(Prefs.targetLang) else Locale.getDefault())
-                    tts[0]?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(id: String?) {}
-                        override fun onDone(id: String?) {
-                            val k = id?.removePrefix("p")?.toIntOrNull() ?: return
-                            scope.launch { if (speaking) speakFrom(k + 1) }
-                        }
-                        @Deprecated("Deprecated in Java") override fun onError(id: String?) { scope.launch { speaking = false } }
-                    })
-                    scope.launch { speakFrom(start) }
-                } else scope.launch { speaking = false; toast(ctx, L("La voz del teléfono no está disponible", "Text-to-speech unavailable")) }
-            }
-        } else speakFrom(start)
-    }
     LaunchedEffect(index, reload) {
         loading = true; error = ""; translated = null
         try {
             paras = withContext(Dispatchers.IO) { fetchChapter(n, chapters[index].path, save = n.inLibrary) }
             loading = false
-            val pos = if (index == Library.get(key)?.lastChapter) Library.get(key)?.lastPos ?: 0 else 0
-            list.scrollToItem(pos.coerceIn(0, paras.size + 1))
+            val last = Library.get(key)
+            val pos = if (index == last?.lastChapter) last.lastPos else 0
+            if (!(Speech.active && Speech.novelKey == key)) list.scrollToItem(pos.coerceIn(0, paras.size + 1))
             Library.setProgress(key, index, pos)
             Library.touchHistory(key)
             if (showTranslated) translateNow()
-            if (autoContinue && speaking) { autoContinue = false; speakFrom(0) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             loading = false; error = e.message ?: e.javaClass.simpleName
             ErrorLog.record("Lector ${chapters[index].path}", e)
         }
+    }
+
+    // Si la voz pasa al siguiente capítulo, el lector la sigue.
+    LaunchedEffect(Speech.chapter, Speech.active) {
+        if (Speech.active && Speech.novelKey == key && Speech.chapter >= 0 && Speech.chapter != index) {
+            showTranslated = Speech.translated
+            index = Speech.chapter
+        }
+    }
+    // Desplaza la página hasta la frase que se está leyendo.
+    LaunchedEffect(Speech.idx, speechHere) {
+        val u = Speech.current ?: return@LaunchedEffect
+        if (!speechHere) return@LaunchedEffect
+        val item = u.para + 1
+        val visible = list.layoutInfo.visibleItemsInfo
+        val inView = visible.any { it.index == item && it.offset >= 0 && it.offset + it.size <= list.layoutInfo.viewportEndOffset }
+        if (!inView) list.animateScrollToItem(item, -list.layoutInfo.viewportSize.height / 4)
     }
 
     // Guarda el progreso y marca como leído al llegar al final.
@@ -226,39 +258,75 @@ fun ReaderScreen(key: String, startIndex: Int) {
             .collectLatest { (first, last) ->
                 if (loading || paras.isEmpty()) return@collectLatest
                 Library.setProgress(key, index, first)
-                if (last >= paras.size && Library.chapters(key).getOrNull(index)?.read == false) Library.setRead(key, listOf(index), true)
+                if (last >= shown.size && Library.chapters(key).getOrNull(index)?.read == false) Library.setRead(key, listOf(index), true)
             }
     }
 
     // Teclas de volumen.
     LaunchedEffect(Unit) {
-        VolumeKeys.events.collect { dir ->
-            val h = list.layoutInfo.viewportSize.height
-            list.animateScrollBy(dir * h * 0.85f)
-        }
+        VolumeKeys.events.collect { dir -> list.animateScrollBy(dir * list.layoutInfo.viewportSize.height * 0.85f) }
     }
 
-    val shown = if (showTranslated && translated != null) translated!! else paras
-    LaunchedEffect(speakIdx) { if (speaking && speakIdx >= 0) list.animateScrollToItem(speakIdx + 1) }
+    fun goChapter(i: Int) {
+        if (i !in chapters.indices) return
+        if (Speech.active && Speech.novelKey == key) Speech.chapterSkip(i - Speech.chapter) else index = i
+    }
+
+    fun startSpeech(fromPara: Int) {
+        if (shown.isEmpty()) return
+        Speech.play(n, index, shown, fromPara, showTranslated && translated != null)
+        panelOpen = true
+    }
 
     val font = when (Prefs.fontFamily) { "sans" -> FontFamily.SansSerif; "mono" -> FontFamily.Monospace; else -> Serif }
+    val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
+        color = theme.fg, fontFamily = font, fontSize = Prefs.fontSize.sp, lineHeight = Prefs.lineHeight.em,
+        textAlign = if (Prefs.justify) TextAlign.Justify else TextAlign.Start,
+        textIndent = if (Prefs.indent) TextIndent(firstLine = 2.em) else null,
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+    )
 
     Box(Modifier.fillMaxSize().background(theme.bg)) {
+        if (Prefs.texture) Box(Modifier.fillMaxSize().background(ShaderBrush(ImageShader(paperGrain, TileMode.Repeated, TileMode.Repeated))))
+
         if (loading) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading(chapters[index].name) }
         else if (error.isNotBlank()) Column(Modifier.fillMaxSize().statusBarsPadding(), verticalArrangement = Arrangement.Center) {
             ErrorBox(error, "Capítulo: ${chapters[index].path}") { reload++ }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = { Nav.back() }) { Text(L("Volver", "Back"), color = theme.fg) }
-                if (index < chapters.size - 1) TextButton(onClick = { index++ }) { Text(L("Siguiente capítulo", "Next chapter"), color = theme.fg) }
+                if (index < chapters.size - 1) TextButton(onClick = { goChapter(index + 1) }) { Text(L("Siguiente capítulo", "Next chapter"), color = theme.fg) }
             }
         } else {
             LazyColumn(
-                Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { bars = !bars } },
+                Modifier.fillMaxSize().pointerInput(Prefs.tapZones) {
+                    detectTapGestures(
+                        onTap = { o ->
+                            val w = size.width
+                            val h = list.layoutInfo.viewportSize.height.toFloat()
+                            if (Prefs.tapZones && !bars && o.x < w * 0.28f) {
+                                scope.launch { list.animateScrollBy(-h * 0.9f) }
+                            } else if (Prefs.tapZones && !bars && o.x > w * 0.72f) {
+                                scope.launch { list.animateScrollBy(h * 0.9f) }
+                            } else {
+                                bars = !bars
+                            }
+                        },
+                        onLongPress = { o ->
+                            // Mantener pulsado un párrafo: leer en voz alta desde ahí.
+                            val item = list.layoutInfo.visibleItemsInfo.firstOrNull { o.y >= it.offset && o.y < it.offset + it.size }
+                            val p = (item?.index ?: 1) - 1
+                            if (p in shown.indices) {
+                                if (speechHere) Speech.fromParagraph(p) else startSpeech(p)
+                                toast(ctx, L("Leyendo desde aquí", "Reading from here"))
+                            }
+                        },
+                    )
+                },
                 state = list,
-                contentPadding = PaddingValues(horizontal = Prefs.margin.dp, vertical = 36.dp),
+                contentPadding = PaddingValues(start = Prefs.margin.dp, end = Prefs.margin.dp, top = 40.dp, bottom = if (speechHere && panelOpen) 300.dp else 48.dp),
             ) {
                 item {
-                    Text(chapters[index].name, Modifier.padding(top = 24.dp, bottom = 20.dp), color = theme.fg,
+                    Text(chapters[index].name, Modifier.padding(top = 20.dp, bottom = 22.dp), color = theme.fg,
                         fontFamily = Serif, fontWeight = FontWeight.SemiBold, fontSize = (Prefs.fontSize * 1.3f).sp, lineHeight = (Prefs.fontSize * 1.7f).sp)
                     if (translating) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 12.dp), color = theme.accent)
                 }
@@ -267,81 +335,107 @@ fun ReaderScreen(key: String, startIndex: Int) {
                         AsyncImage(p.removePrefix(IMG), null, Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.FillWidth)
                     } else {
-                        val textIdx = if (speaking) shown.subList(0, i).count { !it.startsWith(IMG) } else -1
-                        Text(
-                            p, Modifier.fillMaxWidth().padding(bottom = (Prefs.fontSize * 0.75f).dp)
-                                .background(if (speaking && textIdx == speakIdx) theme.accent.copy(alpha = 0.16f) else Color.Transparent),
-                            color = theme.fg, fontFamily = font, fontSize = Prefs.fontSize.sp,
-                            lineHeight = Prefs.lineHeight.em, textAlign = if (Prefs.justify) TextAlign.Justify else TextAlign.Start,
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)),
-                        )
+                        val u = if (speechHere) Speech.current else null
+                        val text = if (u != null && u.para == i && u.end <= p.length) buildAnnotatedString {
+                            append(p.substring(0, u.start))
+                            withStyle(SpanStyle(background = theme.accent.copy(alpha = 0.20f))) {
+                                val ws = Speech.wordStart; val we = Speech.wordEnd
+                                if (ws >= u.start && we <= u.end && we > ws) {
+                                    append(p.substring(u.start, ws))
+                                    withStyle(SpanStyle(color = theme.accent, background = theme.accent.copy(alpha = 0.28f), fontWeight = FontWeight.SemiBold)) {
+                                        append(p.substring(ws, we))
+                                    }
+                                    append(p.substring(we, u.end))
+                                } else append(p.substring(u.start, u.end))
+                            }
+                            append(p.substring(u.end))
+                        } else buildAnnotatedString { append(p) }
+                        Text(text, Modifier.fillMaxWidth().padding(bottom = (Prefs.fontSize * Prefs.paraSpacing).dp), style = bodyStyle)
                     }
                 }
                 item {
-                    Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(L("Fin del capítulo", "End of chapter"), color = theme.fg.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium)
                         Gap(12)
-                        if (index < chapters.size - 1) Button(onClick = { index++ }) {
+                        if (index < chapters.size - 1) Button(onClick = { goChapter(index + 1) }) {
                             Text(L("Siguiente: ", "Next: ") + chapters[index + 1].name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else Text(L("Último capítulo disponible", "Last available chapter"), color = theme.fg)
-                        if (index > 0) TextButton(onClick = { index-- }) { Text(L("Capítulo anterior", "Previous chapter"), color = theme.fg.copy(alpha = 0.75f)) }
+                        if (index > 0) TextButton(onClick = { goChapter(index - 1) }) { Text(L("Capítulo anterior", "Previous chapter"), color = theme.fg.copy(alpha = 0.75f)) }
                     }
                 }
             }
         }
 
+        // Línea de estado discreta (hora, capítulo, avance, batería).
+        if (Prefs.showStatus && !bars && !loading) StatusLine(theme, chapters[index].name, index + 1, chapters.size,
+            list.firstVisibleItemIndex.toFloat() / list.layoutInfo.totalItemsCount.coerceAtLeast(1), Modifier.align(Alignment.BottomCenter))
+
         // Barra superior
         AnimatedVisibility(bars, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
-            Surface(color = theme.bg.copy(alpha = 0.96f), contentColor = theme.fg, shadowElevation = 4.dp) {
+            Surface(color = theme.bg.copy(alpha = 0.95f), contentColor = theme.fg, shadowElevation = 4.dp) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, L("Atrás", "Back")) }
                     Column(Modifier.weight(1f)) {
                         Text(n.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(chapters[index].name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     }
-                    // Día / noche del lector: Papel ↔ el tema oscuro elegido.
                     IconButton(onClick = {
                         if (theme.bg.luminance() < 0.5f) { Prefs.setString("readerNight", theme.id); Prefs.setReaderTheme(Prefs.getString("readerDay", "papel")) }
                         else { Prefs.setString("readerDay", theme.id); Prefs.setReaderTheme(Prefs.getString("readerNight", "noche")) }
-                    }) {
-                        Icon(painterResource(if (theme.bg.luminance() < 0.5f) R.drawable.ic_sun else R.drawable.ic_moon), L("Día / noche", "Day / night"))
-                    }
+                    }) { Icon(painterResource(if (theme.bg.luminance() < 0.5f) R.drawable.ic_sun else R.drawable.ic_moon), L("Día / noche", "Day / night")) }
                     val src = Sources.get(n.sourceId)
                     if (src != null && src.kind != "local") TextButton(onClick = {
                         ManualTranslate.open(ctx, ManualTranslate.googleWebUrl(src.webUrl(chapters[index].path)))
                     }) { Text("G", color = theme.accent, fontWeight = FontWeight.Bold) }
                     TextButton(onClick = {
                         showTranslated = !showTranslated
+                        if (Speech.active && Speech.novelKey == key) Speech.pause()
                         if (showTranslated && translated == null) scope.launch { translateNow() }
                     }) { Text(if (showTranslated) L("Original", "Original") else L("Traducir", "Translate"), color = theme.accent) }
                 }
             }
         }
-        // Barra inferior
-        AnimatedVisibility(bars, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-            Surface(color = theme.bg.copy(alpha = 0.96f), contentColor = theme.fg, shadowElevation = 4.dp) {
+        // Barra inferior (se oculta mientras el panel de voz está abierto)
+        AnimatedVisibility(bars && !(speechHere && panelOpen), enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+            Surface(color = theme.bg.copy(alpha = 0.95f), contentColor = theme.fg, shadowElevation = 4.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp)) {
                     val total = list.layoutInfo.totalItemsCount.coerceAtLeast(1)
                     LinearProgressIndicator(progress = { (list.firstVisibleItemIndex.toFloat() / total).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), color = theme.accent)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(enabled = index > 0, onClick = { index-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, L("Anterior", "Previous")) }
+                        IconButton(enabled = index > 0, onClick = { goChapter(index - 1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, L("Anterior", "Previous")) }
                         IconButton(onClick = { sheet = "capitulos" }) { Icon(Icons.AutoMirrored.Filled.List, L("Capítulos", "Chapters")) }
-                        IconButton(onClick = { toggleSpeak() }) {
-                            Icon(if (speaking) Icons.Default.Close else Icons.Default.PlayArrow, L("Leer en voz alta", "Read aloud"))
-                        }
+                        IconButton(onClick = {
+                            if (speechHere) panelOpen = true else startSpeech((list.firstVisibleItemIndex - 1).coerceAtLeast(0))
+                        }) { Icon(painterResource(R.drawable.ic_n_headphones), L("Leer en voz alta", "Read aloud")) }
                         IconButton(onClick = { sheet = "ajustes" }) { Icon(Icons.Default.Settings, L("Ajustes de lectura", "Reading settings")) }
-                        IconButton(enabled = index < chapters.size - 1, onClick = { index++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, L("Siguiente", "Next")) }
+                        IconButton(enabled = index < chapters.size - 1, onClick = { goChapter(index + 1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, L("Siguiente", "Next")) }
                     }
                     Text("${index + 1} / ${chapters.size}", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall)
                 }
+            }
+        }
+
+        // Panel de voz (mientras se lee en voz alta)
+        if (Speech.active && Speech.novelKey == key) {
+            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+                AnimatedVisibility(panelOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                    VoicePanel(theme, onVoice = { sheet = "voz" }, onCollapse = { panelOpen = false },
+                        onPlayer = { Nav.go(Screen.Player(key)) })
+                }
+                if (!panelOpen) VoicePill(theme, Modifier.padding(16.dp)) { panelOpen = true }
             }
         }
     }
 
     if (sheet == "ajustes") {
         ModalBottomSheet(onDismissRequest = { sheet = "" }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            ReaderSettings()
+            Column(Modifier.heightIn(max = 620.dp).padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) { ReaderSettings() }
+        }
+    }
+    if (sheet == "voz") {
+        ModalBottomSheet(onDismissRequest = { sheet = "" }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            VoiceSettings()
         }
     }
     if (sheet == "capitulos") {
@@ -349,7 +443,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
             val cl = rememberLazyListState(initialFirstVisibleItemIndex = (index - 3).coerceAtLeast(0))
             LazyColumn(Modifier.heightIn(max = 520.dp), state = cl) {
                 itemsIndexed(chapters) { i, c ->
-                    Row(Modifier.fillMaxWidth().clickable { index = i; sheet = "" }
+                    Row(Modifier.fillMaxWidth().clickable { goChapter(i); sheet = "" }
                         .background(if (i == index) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                         .padding(horizontal = 20.dp, vertical = 12.dp)) {
                         Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -363,35 +457,226 @@ fun ReaderScreen(key: String, startIndex: Int) {
 }
 
 @Composable
+private fun StatusLine(theme: ReadTheme, chapter: String, num: Int, total: Int, frac: Float, modifier: Modifier) {
+    val ctx = LocalContext.current
+    var now by remember { mutableStateOf(Date()) }
+    var battery by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = Date()
+            battery = try { (ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) } catch (e: Exception) { -1 }
+            delay(30_000)
+        }
+    }
+    Row(modifier.fillMaxWidth().background(theme.bg.copy(alpha = 0.85f)).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        val c = theme.fg.copy(alpha = 0.55f)
+        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), color = c, fontSize = 11.sp)
+        Text("  ·  $chapter", Modifier.weight(1f), color = c, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("$num/$total · ${(frac * 100).toInt().coerceIn(0, 100)} %" + (if (battery >= 0) "  ·  $battery %" else ""), color = c, fontSize = 11.sp)
+    }
+}
+
+/** Píldora flotante cuando el panel de voz está minimizado. */
+@Composable
+private fun VoicePill(theme: ReadTheme, modifier: Modifier, onExpand: () -> Unit) {
+    Row(modifier.clip(RoundedCornerShape(30.dp)).background(theme.bg.copy(alpha = 0.92f)).border(1.dp, theme.accent.copy(alpha = 0.5f), RoundedCornerShape(30.dp))
+        .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { Speech.toggle() }) {
+            Icon(painterResource(if (Speech.playing) R.drawable.ic_n_pause else R.drawable.ic_n_play), null, tint = theme.accent)
+        }
+        IconButton(onClick = onExpand) { Icon(Icons.Default.KeyboardArrowUp, L("Abrir panel", "Open panel"), tint = theme.fg) }
+    }
+}
+
+/** Fila de ajuste: etiqueta, valor, barra, restablecer, − y +. */
+@Composable
+private fun TuneRow(theme: ReadTheme, label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float,
+                    onChange: (Float) -> Unit, onDone: () -> Unit, reset: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.width(76.dp), color = theme.fg, fontSize = 13.sp)
+        Text(valueText, Modifier.width(40.dp), color = theme.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Slider(value, onChange, Modifier.weight(1f), valueRange = range, onValueChangeFinished = onDone,
+            colors = SliderDefaults.colors(thumbColor = theme.accent, activeTrackColor = theme.accent, inactiveTrackColor = theme.fg.copy(alpha = 0.2f)))
+        if (reset != null) IconButton(onClick = { reset(); onDone() }, Modifier.size(32.dp)) {
+            Icon(painterResource(R.drawable.ic_n_reset), L("Restablecer", "Reset"), Modifier.size(18.dp), tint = theme.fg.copy(alpha = 0.7f))
+        } else Spacer(Modifier.width(32.dp))
+        TextButton(onClick = { onChange((value - step).coerceIn(range)); onDone() }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(34.dp)) {
+            Text("−", color = theme.fg, fontSize = 18.sp)
+        }
+        TextButton(onClick = { onChange((value + step).coerceIn(range)); onDone() }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(34.dp)) {
+            Text("+", color = theme.fg, fontSize = 18.sp)
+        }
+    }
+}
+
+/** Panel de voz con la estética de Shorekeeper: cristal sobre el texto. */
+@Composable
+fun VoicePanel(theme: ReadTheme, onVoice: () -> Unit, onCollapse: () -> Unit, onPlayer: () -> Unit) {
+    val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(theme.bg.copy(alpha = 0.94f))
+            .border(1.dp, theme.accent.copy(alpha = 0.35f), shape).padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (Speech.playing) theme.accent else theme.fg.copy(alpha = 0.3f)))
+            HGap(8)
+            Text(
+                (if (Speech.engineInUse == "edge") "Edge · " + Prefs.ttsVoice.substringAfterLast('-').removeSuffix("Neural") else L("Voz del teléfono", "Phone voice")) +
+                    "  ·  " + L("frase ", "sentence ") + "${(Speech.idx + 1).coerceAtMost(Speech.units.size)}/${Speech.units.size}" +
+                    (if (Speech.sleepAt > 0) "  ·  ⏲ " + fmtTime(Speech.sleepAt - System.currentTimeMillis()) else if (Speech.sleepEndChapter) "  ·  ⏲ " + L("fin de cap.", "end of ch.") else ""),
+                Modifier.weight(1f), color = theme.fg.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(onClick = onCollapse, Modifier.size(32.dp)) { Icon(Icons.Default.KeyboardArrowDown, L("Minimizar", "Minimize"), tint = theme.fg) }
+        }
+        if (Speech.status.isNotBlank()) Text(Speech.status, color = theme.accent, fontSize = 12.sp, maxLines = 2)
+        if (Speech.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = theme.accent)
+
+        var vol by remember { mutableStateOf(Prefs.ttsVolume.toFloat()) }
+        var pitch by remember { mutableStateOf(Prefs.ttsPitch.toFloat()) }
+        var rate by remember { mutableStateOf(Prefs.ttsRate) }
+        TuneRow(theme, L("Volumen", "Volume"), "${vol.toInt()}", vol, 0f..100f, 5f, { vol = it; Prefs.setTtsVolume(it.toInt()) }, { Speech.settingsChanged() }, null)
+        TuneRow(theme, L("Tono", "Pitch"), (if (pitch > 0) "+" else "") + pitch.toInt(), pitch, -50f..50f, 5f,
+            { pitch = it; Prefs.setTtsPitch(it.toInt()) }, { Speech.settingsChanged() }) { pitch = 0f; Prefs.setTtsPitch(0) }
+        TuneRow(theme, L("Velocidad", "Speed"), String.format(Locale.US, "%.2g×", rate), rate, 0.5f..3f, 0.1f,
+            { rate = (it * 20).toInt() / 20f; Prefs.setTtsRate(rate) }, { Speech.settingsChanged() }) { rate = 1f; Prefs.setTtsRate(1f) }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            val tint = theme.fg
+            IconButton(onClick = { Speech.stop() }) { Icon(painterResource(R.drawable.ic_n_stop), L("Detener", "Stop"), tint = tint) }
+            IconButton(onClick = { Speech.chapterSkip(-1) }) { Icon(painterResource(R.drawable.ic_n_prev), L("Capítulo anterior", "Previous chapter"), tint = tint) }
+            IconButton(onClick = { Speech.skip(-1) }) { Icon(painterResource(R.drawable.ic_n_rew), L("Frase anterior", "Previous sentence"), tint = tint) }
+            Box(Modifier.size(54.dp).clip(CircleShape).background(theme.accent).clickable { Speech.toggle() }, contentAlignment = Alignment.Center) {
+                Icon(painterResource(if (Speech.playing) R.drawable.ic_n_pause else R.drawable.ic_n_play), null, tint = theme.bg, modifier = Modifier.size(30.dp))
+            }
+            IconButton(onClick = { Speech.skip(1) }) { Icon(painterResource(R.drawable.ic_n_ff), L("Frase siguiente", "Next sentence"), tint = tint) }
+            IconButton(onClick = { Speech.chapterSkip(1) }) { Icon(painterResource(R.drawable.ic_n_next), L("Capítulo siguiente", "Next chapter"), tint = tint) }
+            IconButton(onClick = onVoice) { Icon(Icons.Default.Settings, L("Voz y temporizador", "Voice and timer"), tint = tint) }
+            IconButton(onClick = onPlayer) { Icon(painterResource(R.drawable.ic_n_headphones), L("Modo audiolibro", "Audiobook mode"), tint = tint) }
+        }
+    }
+}
+
+/** Voz, motor, pausa entre frases y temporizador. */
+@Composable
+fun VoiceSettings() {
+    val scope = rememberCoroutineScope()
+    var voices by remember { mutableStateOf(EdgeTts.voices) }
+    var langFilter by remember { mutableStateOf(Prefs.ttsVoice.substringBefore('-')) }
+    var loadingVoices by remember { mutableStateOf(false) }
+    LaunchedEffect(Prefs.ttsEngine) {
+        if (Prefs.ttsEngine == "edge" && voices === EdgeTts.FALLBACK) {
+            loadingVoices = true
+            voices = try { EdgeTts.loadVoices() } catch (e: Exception) { EdgeTts.FALLBACK }
+            loadingVoices = false
+        }
+    }
+    Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+        Text(L("Voz", "Voice"), style = MaterialTheme.typography.titleLarge)
+        Gap()
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(Prefs.ttsEngine == "edge", { Prefs.setTtsEngine("edge"); Speech.settingsChanged() }, { Text(L("Edge neural (internet)", "Edge neural (online)")) })
+            FilterChip(Prefs.ttsEngine == "system", { Prefs.setTtsEngine("system"); Speech.settingsChanged() }, { Text(L("Voz del teléfono", "Phone voice")) })
+        }
+        Text(if (Prefs.ttsEngine == "edge") L("Voces naturales de Microsoft con resaltado palabra por palabra. Si fallan, sigue la voz del teléfono.",
+            "Natural Microsoft voices with word-by-word highlight. If they fail, the phone voice continues.")
+        else L("Funciona sin internet. Para cambiar de voz usa los ajustes de texto a voz de Android.", "Works offline. Change the voice in Android's text-to-speech settings."),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Gap(12)
+        val langs = voices.map { it.locale.substringBefore('-') }.distinct().sortedBy { if (it == "es") "" else if (it == "en") "0" else it }
+        Text(L("Idioma de la voz", "Voice language"), style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (l in langs.take(40)) FilterChip(langFilter == l, { langFilter = l }, { Text(langName(l)) })
+        }
+        if (loadingVoices) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp))
+        if (Prefs.ttsEngine == "edge") {
+            Gap(6)
+            voices.filter { it.locale.startsWith("$langFilter-") }.sortedBy { it.locale + it.name }.forEach { v ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (v.id == Prefs.ttsVoice) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                    .clickable { Prefs.setTtsVoice(v.id); Speech.settingsChanged() }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text((if (v.gender == "F") "♀ " else "♂ ") + v.name, Modifier.weight(1f))
+                    Text(v.locale, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else {
+            Gap(6)
+            Text(L("Idioma: ", "Language: ") + langName(langFilter), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { Prefs.setTtsVoice("$langFilter-"); Speech.settingsChanged() }) { Text(L("Usar este idioma", "Use this language")) }
+        }
+        TextButton(onClick = {
+            Speech.preview(if (langFilter == "es") "Hola, soy la voz de Shorekeeper. Así sonará tu novela." else "Hello, this is how your novel will sound.")
+        }) { Text(L("▶ Probar voz", "▶ Test voice")) }
+
+        Gap(12)
+        Text(L("Pausa entre frases: ", "Pause between sentences: ") + "${Prefs.ttsPause} ms", style = MaterialTheme.typography.labelLarge)
+        Slider(Prefs.ttsPause.toFloat(), { Prefs.setTtsPause(((it / 50).toInt()) * 50) }, valueRange = 0f..1500f)
+        SwitchRow(L("Seguir con el siguiente capítulo", "Continue with next chapter"), Prefs.ttsContinue) { Prefs.setTtsContinue(it) }
+
+        Gap(12)
+        Text(L("Temporizador para dormir", "Sleep timer"), style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(Speech.sleepAt == 0L && !Speech.sleepEndChapter, { Speech.setSleep(0) }, { Text(L("Apagado", "Off")) })
+            for (m in listOf(15, 30, 45, 60, 90)) FilterChip(false, { Speech.setSleep(m) }, { Text("$m min") })
+            FilterChip(Speech.sleepEndChapter, { Speech.setSleep(-1) }, { Text(L("Fin del capítulo", "End of chapter")) })
+        }
+        if (Speech.sleepAt > 0) Text(L("Se detiene en ", "Stops in ") + fmtTime(Speech.sleepAt - System.currentTimeMillis()),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
 fun ReaderSettings() {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Text(L("Ajustes de lectura", "Reading settings"), style = MaterialTheme.typography.titleLarge)
         Gap(12)
         Text(L("Tema", "Theme"), style = MaterialTheme.typography.labelLarge)
-        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for (t in READ_THEMES) {
-                Box(Modifier.size(46.dp).clip(CircleShape).background(t.bg).clickable { Prefs.setReaderTheme(t.id) }, contentAlignment = Alignment.Center) {
-                    Text("Aa", color = t.fg, fontFamily = Serif, fontWeight = if (Prefs.readerTheme == t.id) FontWeight.Bold else FontWeight.Normal)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(46.dp).clip(CircleShape).background(t.bg)
+                        .border(if (Prefs.readerTheme == t.id) 3.dp else 1.dp, if (Prefs.readerTheme == t.id) t.accent else Color.Gray.copy(alpha = 0.4f), CircleShape)
+                        .clickable { Prefs.setReaderTheme(t.id) }, contentAlignment = Alignment.Center) {
+                        Text("Aa", color = t.fg, fontFamily = Serif)
+                    }
+                    Text(t.name, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
+        SwitchRow(L("Textura de papel", "Paper texture"), Prefs.texture) { Prefs.setTexture(it) }
         Text(L("Letra", "Font"), style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((id, label) in listOf("serif" to "Serif (Lora)", "sans" to "Sans", "mono" to "Mono")) FilterChip(Prefs.fontFamily == id, { Prefs.setFontFamily(id) }, { Text(label) })
         }
         Gap()
         Text(L("Tamaño: ", "Size: ") + Prefs.fontSize.toInt(), style = MaterialTheme.typography.labelLarge)
-        Slider(Prefs.fontSize, { Prefs.setFontSize(it) }, valueRange = 12f..32f)
+        Slider(Prefs.fontSize, { Prefs.setFontSize(it) }, valueRange = 12f..34f)
         Text(L("Interlineado: ", "Line spacing: ") + String.format(Locale.US, "%.1f", Prefs.lineHeight), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.lineHeight, { Prefs.setLineHeight(it) }, valueRange = 1.1f..2.4f)
+        Text(L("Espacio entre párrafos", "Paragraph spacing"), style = MaterialTheme.typography.labelLarge)
+        Slider(Prefs.paraSpacing, { Prefs.setParaSpacing(it) }, valueRange = 0f..1.6f)
         Text(L("Márgenes: ", "Margins: ") + Prefs.margin.toInt(), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.margin, { Prefs.setMargin(it) }, valueRange = 4f..48f)
+        SwitchRow(L("Sangría al inicio del párrafo", "First-line indent"), Prefs.indent) { Prefs.setIndent(it) }
         SwitchRow(L("Texto justificado", "Justified text"), Prefs.justify) { Prefs.setJustify(it) }
+        Gap(6)
+        Text(L("Brillo", "Brightness"), style = MaterialTheme.typography.labelLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(Prefs.brightness < 0f, { Prefs.setBrightness(if (Prefs.brightness < 0f) 0.5f else -1f) }, { Text(L("Automático", "Auto")) })
+            HGap()
+            Slider(if (Prefs.brightness < 0f) 0.5f else Prefs.brightness, { Prefs.setBrightness(it) }, Modifier.weight(1f),
+                valueRange = 0.02f..1f, enabled = Prefs.brightness >= 0f)
+        }
+        SwitchRow(L("Tocar los lados para pasar página", "Tap sides to turn page"), Prefs.tapZones,
+            L("Izquierda: atrás · Derecha: adelante · Centro: menú", "Left: back · Right: forward · Center: menu")) { Prefs.setTapZones(it) }
+        SwitchRow(L("Línea de estado (hora, avance, batería)", "Status line (time, progress, battery)"), Prefs.showStatus) { Prefs.setShowStatus(it) }
         SwitchRow(L("Pantalla siempre encendida", "Keep screen on"), Prefs.keepScreenOn) { Prefs.setKeepScreenOn(it) }
         SwitchRow(L("Pasar página con el volumen", "Volume keys scroll"), Prefs.volumeKeys) { Prefs.setVolumeKeys(it) }
         SwitchRow(L("Traducir siempre al abrir", "Always translate"), Prefs.autoTranslate) { Prefs.setAutoTranslate(it) }
-        Text(L("Velocidad de voz: ", "Voice speed: ") + String.format(Locale.US, "%.1f×", Prefs.ttsRate), style = MaterialTheme.typography.labelLarge)
-        Slider(Prefs.ttsRate, { Prefs.setTtsRate(it) }, valueRange = 0.5f..2.5f)
+        Gap(4)
+        Text(L("Consejo: mantén pulsado un párrafo para escucharlo desde ahí.", "Tip: long-press a paragraph to listen from there."),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -80,6 +80,18 @@ object Prefs {
         lastVersionSeen = sp.getString("lastVersionSeen", "")!!
         repos = sp.getString("repos", DEFAULT_REPO)!!
         categories = sp.getString("categories", "")!!
+        ttsEngine = sp.getString("ttsEngine", "edge")!!
+        ttsVoice = sp.getString("ttsVoice", "es-MX-DaliaNeural")!!
+        ttsPitch = sp.getInt("ttsPitch", 0)
+        ttsVolume = sp.getInt("ttsVolume", 100)
+        ttsPause = sp.getInt("ttsPause", 250)
+        ttsContinue = sp.getBoolean("ttsContinue", true)
+        indent = sp.getBoolean("indent", true)
+        paraSpacing = sp.getFloat("paraSpacing", 0.7f)
+        texture = sp.getBoolean("texture", true)
+        tapZones = sp.getBoolean("tapZones", true)
+        brightness = sp.getFloat("brightness", -1f)
+        showStatus = sp.getBoolean("showStatus", true)
         Lang.refresh()
     }
 
@@ -128,6 +140,18 @@ object Prefs {
     var lastVersionSeen by mutableStateOf(""); private set
     var repos by mutableStateOf(DEFAULT_REPO); private set
     var categories by mutableStateOf(""); private set
+    var ttsEngine by mutableStateOf("edge"); private set
+    var ttsVoice by mutableStateOf("es-MX-DaliaNeural"); private set
+    var ttsPitch by mutableStateOf(0); private set
+    var ttsVolume by mutableStateOf(100); private set
+    var ttsPause by mutableStateOf(250); private set
+    var ttsContinue by mutableStateOf(true); private set
+    var indent by mutableStateOf(true); private set
+    var paraSpacing by mutableStateOf(0.7f); private set
+    var texture by mutableStateOf(true); private set
+    var tapZones by mutableStateOf(true); private set
+    var brightness by mutableStateOf(-1f); private set
+    var showStatus by mutableStateOf(true); private set
 
     @JvmName("putThemeMode") fun setThemeMode(v: String) { themeMode = v; put("themeMode", v) }
     @JvmName("putPalette") fun setPalette(v: String) { palette = v; put("palette", v) }
@@ -157,6 +181,18 @@ object Prefs {
     @JvmName("putLastVersionSeen") fun setLastVersionSeen(v: String) { lastVersionSeen = v; put("lastVersionSeen", v) }
     @JvmName("putRepos") fun setRepos(v: String) { repos = v; put("repos", v) }
     @JvmName("putCategories") fun setCategories(v: String) { categories = v; put("categories", v) }
+    @JvmName("putTtsEngine") fun setTtsEngine(v: String) { ttsEngine = v; put("ttsEngine", v) }
+    @JvmName("putTtsVoice") fun setTtsVoice(v: String) { ttsVoice = v; put("ttsVoice", v) }
+    @JvmName("putTtsPitch") fun setTtsPitch(v: Int) { ttsPitch = v.coerceIn(-50, 50); put("ttsPitch", ttsPitch) }
+    @JvmName("putTtsVolume") fun setTtsVolume(v: Int) { ttsVolume = v.coerceIn(0, 100); put("ttsVolume", ttsVolume) }
+    @JvmName("putTtsPause") fun setTtsPause(v: Int) { ttsPause = v.coerceIn(0, 2000); put("ttsPause", ttsPause) }
+    @JvmName("putTtsContinue") fun setTtsContinue(v: Boolean) { ttsContinue = v; put("ttsContinue", v) }
+    @JvmName("putIndent") fun setIndent(v: Boolean) { indent = v; put("indent", v) }
+    @JvmName("putParaSpacing") fun setParaSpacing(v: Float) { paraSpacing = v; put("paraSpacing", v) }
+    @JvmName("putTexture") fun setTexture(v: Boolean) { texture = v; put("texture", v) }
+    @JvmName("putTapZones") fun setTapZones(v: Boolean) { tapZones = v; put("tapZones", v) }
+    @JvmName("putBrightness") fun setBrightness(v: Float) { brightness = v; put("brightness", v) }
+    @JvmName("putShowStatus") fun setShowStatus(v: Boolean) { showStatus = v; put("showStatus", v) }
 
     val categoryList: List<String> get() = categories.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 }

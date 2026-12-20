@@ -90,6 +90,8 @@ fun SettingsHome() {
         SettingsLink(L("Apariencia", "Appearance"), L("Tema, paletas, fondo y animación de entrada", "Theme, palettes, background and intro animation")) {
             Nav.go(Screen.Settings("apariencia")) }
         SettingsLink(L("Lectura", "Reading"), L("Letra, tamaño, tema del lector y voz", "Font, size, reader theme and voice")) { Nav.go(Screen.Settings("lector")) }
+        SettingsLink(L("Lectura en voz alta", "Read aloud"), L("Voz Edge o del teléfono, temporizador y pausas", "Edge or phone voice, timer and pauses")) {
+            Nav.go(Screen.Settings("voz")) }
         SettingsLink(L("Traducción", "Translation"), L("Idioma destino: ", "Target language: ") + langName(Prefs.targetLang)) { Nav.go(Screen.Settings("traduccion")) }
         SettingsLink(L("Biblioteca y descargas", "Library and downloads"), L("Categorías, novedades, espacio usado", "Categories, updates, storage")) {
             Nav.go(Screen.Settings("biblioteca")) }
@@ -114,7 +116,7 @@ fun SettingsPage(page: String) {
     val title = when (page) {
         "apariencia" -> L("Apariencia", "Appearance"); "lector" -> L("Lectura", "Reading"); "traduccion" -> L("Traducción", "Translation")
         "biblioteca" -> L("Biblioteca y descargas", "Library and downloads"); "fuentes" -> L("Fuentes", "Sources")
-        "creditos" -> L("Créditos y licencias", "Credits and licenses"); else -> L("Acerca de", "About")
+        "creditos" -> L("Créditos y licencias", "Credits and licenses"); "voz" -> L("Lectura en voz alta", "Read aloud"); else -> L("Acerca de", "About")
     }
     Box(Modifier.fillMaxSize()) {
         ArtBackground()
@@ -124,6 +126,7 @@ fun SettingsPage(page: String) {
                 when (page) {
                     "apariencia" -> Appearance()
                     "lector" -> ReaderSettings()
+                    "voz" -> VoiceSettings()
                     "traduccion" -> TranslationSettings()
                     "biblioteca" -> LibrarySettings()
                     "fuentes" -> SourceSettings()

@@ -87,6 +87,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
     var descending by remember { mutableStateOf(false) }
     var showDownload by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
+    var showMp3 by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf(setOf<Int>()) }
     val list = rememberLazyListState()
 
@@ -143,6 +144,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
                             try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src.webUrl(path)))) } catch (e: Exception) { toast(ctx, e.message ?: "") }
                         })
                         DropdownMenuItem(text = { Text(L("Exportar EPUB / PDF / DOCX", "Export EPUB / PDF / DOCX")) }, onClick = { menu = false; showExport = true })
+                        DropdownMenuItem(text = { Text(L("Crear audiolibro (MP3)", "Create audiobook (MP3)")) }, onClick = { menu = false; showMp3 = true })
                         ManualTranslate.last[key]?.let { j ->
                             DropdownMenuItem(text = { Text(L("Importar traducción de Google", "Import Google translation")) }, onClick = {
                                 menu = false; ManualTranslate.job = j })
@@ -189,6 +191,9 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
                             enabled = chapters.isNotEmpty(), modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); HGap(6)
                             Text(if ((n?.lastChapter ?: -1) >= 0) L("Continuar", "Continue") else L("Empezar a leer", "Start reading"), maxLines = 1)
+                        }
+                        OutlinedButton(onClick = { if (n != null && chapters.isNotEmpty()) Nav.go(Screen.Player(key)) }, enabled = chapters.isNotEmpty()) {
+                            Icon(painterResource(R.drawable.ic_n_headphones), L("Escuchar", "Listen"), Modifier.size(18.dp))
                         }
                     }
                 }
@@ -275,6 +280,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
     }
 
     if (showExport && n != null && chapters.isNotEmpty()) ExportDialog(n, chapters.size) { showExport = false }
+    if (showMp3 && n != null && chapters.isNotEmpty()) Mp3Dialog(n, chapters.size, next) { showMp3 = false }
 }
 
 @Composable
@@ -322,6 +328,49 @@ private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
                 toast(ctx, L("Exportación iniciada (mira Actividad)", "Export started (see Activity)"))
                 onDismiss()
             }) { Text(L("Exportar", "Export")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancelar", "Cancel")) } },
+    )
+}
+
+@Composable
+private fun Mp3Dialog(n: LibNovel, total: Int, next: Int, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var from by remember { mutableStateOf((next + 1).toString()) }
+    var to by remember { mutableStateOf(minOf(next + 10, total).toString()) }
+    var translate by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(L("Crear audiolibro (MP3)", "Create audiobook (MP3)")) },
+        text = {
+            Column {
+                Text(L("Un archivo MP3 por capítulo con la voz neural ", "One MP3 per chapter with the neural voice ") +
+                    Prefs.ttsVoice.substringAfterLast('-').removeSuffix("Neural") + L(" (cámbiala en el lector → audífonos → ⚙).", " (change it in the reader → headphones → ⚙)."),
+                    style = MaterialTheme.typography.bodySmall)
+                Gap()
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(from, { from = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(L("Desde", "From")) }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(to, { to = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(L("Hasta", "To")) }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
+                Gap()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(L("Traducir a ", "Translate to ") + langName(Prefs.targetLang), Modifier.weight(1f))
+                    Switch(translate, { translate = it })
+                }
+                Text(L("Necesita internet. Se guarda en Descargas/Shorekeeper/Audio.", "Needs internet. Saved to Downloads/Shorekeeper/Audio."),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val a = (from.toIntOrNull() ?: 1) - 1
+                val b = (to.toIntOrNull() ?: total) - 1
+                AudioExport.export(n, minOf(a, b), maxOf(a, b), translate)
+                toast(ctx, L("Creando audiolibro (mira Actividad)", "Creating audiobook (see Activity)"))
+                onDismiss()
+            }) { Text(L("Crear", "Create")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancelar", "Cancel")) } },
     )

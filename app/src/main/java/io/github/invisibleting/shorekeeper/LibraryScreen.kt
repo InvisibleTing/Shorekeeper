@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -70,6 +71,7 @@ fun LibraryScreen() {
     var selected by remember { mutableStateOf<LibNovel?>(null) }
     var importing by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf("") }
+    var pasting by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -142,8 +144,11 @@ fun LibraryScreen() {
                         for (c in 2..4) TextButton(onClick = { Prefs.setLibraryColumns(c) }) { Text((if (Prefs.libraryColumns == c) "•" else "") + c) }
                     }
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text(L("Importar EPUB o TXT", "Import EPUB or TXT")) }, onClick = {
-                        menu = false; picker.launch(arrayOf("application/epub+zip", "text/plain", "application/octet-stream"))
+                    DropdownMenuItem(text = { Text(L("Pegar texto para leer o escuchar", "Paste text to read or listen")) }, onClick = {
+                        menu = false; pasting = true
+                    })
+                    DropdownMenuItem(text = { Text(L("Importar EPUB, TXT o PDF", "Import EPUB, TXT or PDF")) }, onClick = {
+                        menu = false; picker.launch(arrayOf("application/epub+zip", "text/plain", "application/pdf", "application/octet-stream"))
                     })
                 }
             }
@@ -202,13 +207,40 @@ fun LibraryScreen() {
                         }
                     }
                 }
-                SmallFloatingActionButton(onClick = { picker.launch(arrayOf("application/epub+zip", "text/plain", "application/octet-stream")) },
+                SmallFloatingActionButton(onClick = { picker.launch(arrayOf("application/epub+zip", "text/plain", "application/pdf", "application/octet-stream")) },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) { Icon(Icons.Default.Add, L("Importar", "Import")) }
             }
         }
     }
 
     selected?.let { n -> NovelOptionsDialog(n) { selected = null } }
+    if (pasting) {
+        var title by remember { mutableStateOf("") }
+        var text by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pasting = false },
+            title = { Text(L("Pegar texto", "Paste text")) },
+            text = {
+                Column {
+                    OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(L("Título (opcional)", "Title (optional)")) })
+                    Gap(6)
+                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().height(240.dp), label = { Text(L("Texto", "Text")) })
+                    Text(L("Se guarda en tu biblioteca; ábrelo y toca los audífonos para escucharlo.", "It's saved to your library; open it and tap the headphones to listen."),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = text.isNotBlank(), onClick = {
+                    try {
+                        val n = Importer.importPasted(title.trim(), text)
+                        pasting = false
+                        Nav.openNovel(n.sourceId, n.path, n.title, n.cover)
+                    } catch (e: Exception) { importError = e.message ?: "error" }
+                }) { Text(L("Guardar", "Save")) }
+            },
+            dismissButton = { TextButton(onClick = { pasting = false }) { Text(L("Cancelar", "Cancel")) } },
+        )
+    }
 }
 
 @Composable

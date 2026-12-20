@@ -19,7 +19,12 @@ object Importer {
 
     fun import(ctx: Context, uri: Uri): LibNovel {
         val name = displayName(ctx, uri)
-        return if (name.lowercase().endsWith(".epub")) importEpub(ctx, uri, name) else importTxt(ctx, uri, name)
+        val low = name.lowercase()
+        return when {
+            low.endsWith(".epub") -> importEpub(ctx, uri, name)
+            low.endsWith(".pdf") -> importPdf(ctx, uri, name)
+            else -> importTxt(ctx, uri, name)
+        }
     }
 
     private fun resolve(base: String, href: String): String {
@@ -96,29 +101,80 @@ object Importer {
 
     private fun importTxt(ctx: Context, uri: Uri, fileName: String): LibNovel {
         val bytes = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-        val text = bytes.toString(Charsets.UTF_8).replace("\r\n", "\n")
-        val lines = text.lines()
-        val key = novelKey("local", "txt:" + sha(fileName + bytes.size))
+        return importText(fileName.substringBeforeLast('.'), bytes.toString(Charsets.UTF_8), "txt:" + sha(fileName + bytes.size), null)
+    }
+
+    /** Texto pegado por el usuario: se guarda como libro local para leerlo o escucharlo. */
+    fun importPasted(title: String, text: String): LibNovel =
+        importText(title.ifBlank { text.trim().lineSequence().firstOrNull()?.take(60) ?: L("Texto", "Text") }, text,
+            "paste:" + sha(text.take(5000) + System.currentTimeMillis()), null)
+
+    /** Convierte texto en capítulos (detecta «Capítulo…», «Chapter…», 第…章) y lo guarda. */
+    fun importText(title: String, raw: String, path: String, cover: String?): LibNovel {
+        val lines = raw.replace("\r\n", "\n").replace('\r', '\n').lines()
+        val key = novelKey("local", path)
         val chapters = ArrayList<ChapterState>()
-        var curTitle = fileName.substringBeforeLast('.')
+        var curTitle = title
         var cur = ArrayList<String>()
         fun flush() {
             val paras = cur.map { it.trim() }.filter { it.isNotEmpty() }
             if (paras.isNotEmpty()) {
-                val path = "local:txt:${chapters.size}"
-                Library.saveText(key, path, paras)
-                chapters += ChapterState(curTitle, path, downloaded = true)
+                val p = "local:txt:${chapters.size}"
+                Library.saveText(key, p, paras)
+                chapters += ChapterState(curTitle, p, downloaded = true)
             }
             cur = ArrayList()
         }
         for (l in lines) {
             if (l.length < 90 && CHAPTER_LINE.matches(l)) { flush(); curTitle = l.trim() } else cur += l
-            // Archivos sin capítulos: se parten cada ~400 líneas para que el lector vaya fluido.
+            // Textos sin capítulos: se parten cada ~400 líneas para que el lector vaya fluido.
             if (cur.count { it.isNotBlank() } >= 400) { flush(); curTitle = "${curTitle.substringBefore(" ·")} · ${chapters.size + 1}" }
         }
         flush()
-        require(chapters.isNotEmpty()) { L("El archivo está vacío", "The file is empty") }
-        return finish(key, "txt:" + sha(fileName + bytes.size), fileName.substringBeforeLast('.'), "", "", null, chapters)
+        require(chapters.isNotEmpty()) { L("El texto está vacío", "The text is empty") }
+        return finish(key, path, title, "", "", cover, chapters)
+    }
+
+    /** PDF: extrae el texto, une las líneas cortadas en párrafos y usa la primera página como portada. */
+    private fun importPdf(ctx: Context, uri: Uri, fileName: String): LibNovel {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx.applicationContext)
+        val text = ctx.contentResolver.openInputStream(uri)!!.use { input ->
+            com.tom_roush.pdfbox.pdmodel.PDDocument.load(input).use { doc ->
+                com.tom_roush.pdfbox.text.PDFTextStripper().apply { sortByPosition = true }.getText(doc)
+            }
+        }
+        require(text.any { it.isLetterOrDigit() }) {
+            L("Este PDF no tiene texto (puede ser solo imágenes escaneadas)", "This PDF has no text (it may be scanned images only)")
+        }
+        // Une líneas cortadas por el ancho de página: un párrafo termina en punto o en línea vacía.
+        val sb = StringBuilder()
+        val ends = ".!?:\"”’»」』)。！？…"
+        for (line in text.lines()) {
+            val t = line.trim()
+            if (t.isEmpty()) { sb.append("\n\n"); continue }
+            if (t.length < 90 && CHAPTER_LINE.matches(t)) { sb.append("\n").append(t).append("\n"); continue }
+            if (t.all { it.isDigit() }) continue          // números de página
+            sb.append(t)
+            sb.append(if (t.last() in ends) "\n" else if (t.endsWith("-")) "" else " ")
+        }
+        val path = "pdf:" + sha(fileName + text.length)
+        val key = novelKey("local", path)
+        var cover: String? = null
+        try {
+            ctx.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
+                android.graphics.pdf.PdfRenderer(fd).use { r ->
+                    r.openPage(0).use { page ->
+                        val bmp = android.graphics.Bitmap.createBitmap(page.width * 2, page.height * 2, android.graphics.Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(android.graphics.Color.WHITE)
+                        page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val f = File(Library.dir(key), "cover.jpg")
+                        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+                        cover = Uri.fromFile(f).toString()
+                    }
+                }
+            }
+        } catch (e: Exception) { ErrorLog.note("Portada PDF", e.message ?: "") }
+        return importText(fileName.substringBeforeLast('.'), sb.toString(), path, cover)
     }
 
     private fun finish(key: String, path: String, title: String, author: String, summary: String, cover: String?, chapters: List<ChapterState>): LibNovel {

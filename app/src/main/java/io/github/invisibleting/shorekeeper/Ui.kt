@@ -66,6 +66,7 @@ sealed class Screen {
     data class GlobalSearch(val query: String) : Screen()
     data class Novel(val sourceId: String, val path: String, val title: String = "", val cover: String? = null) : Screen()
     data class Reader(val key: String, val index: Int) : Screen()
+    data class Player(val key: String) : Screen()
     data object PluginsManager : Screen()
     data object RulesManager : Screen()
     data object LinkSites : Screen()
