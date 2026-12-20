@@ -1,0 +1,314 @@
+package io.github.invisibleting.shorekeeper
+
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+
+/**
+ * Motor principal: endpoint no oficial de Google Translate (client=gtx).
+ * Respaldo: ML Kit (offline, descarga el modelo del idioma la primera vez).
+ */
+object Translator {
+    private const val CHUNK = 5000
+
+    suspend fun translate(paragraphs: List<String>, src: String, tgt: String): List<String> {
+        val out = mutableListOf<String>()
+        for (chunk in chunk(paragraphs)) {
+            val text = chunk.joinToString("\n")
+            val result: List<String> = try {
+                googleWithRetry(text, src, tgt).split("\n").filter { it.isNotBlank() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                chunk.map { p -> try { mlkit(p, src, tgt) } catch (e2: Exception) { p } }
+            }
+            out += result
+        }
+        return out
+    }
+
+    /**
+     * Solo Google, sin ML Kit: si falla lanza error para que quien llama lo reintente
+     * más tarde (el respaldo palabra por palabra era lo que hacía todo tan lento).
+     */
+    suspend fun translateStrict(paragraphs: List<String>, src: String, tgt: String): List<String> {
+        // Los trozos de un mismo capítulo se piden a la vez (antes uno tras otro).
+        return coroutineScope {
+            chunk(paragraphs).map { c ->
+                async { googleWithRetry(c.joinToString("\n"), src, tgt).split("\n").filter { it.isNotBlank() } }
+            }.awaitAll().flatten()
+        }
+    }
+
+    // ── Traducción en el teléfono (ML Kit): sin límites ni bloqueos; descarga el idioma la primera vez ──
+    private val clients = java.util.concurrent.ConcurrentHashMap<String, com.google.mlkit.nl.translate.Translator>()
+    private val ready = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun guessLang(sample: String): String {
+        var hang = 0; var kana = 0; var han = 0; var cyr = 0; var ara = 0; var thai = 0; var n = 0
+        for (c in sample.take(800)) {
+            n++
+            when (Character.UnicodeScript.of(c.code)) {
+                Character.UnicodeScript.HANGUL -> hang++
+                Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA -> kana++
+                Character.UnicodeScript.HAN -> han++
+                Character.UnicodeScript.CYRILLIC -> cyr++
+                Character.UnicodeScript.ARABIC -> ara++
+                Character.UnicodeScript.THAI -> thai++
+                else -> {}
+            }
+        }
+        val th = (n / 6).coerceAtLeast(3)
+        return when {
+            hang >= th -> "ko"; kana >= 3 -> "ja"; han >= th -> "zh"; cyr >= th -> "ru"
+            ara >= th -> "ar"; thai >= th -> "th"; else -> "en"
+        }
+    }
+
+    suspend fun translateLocal(paragraphs: List<String>, src: String, tgt: String): List<String> {
+        val sTag = (if (src == "auto") guessLang(paragraphs.joinToString(" ")) else src).substringBefore('-')
+        val tTag = tgt.substringBefore('-')
+        if (sTag == tTag) return paragraphs
+        val s = TranslateLanguage.fromLanguageTag(sTag) ?: error("Idioma no disponible sin conexión: $sTag")
+        val t = TranslateLanguage.fromLanguageTag(tTag) ?: error("Idioma no disponible sin conexión: $tTag")
+        val key = "$s>$t"
+        val client = clients.getOrPut(key) {
+            Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(s).setTargetLanguage(t).build())
+        }
+        if (key !in ready) {
+            client.downloadModelIfNeeded().await()
+            ready += key
+        }
+        return paragraphs.map { p ->
+            if (p.isBlank()) p else {
+                val r = client.translate(p).await()
+                // ML Kit a veces devuelve títulos cortos sin traducir: se reintenta como oración.
+                if (r == p && p.length in 8..200 && p.any { it.isLetter() }) {
+                    val r2 = runCatching { client.translate(p.trimEnd('.') + ".").await().trimEnd('.') }.getOrDefault(p)
+                    if (r2.isNotBlank()) r2 else r
+                } else r
+            }
+        }
+    }
+
+    private fun chunk(paragraphs: List<String>): List<List<String>> {
+        val chunks = mutableListOf<MutableList<String>>()
+        var cur = mutableListOf<String>()
+        var size = 0
+        for (p in paragraphs) {
+            if (size + p.length > CHUNK && cur.isNotEmpty()) {
+                chunks += cur; cur = mutableListOf(); size = 0
+            }
+            cur += p; size += p.length + 1
+        }
+        if (cur.isNotEmpty()) chunks += cur
+        return chunks
+    }
+
+    /** Máximo de peticiones a Google al mismo tiempo (sumando todos los capítulos). */
+    private val gate = kotlinx.coroutines.sync.Semaphore(3)
+    /** Si Google rechaza una petición, todas esperan este momento antes de volver a pedir. */
+    @Volatile private var cooldownUntil = 0L
+    @Volatile private var backoff = 0L
+    @Volatile private var useAlt = false
+
+    @Volatile var provider = "google"
+        set(v) { field = v; edgeFails = 0; edgeError = "" }
+    @Volatile var lastError = ""
+    @Volatile var edgeError = ""
+    @Volatile private var edgeToken: String? = null
+    @Volatile private var edgeFails = 0
+
+    private fun msLang(c: String) = when (c) {
+        "zh-CN", "zh" -> "zh-Hans"; "zh-TW" -> "zh-Hant"; "iw" -> "he"; "jw" -> "jv"; else -> c
+    }
+
+    private suspend fun edge(text: String, src: String, tgt: String): String = withContext(Dispatchers.IO) {
+        suspend fun token(force: Boolean): String {
+            if (!force) edgeToken?.let { return it }
+            Http.client.newCall(Request.Builder().url("https://edge.microsoft.com/translate/auth")
+                .header("User-Agent", Http.UA).build()).execute().use {
+                if (!it.isSuccessful) error("Edge auth HTTP ${it.code}")
+                return it.body!!.string().trim().also { t -> edgeToken = t }
+            }
+        }
+        val u = "https://api-edge.cognitive.microsofttranslator.com/translate".toHttpUrl().newBuilder()
+            .addQueryParameter("to", msLang(tgt)).addQueryParameter("api-version", "3.0")
+        if (src != "auto") u.addQueryParameter("from", msLang(src))
+        val body = org.json.JSONArray().put(org.json.JSONObject().put("Text", text)).toString()
+        var tk = try { token(false) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            return@withContext bing(text, src, tgt)
+        }
+        repeat(2) { attempt ->
+            val req = Request.Builder().url(u.build()).header("User-Agent", Http.UA)
+                .header("Authorization", "Bearer $tk")
+                .post(body.toRequestBody("application/json".toMediaType())).build()
+            Http.client.newCall(req).execute().use {
+                if (it.code == 401 && attempt == 0) { tk = token(true); return@repeat }
+                if (!it.isSuccessful) error("Edge HTTP ${it.code}")
+                return@withContext JSONArray(it.body!!.string()).getJSONObject(0)
+                    .getJSONArray("translations").getJSONObject(0).getString("text")
+            }
+        }
+        error("Edge: sin respuesta")
+    }
+
+
+    // ---- Traductor web de Bing (misma tecnología que Edge; sirve si la autenticación de Edge falla) ----
+    @Volatile private var bingKey: Triple<String, String, String>? = null   // key, token, IG
+    @Volatile private var bingAt = 0L
+    private fun bingParams(force: Boolean): Triple<String, String, String> {
+        val c = bingKey
+        if (!force && c != null && System.currentTimeMillis() - bingAt < 20 * 60_000L) return c
+        val html = Http.client.newCall(Request.Builder().url("https://www.bing.com/translator")
+            .header("User-Agent", Http.UA).build()).execute().use {
+            if (!it.isSuccessful) error("Bing página HTTP ${it.code}")
+            it.body!!.string()
+        }
+        val ab = Regex("params_AbusePreventionHelper\\s*=\\s*\\[\\s*(\\d+)\\s*,\\s*\"([^\"]+)\"").find(html)
+            ?: error("Bing: sin clave")
+        val ig = Regex("IG:\\s*\"([0-9A-Fa-f]+)\"").find(html)?.groupValues?.get(1) ?: error("Bing: sin IG")
+        return Triple(ab.groupValues[1], ab.groupValues[2], ig).also { bingKey = it; bingAt = System.currentTimeMillis() }
+    }
+    private fun bingPieces(text: String): List<String> {
+        val out = mutableListOf<String>()
+        for (line in text.split("\n")) {
+            var s = line
+            while (s.length > 900) {
+                var cut = s.lastIndexOf(' ', 900); if (cut < 300) cut = 900
+                out += s.substring(0, cut); s = s.substring(cut).trimStart()
+            }
+            out += s
+        }
+        return out
+    }
+    private fun bing(text: String, src: String, tgt: String): String {
+        val pieces = bingPieces(text)
+        val res = ArrayList<String>()
+        var i = 0
+        while (i < pieces.size) {
+            // junta líneas hasta ~900 caracteres por petición
+            val sb = StringBuilder(pieces[i]); var n = 1
+            while (i + n < pieces.size && sb.length + pieces[i + n].length + 1 <= 900) { sb.append('\n').append(pieces[i + n]); n++ }
+            val chunk = sb.toString()
+            val piece = if (chunk.isBlank()) chunk else bingOne(chunk, src, tgt)
+            res += piece
+            i += n
+        }
+        return res.joinToString("\n")
+    }
+    private fun bingOne(text: String, src: String, tgt: String): String {
+        var force = false
+        repeat(2) {
+            val (key, token, ig) = bingParams(force)
+            val url = "https://www.bing.com/ttranslatev3?isVertical=1&IG=$ig&IID=translator.5024.1"
+            val body = FormBody.Builder()
+                .add("fromLang", if (src == "auto") "auto-detect" else msLang(src))
+                .add("text", text).add("to", msLang(tgt))
+                .add("token", token).add("key", key).build()
+            val req = Request.Builder().url(url).header("User-Agent", Http.UA)
+                .header("Referer", "https://www.bing.com/translator").post(body).build()
+            val raw = Http.client.newCall(req).execute().use {
+                if (it.code == 429) error("Bing HTTP 429")
+                if (!it.isSuccessful) error("Bing HTTP ${it.code}")
+                it.body!!.string()
+            }
+            try {
+                return JSONArray(raw).getJSONObject(0).getJSONArray("translations").getJSONObject(0).getString("text")
+            } catch (e: Exception) {
+                // token vencido: se pide uno nuevo y se reintenta una vez
+                force = true
+            }
+        }
+        error("Bing: respuesta inválida")
+    }
+
+    private suspend fun provide(text: String, src: String, tgt: String): String {
+        if (provider == "edge" && edgeFails < 3) {
+            try { return edge(text, src, tgt).also { edgeFails = 0; edgeError = "" } }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { edgeFails++; edgeError = "${e.javaClass.simpleName}: ${e.message}" }
+        }
+        return google(text, src, tgt)
+    }
+
+    private suspend fun googleWithRetry(text: String, src: String, tgt: String): String {
+        var last: Exception? = null
+        for (attempt in 0 until 5) {
+            try {
+                val wait = cooldownUntil - System.currentTimeMillis()
+                if (wait > 0) delay(wait)
+                return gate.withPermit { provide(text, src, tgt) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+                lastError = "${e.javaClass.simpleName}: ${e.message}"
+                val pause = 2000L * (attempt + 1) * (attempt + 1)      // 2s, 8s, 18s…
+                if (e.message?.contains("429") == true) {
+                    backoff = if (backoff == 0L) 20_000L else minOf(backoff * 2, 120_000L)
+                    cooldownUntil = maxOf(cooldownUntil, System.currentTimeMillis() + backoff)
+                    useAlt = !useAlt
+                } else cooldownUntil = maxOf(cooldownUntil, System.currentTimeMillis() + pause / 2)
+                delay(pause)
+            }
+        }
+        throw last ?: IllegalStateException("Fallo de traducción")
+    }
+
+    private suspend fun google(text: String, src: String, tgt: String): String =
+        withContext(Dispatchers.IO) {
+            val getAlt = useAlt && text.length <= 3500
+            val url = (if (getAlt) "https://translate.google.com/translate_a/single" else "https://translate.googleapis.com/translate_a/single").toHttpUrl().newBuilder()
+                .addQueryParameter("client", "gtx")
+                .addQueryParameter("sl", src)
+                .addQueryParameter("tl", tgt)
+                .addQueryParameter("dt", "t")
+                .apply { if (getAlt) addQueryParameter("q", text) }
+                .build()
+            val req = Request.Builder().url(url)
+                .header("User-Agent", Http.UA)
+                .apply { if (getAlt) get() else post(FormBody.Builder().add("q", text).build()) }
+                .build()
+            Http.client.newCall(req).execute().use {
+                if (!it.isSuccessful) error("Google HTTP ${it.code}")
+                backoff = 0L
+                val arr = JSONArray(it.body!!.string()).getJSONArray(0)
+                val sb = StringBuilder()
+                for (i in 0 until arr.length()) sb.append(arr.getJSONArray(i).optString(0, ""))
+                sb.toString()
+            }
+        }
+
+    private suspend fun mlkit(text: String, src: String, tgt: String): String {
+        val s = TranslateLanguage.fromLanguageTag((if (src == "auto") "en" else src).substringBefore('-'))
+            ?: TranslateLanguage.ENGLISH
+        val t = TranslateLanguage.fromLanguageTag(tgt.substringBefore('-')) ?: TranslateLanguage.SPANISH
+        val client = Translation.getClient(
+            TranslatorOptions.Builder().setSourceLanguage(s).setTargetLanguage(t).build()
+        )
+        val result: String
+        try {
+            client.downloadModelIfNeeded().await()
+            result = client.translate(text).await()
+        } finally {
+            client.close()
+        }
+        return result
+    }
+}

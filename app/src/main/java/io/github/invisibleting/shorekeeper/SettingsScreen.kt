@@ -1,0 +1,354 @@
+package io.github.invisibleting.shorekeeper
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+@Composable
+private fun SettingsLink(title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun SettingsHome() {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text(L("Ajustes", "Settings"), Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.headlineMedium)
+        SettingsLink(L("Apariencia", "Appearance"), L("Tema, paletas, fondo y animación de entrada", "Theme, palettes, background and intro animation")) {
+            Nav.go(Screen.Settings("apariencia")) }
+        SettingsLink(L("Lectura", "Reading"), L("Letra, tamaño, tema del lector y voz", "Font, size, reader theme and voice")) { Nav.go(Screen.Settings("lector")) }
+        SettingsLink(L("Traducción", "Translation"), L("Idioma destino: ", "Target language: ") + langName(Prefs.targetLang)) { Nav.go(Screen.Settings("traduccion")) }
+        SettingsLink(L("Biblioteca y descargas", "Library and downloads"), L("Categorías, novedades, espacio usado", "Categories, updates, storage")) {
+            Nav.go(Screen.Settings("biblioteca")) }
+        SettingsLink(L("Fuentes", "Sources"), L("Plugins, repositorios y reglas", "Plugins, repositories and rules")) { Nav.go(Screen.Settings("fuentes")) }
+        SettingsLink(L("Acerca de", "About"), L("Versión, actualizaciones, informe de errores y créditos", "Version, updates, error report and credits")) {
+            Nav.go(Screen.Settings("acerca")) }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            SwitchRow(L("Mostrar opciones avanzadas", "Show advanced options"), Prefs.advanced,
+                L("Para usuarios que quieren ajustar todo", "For users who want to tweak everything")) { Prefs.setAdvanced(it) }
+            Gap()
+            OutlinedButton(onClick = { copyText(ctx, "informe", ErrorLog.report(ctx)) }, modifier = Modifier.fillMaxWidth()) {
+                Text(L("Copiar informe de errores", "Copy error report"))
+            }
+            Gap(24)
+        }
+    }
+}
+
+@Composable
+fun SettingsPage(page: String) {
+    val title = when (page) {
+        "apariencia" -> L("Apariencia", "Appearance"); "lector" -> L("Lectura", "Reading"); "traduccion" -> L("Traducción", "Translation")
+        "biblioteca" -> L("Biblioteca y descargas", "Library and downloads"); "fuentes" -> L("Fuentes", "Sources")
+        "creditos" -> L("Créditos y licencias", "Credits and licenses"); else -> L("Acerca de", "About")
+    }
+    Box(Modifier.fillMaxSize()) {
+        ArtBackground()
+        Column(Modifier.fillMaxSize()) {
+            BackBar(title)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+                when (page) {
+                    "apariencia" -> Appearance()
+                    "lector" -> ReaderSettings()
+                    "traduccion" -> TranslationSettings()
+                    "biblioteca" -> LibrarySettings()
+                    "fuentes" -> SourceSettings()
+                    "creditos" -> Credits()
+                    else -> About()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Appearance() {
+    Text(L("Tema", "Theme"), style = MaterialTheme.typography.labelLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((id, label) in listOf("auto" to L("Automático", "System"), "claro" to L("Claro", "Light"), "oscuro" to L("Noche", "Dark")))
+            FilterChip(Prefs.themeMode == id, { Prefs.setThemeMode(id) }, { Text(label) })
+    }
+    Gap(12)
+    Text(L("Paleta", "Palette"), style = MaterialTheme.typography.labelLarge)
+    Gap(6)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val ids = PALETTES.map { it.id to it.name } + (if (dynamicAvailable) listOf(DYNAMIC_ID to L("Del sistema", "System")) else emptyList())
+        for ((id, name) in ids) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { Prefs.setPalette(id) }) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(swatch(id))
+                    .border(if (Prefs.palette == id) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape))
+                Text(name, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+    Gap(12)
+    SwitchRow(L("Fondo con el arte de Shorekeeper", "Shorekeeper art background"), Prefs.artBackground) { Prefs.setArtBackground(it) }
+    if (Prefs.artBackground) {
+        Text(L("Intensidad del fondo", "Background strength"), style = MaterialTheme.typography.labelLarge)
+        Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.05f..0.5f)
+    }
+    SwitchRow(L("Animación de entrada", "Intro animation"), Prefs.splash, L("Al abrir desde el ícono. Se salta tocando la pantalla.", "When opening from the icon. Tap to skip.")) {
+        Prefs.setSplash(it)
+    }
+    Gap(12)
+    Text(L("Idioma de la app", "App language"), style = MaterialTheme.typography.labelLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((id, label) in listOf("auto" to L("Del teléfono", "Phone"), "es" to "Español", "en" to "English"))
+            FilterChip(Prefs.language == id, { Prefs.setLanguage(id) }, { Text(label) })
+    }
+}
+
+val TARGET_LANGS = listOf("es", "en", "pt", "fr", "it", "de", "ja", "ko", "zh", "ru", "id", "vi")
+
+@Composable
+private fun TranslationSettings() {
+    Text(L("Traducir a", "Translate to"), style = MaterialTheme.typography.labelLarge)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (l in TARGET_LANGS) FilterChip(Prefs.targetLang == l, { Prefs.setTargetLang(l) }, { Text(langName(l)) })
+    }
+    Gap(12)
+    SwitchRow(L("Traducir siempre al abrir un capítulo", "Always translate chapters"), Prefs.autoTranslate) { Prefs.setAutoTranslate(it) }
+    Text(L("En el lector, el botón «Traducir» cambia entre original y traducción. Las traducciones de novelas en tu biblioteca se guardan para no repetirlas.",
+        "In the reader, \"Translate\" switches between original and translation. Translations of library novels are saved."),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (Prefs.advanced) {
+        Gap(12)
+        Text(L("Motor (avanzado)", "Engine (advanced)"), style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(Prefs.translator == "google", { Prefs.setTranslator("google") }, { Text("Google") })
+            FilterChip(Prefs.translator == "edge", { Prefs.setTranslator("edge") }, { Text("Microsoft") })
+        }
+        Text(L("Si falla, se usa ML Kit en el teléfono (descarga el idioma la primera vez).",
+            "If it fails, on-device ML Kit is used (downloads the language the first time)."), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun LibrarySettings() {
+    var mb by remember { mutableStateOf(Library.storageMb()) }
+    var cats by remember { mutableStateOf(Prefs.categories) }
+    SwitchRow(L("Buscar capítulos nuevos al abrir", "Check new chapters on open"), Prefs.checkNewOnOpen) { Prefs.setCheckNewOnOpen(it) }
+    Gap()
+    Text(L("Categorías (una por línea)", "Categories (one per line)"), style = MaterialTheme.typography.labelLarge)
+    OutlinedTextField(cats, { cats = it; Prefs.setCategories(it) }, Modifier.fillMaxWidth().height(120.dp),
+        placeholder = { Text(L("Leyendo\nPendientes\nTerminadas", "Reading\nPlan to read\nFinished")) })
+    Gap(12)
+    if (Prefs.advanced) {
+        Text(L("Descargas simultáneas: ", "Parallel downloads: ") + Prefs.parallel, style = MaterialTheme.typography.labelLarge)
+        Slider(Prefs.parallel.toFloat(), { Prefs.setParallel(it.toInt()) }, valueRange = 1f..8f, steps = 6)
+    }
+    Text(L("Espacio usado por capítulos: ", "Space used by chapters: ") + String.format(Locale.US, "%.1f MB", mb), style = MaterialTheme.typography.bodyMedium)
+    TextButton(onClick = {
+        Library.novels.values.filter { !it.inLibrary && it.sourceId != "local" }.forEach { Library.remove(it.key) }
+        mb = Library.storageMb()
+    }) { Text(L("Borrar datos de novelas que no están en la biblioteca", "Clear data of novels not in library")) }
+}
+
+@Composable
+private fun SourceSettings() {
+    SettingsLinkPlain(L("Plugins de LNReader", "LNReader plugins"), L("${Plugins.installed.size} instalados", "${Plugins.installed.size} installed")) { Nav.go(Screen.PluginsManager) }
+    SettingsLinkPlain(L("Mis reglas JSON", "My JSON rules"), L("${Sources.userRules.size} reglas", "${Sources.userRules.size} rules")) { Nav.go(Screen.RulesManager) }
+    SettingsLinkPlain(L("Sitios por enlace", "Sites by link"), L("${Sources.builtinRules.size} reglas incluidas", "${Sources.builtinRules.size} built-in rules")) { Nav.go(Screen.LinkSites) }
+    Gap()
+    Text(L("Motor de plugins: ", "Plugin engine: ") + PluginEngine.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SettingsLinkPlain(title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleMedium); Text(sub, style = MaterialTheme.typography.bodySmall) }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+    }
+}
+
+@Composable
+private fun About() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf<UpdateInfo?>(null) }
+    var msg by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf(-1f) }
+    var notes by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(painterResource(R.drawable.ic_launcher_art), null, Modifier.size(96.dp).clip(RoundedCornerShape(24.dp)))
+        Gap()
+        Text("Shorekeeper", style = MaterialTheme.typography.headlineMedium)
+        Text(L("Versión ", "Version ") + Updater.currentName(ctx), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Gap(16)
+    SwitchRow(L("Buscar actualizaciones al abrir", "Check for updates on open"), Prefs.autoUpdate) { Prefs.setAutoUpdate(it) }
+    Button(enabled = !checking && progress < 0f, modifier = Modifier.fillMaxWidth(), onClick = {
+        checking = true; msg = ""
+        scope.launch {
+            try {
+                info = withContext(Dispatchers.IO) { Updater.check(ctx) }
+                if (info == null) msg = L("Tienes la versión más reciente.", "You're up to date.")
+            } catch (e: Exception) { msg = e.message ?: "error" }
+            checking = false
+        }
+    }) { Text(if (checking) L("Buscando…", "Checking…") else L("Buscar actualización", "Check for update")) }
+    info?.let { u ->
+        Gap()
+        Text(L("Disponible: ${u.version}", "Available: ${u.version}"), fontWeight = FontWeight.SemiBold)
+        SimpleMarkdown(u.notes)
+        if (progress >= 0f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        Button(enabled = progress < 0f, modifier = Modifier.fillMaxWidth(), onClick = {
+            progress = 0f
+            scope.launch {
+                try {
+                    val f = withContext(Dispatchers.IO) { Updater.download(ctx, u) { p -> progress = p } }
+                    if (!Updater.install(ctx, f)) msg = L("Permite instalar apps desde Shorekeeper y vuelve a intentarlo.", "Allow installs from Shorekeeper and try again.")
+                } catch (e: Exception) { msg = e.message ?: "error"; ErrorLog.record("Actualizar", e) }
+                progress = -1f
+            }
+        }) { Text(L("Descargar e instalar", "Download and install")) }
+    }
+    if (msg.isNotBlank()) Text(msg, Modifier.padding(vertical = 6.dp))
+    Gap()
+    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+        scope.launch { notes = withContext(Dispatchers.IO) { Updater.notesFor(ctx, Updater.currentName(ctx)) }.ifBlank { L("Sin notas.", "No notes.") } }
+    }) { Text(L("Novedades de esta versión", "What's new in this version")) }
+    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { copyText(ctx, "informe", ErrorLog.report(ctx)) }) { Text(L("Copiar informe de errores", "Copy error report")) }
+    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Prefs.setGuideSeen(false) }) { Text(L("Ver la guía rápida", "Show quick guide")) }
+    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Nav.go(Screen.Settings("creditos")) }) { Text(L("Créditos y licencias", "Credits and licenses")) }
+    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${Updater.REPO}"))) } catch (_: Exception) { }
+    }) { Text("GitHub") }
+    TextButton(onClick = { ErrorLog.clear(); toast(ctx, L("Registro borrado", "Log cleared")) }) { Text(L("Borrar registro de errores", "Clear error log")) }
+    if (notes.isNotBlank()) AlertDialog(onDismissRequest = { notes = "" }, confirmButton = { TextButton(onClick = { notes = "" }) { Text("OK") } },
+        title = { Text(L("Novedades", "What's new")) }, text = { Column(Modifier.verticalScroll(rememberScrollState())) { SimpleMarkdown(notes) } })
+}
+
+@Composable
+private fun Credits() {
+    Text(L("Shorekeeper es software libre (GPL-3.0). Usa ideas, datos o código de estos proyectos:",
+        "Shorekeeper is free software (GPL-3.0). It uses ideas, data or code from these projects:"), style = MaterialTheme.typography.bodyMedium)
+    Gap()
+    val items = listOf(
+        "lightnovel-crawler (GPL-3.0)" to L("Selectores de más de 400 sitios y familias de plantillas (Madara, NovelFull…).", "Selectors for 400+ sites and template families."),
+        "WebToEpub (GPL-3.0)" to L("Referencia para la detección de contenido y la creación de EPUB.", "Reference for content detection and EPUB building."),
+        "LNReader (MIT)" to L("Formato de plugins compatible; los plugins se descargan de su repositorio.", "Compatible plugin format; plugins come from its repository."),
+        "Quetzal Crawler" to L("Rastreador, traductor y generadores EPUB/PDF/DOCX.", "Crawler, translator and EPUB/PDF/DOCX builders."),
+        "cheerio, htmlparser2, dayjs, @noble/ciphers (MIT)" to L("Bibliotecas del motor de plugins.", "Plugin engine libraries."),
+        "OkHttp, Jsoup, Coil, ML Kit, Jetpack Compose" to "Apache-2.0 / MIT",
+        "Lora (SIL OFL 1.1)" to L("Fuente serif de títulos y lectura.", "Serif font for titles and reading."),
+    )
+    items.forEach { (a, b) ->
+        Text(a, fontWeight = FontWeight.SemiBold); Text(b, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Gap()
+    }
+    Text(L("El ícono y el fondo son imágenes aportadas por el autor de la app.", "Icon and background are images provided by the app's author."),
+        style = MaterialTheme.typography.bodySmall)
+}
+
+/** Guía rápida la primera vez. */
+@Composable
+fun Guide(onDone: () -> Unit) {
+    var page by remember { mutableIntStateOf(0) }
+    val pages = listOf(
+        L("Bienvenida a Shorekeeper", "Welcome to Shorekeeper") to
+            L("Busca, lee, descarga, traduce y exporta novelas web en un solo lugar.", "Find, read, download, translate and export web novels in one place."),
+        L("Tres formas de encontrar novelas", "Three ways to find novels") to
+            L("1. Pega el enlace de una novela en Explorar.\n2. Instala plugins de LNReader para buscar en cientos de sitios.\n3. Usa las reglas incluidas o añade las tuyas.",
+                "1. Paste a novel link in Browse.\n2. Install LNReader plugins to search hundreds of sites.\n3. Use built-in rules or add your own."),
+        L("Lee a tu manera", "Read your way") to
+            L("Toca el centro de la página para ver los controles: temas, letra, traducir, leer en voz alta y lista de capítulos.",
+                "Tap the page to show controls: themes, font, translate, read aloud and chapter list."),
+        L("Sin conexión y en tus archivos", "Offline and in your files") to
+            L("Descarga capítulos para leer sin internet y exporta EPUB, PDF o DOCX a Descargas/Shorekeeper. Las tareas largas siguen con la pantalla apagada.",
+                "Download chapters for offline reading and export EPUB, PDF or DOCX to Downloads/Shorekeeper. Long tasks keep running with the screen off."),
+    )
+    Box(Modifier.fillMaxSize()) {
+        ArtBackground()
+        Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxWidth().height(380.dp).alpha(0.55f), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxWidth().height(380.dp).background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = onDone) { Text(L("Saltar", "Skip")) } }
+            Spacer(Modifier.weight(1f))
+            Image(painterResource(R.drawable.ic_mark), null, Modifier.size(72.dp).align(Alignment.CenterHorizontally))
+            Gap(16)
+            Text(pages[page].first, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+            Gap(12)
+            Text(pages[page].second, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                pages.indices.forEach { i ->
+                    Box(Modifier.padding(4.dp).size(if (i == page) 10.dp else 7.dp).clip(CircleShape)
+                        .background(if (i == page) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
+                }
+            }
+            Gap(16)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (page > 0) OutlinedButton(onClick = { page-- }, modifier = Modifier.weight(1f)) { Text(L("Atrás", "Back")) }
+                Button(onClick = { if (page < pages.size - 1) page++ else onDone() }, modifier = Modifier.weight(1f)) {
+                    Text(if (page < pages.size - 1) L("Siguiente", "Next") else L("Empezar", "Start"))
+                }
+            }
+        }
+    }
+}

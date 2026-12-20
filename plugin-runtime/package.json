@@ -1,0 +1,14 @@
+{
+  "name": "shorekeeper-plugin-runtime",
+  "private": true,
+  "description": "Bibliotecas para ejecutar plugins de LNReader dentro de Shorekeeper (se empaquetan al compilar).",
+  "dependencies": {
+    "@noble/ciphers": "0.5.3",
+    "cheerio": "1.0.0-rc.12",
+    "dayjs": "1.11.13",
+    "htmlparser2": "8.0.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0"
+  }
+}

@@ -1,0 +1,258 @@
+package io.github.invisibleting.shorekeeper
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+
+// ── Navegación ──
+
+sealed class Screen {
+    data object Home : Screen()
+    data class Source(val id: String, val query: String = "") : Screen()
+    data class GlobalSearch(val query: String) : Screen()
+    data class Novel(val sourceId: String, val path: String, val title: String = "", val cover: String? = null) : Screen()
+    data class Reader(val key: String, val index: Int) : Screen()
+    data object PluginsManager : Screen()
+    data object RulesManager : Screen()
+    data object LinkSites : Screen()
+    data class Settings(val page: String) : Screen()
+}
+
+object Nav {
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+    var tab by mutableStateOf(0)
+    val top: Screen get() = stack.last()
+    fun go(s: Screen) { stack.add(s) }
+    fun back(): Boolean {
+        if (stack.size <= 1) return false
+        stack.removeAt(stack.size - 1); return true
+    }
+    /** Abre una novela; si ya está en la biblioteca usa su ficha guardada. */
+    fun openNovel(sourceId: String, path: String, title: String = "", cover: String? = null) = go(Screen.Novel(sourceId, path, title, cover))
+}
+
+// ── Utilidades ──
+
+fun copyText(ctx: Context, label: String, text: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(ctx, L("Copiado", "Copied"), Toast.LENGTH_SHORT).show()
+}
+
+fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+
+fun langName(code: String): String = when (code.lowercase()) {
+    "en", "english" -> "English"
+    "es", "spanish", "español" -> "Español"
+    "pt", "pt-br", "portuguese" -> "Português"
+    "fr", "french" -> "Français"
+    "id", "indonesian" -> "Indonesia"
+    "zh", "chinese", "中文" -> "中文"
+    "ja", "japanese", "日本語" -> "日本語"
+    "ko", "korean", "한국어" -> "한국어"
+    "ru", "russian" -> "Русский"
+    "vi", "vietnamese" -> "Tiếng Việt"
+    "ar", "arabic" -> "العربية"
+    "tr", "turkish" -> "Türkçe"
+    "th", "thai" -> "ไทย"
+    "de", "german" -> "Deutsch"
+    "it", "italian" -> "Italiano"
+    "multi", "" -> L("Varios", "Multi")
+    else -> code
+}
+
+// ── Componentes ──
+
+@Composable
+fun Cover(url: String?, title: String, modifier: Modifier = Modifier, corner: Int = 10) {
+    val ctx = LocalContext.current
+    Box(
+        modifier.aspectRatio(0.7f).clip(RoundedCornerShape(corner.dp))
+            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceVariant)))
+    ) {
+        Text(
+            title, Modifier.align(Alignment.Center).padding(8.dp), maxLines = 4, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+        )
+        if (!url.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(ctx).data(url).crossfade(true).addHeader("User-Agent", Http.UA).build(),
+                contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BackBar(title: String, subtitle: String = "", actions: @Composable () -> Unit = {}) {
+    TopAppBar(
+        title = {
+            Column {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                if (subtitle.isNotBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        navigationIcon = { IconButton(onClick = { Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, L("Atrás", "Back")) } },
+        actions = { actions() },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+    )
+}
+
+@Composable
+fun Loading(text: String = "") {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator()
+        if (text.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun EmptyState(title: String, text: String, action: (@Composable () -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(painterResource(R.drawable.ic_mark), null, Modifier.size(84.dp).alpha(0.85f))
+        Spacer(Modifier.height(12.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (action != null) { Spacer(Modifier.height(16.dp)); action() }
+    }
+}
+
+/** Caja de error con botón «Copiar informe de errores». */
+@Composable
+fun ErrorBox(message: String, detail: String = "", onRetry: (() -> Unit)? = null) {
+    val ctx = LocalContext.current
+    Surface(
+        Modifier.fillMaxWidth().padding(16.dp), shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(L("Algo salió mal", "Something went wrong"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+            Spacer(Modifier.height(4.dp))
+            Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onRetry != null) OutlinedButton(onClick = onRetry) { Text(L("Reintentar", "Retry")) }
+                TextButton(onClick = { copyText(ctx, "informe", ErrorLog.report(ctx, "$message\n$detail")) }) {
+                    Text(L("Copiar informe de errores", "Copy error report"))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Badge(text: String, color: Color = MaterialTheme.colorScheme.primary, onColor: Color = MaterialTheme.colorScheme.onPrimary) {
+    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(color).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        Text(text, color = onColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun SourceIcon(url: String?, name: String, size: Int = 36) {
+    Box(
+        Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(name.take(1).uppercase(), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+        if (!url.isNullOrBlank()) AsyncImage(url, name, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+fun InfoDialog(title: String, text: String, onDismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+        title = { Text(title) }, text = { Text(text) })
+}
+
+/** Texto markdown muy simple (títulos, viñetas y negritas básicas) para las notas de versión. */
+@Composable
+fun SimpleMarkdown(md: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        md.lines().forEach { raw ->
+            val l = raw.trimEnd()
+            when {
+                l.isBlank() -> Spacer(Modifier.height(4.dp))
+                l.startsWith("#") -> Text(l.trimStart('#').trim(), style = MaterialTheme.typography.titleMedium)
+                l.trimStart().startsWith("- ") || l.trimStart().startsWith("* ") ->
+                    Row { Text("•  "); Text(l.trimStart().drop(2).replace("**", ""), style = MaterialTheme.typography.bodyMedium) }
+                else -> Text(l.replace("**", ""), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+val ScreenPadding = PaddingValues(horizontal = 16.dp)
+
+@Composable
+fun Gap(h: Int = 8) = Spacer(Modifier.height(h.dp))
+
+@Composable
+fun HGap(w: Int = 8) = Spacer(Modifier.width(w.dp))

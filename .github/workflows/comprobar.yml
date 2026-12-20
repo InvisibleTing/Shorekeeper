@@ -1,0 +1,33 @@
+name: Comprobar compilación
+
+# En cada subida a main: compila una versión de prueba para detectar errores pronto.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'tools/**']
+  workflow_dispatch:
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Empaquetar el motor de plugins
+        run: bash plugin-runtime/build.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Compilar (prueba)
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shorekeeper-prueba
+          path: app/build/outputs/apk/debug/*universal*.apk
+          retention-days: 7

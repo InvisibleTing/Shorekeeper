@@ -1,0 +1,80 @@
+name: Publicar Shorekeeper
+
+# Se lanza a mano: Actions → "Publicar Shorekeeper" → Run workflow.
+# Compila los APK firmados y crea el Release vX.Y.Z con las notas de novedades/vX.Y.Z.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Leer versión
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep '^VERSION=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          test -f "novedades/v$V.md" || { echo "::error::Falta el archivo novedades/v$V.md"; exit 1; }
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "::error::La versión v$V ya está publicada. Sube VERSION en version.properties."; exit 1
+          fi
+
+      - name: Comprobar secretos de firma
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for s in SIGNING_KEY ALIAS KEY_STORE_PASSWORD KEY_PASSWORD; do
+            if [ -z "${!s}" ]; then echo "::error::Falta el secreto $s (Settings → Secrets and variables → Actions)"; exit 1; fi
+          done
+          echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/shorekeeper.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/shorekeeper.jks" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Empaquetar el motor de plugins
+        run: bash plugin-runtime/build.sh
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Compilar APK firmados
+        env:
+          KEY_ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Preparar archivos
+        run: |
+          V=${{ steps.v.outputs.version }}
+          mkdir -p out
+          for f in app/build/outputs/apk/release/*.apk; do
+            n=$(basename "$f" .apk); abi=${n#app-}; abi=${abi%-release}
+            cp "$f" "out/Shorekeeper-v$V-$abi.apk"
+          done
+          ls -la out
+
+      - name: Crear Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ steps.v.outputs.version }}
+          gh release create "v$V" out/*.apk --title "Shorekeeper v$V" --notes-file "novedades/v$V.md"

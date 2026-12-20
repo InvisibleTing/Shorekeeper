@@ -1,0 +1,216 @@
+package io.github.invisibleting.shorekeeper
+
+import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        ctx = this
+        Prefs.init(this)
+        ErrorLog.init(this)
+        Library.init(this)
+        Sources.init(this)
+    }
+
+    companion object {
+        lateinit var ctx: Context
+            private set
+    }
+}
+
+/** Texto en español o inglés según el ajuste de idioma (o el del teléfono). */
+object Lang {
+    var code by mutableStateOf("es")
+
+    fun refresh() {
+        code = when (Prefs.language) {
+            "es", "en" -> Prefs.language
+            else -> if (Locale.getDefault().language == "es") "es" else "en"
+        }
+    }
+}
+
+/** L("Hola", "Hello") */
+fun L(es: String, en: String): String = if (Lang.code == "es") es else en
+
+/** Ajustes guardados. Cada uno es observable por Compose. */
+object Prefs {
+    private lateinit var sp: SharedPreferences
+
+    fun init(c: Context) {
+        sp = c.getSharedPreferences("shorekeeper", Context.MODE_PRIVATE)
+        themeMode = sp.getString("themeMode", "oscuro")!!
+        palette = sp.getString("palette", "shorekeeper")!!
+        language = sp.getString("language", "auto")!!
+        splash = sp.getBoolean("splash", true)
+        artBackground = sp.getBoolean("artBackground", true)
+        artStrength = sp.getFloat("artStrength", 0.22f)
+        advanced = sp.getBoolean("advanced", false)
+        guideSeen = sp.getBoolean("guideSeen", false)
+        autoUpdate = sp.getBoolean("autoUpdate", true)
+        checkNewOnOpen = sp.getBoolean("checkNewOnOpen", false)
+        targetLang = sp.getString("targetLang", "es")!!
+        translator = sp.getString("translator", "google")!!
+        parallel = sp.getInt("parallel", 3)
+        libraryColumns = sp.getInt("libraryColumns", 3)
+        librarySort = sp.getString("librarySort", "lastRead")!!
+        readerTheme = sp.getString("readerTheme", "noche")!!
+        fontSize = sp.getFloat("fontSize", 18f)
+        lineHeight = sp.getFloat("lineHeight", 1.6f)
+        margin = sp.getFloat("margin", 18f)
+        fontFamily = sp.getString("fontFamily", "serif")!!
+        justify = sp.getBoolean("justify", true)
+        keepScreenOn = sp.getBoolean("keepScreenOn", true)
+        volumeKeys = sp.getBoolean("volumeKeys", false)
+        autoTranslate = sp.getBoolean("autoTranslate", false)
+        ttsRate = sp.getFloat("ttsRate", 1.0f)
+        lastVersionSeen = sp.getString("lastVersionSeen", "")!!
+        repos = sp.getString("repos", DEFAULT_REPO)!!
+        categories = sp.getString("categories", "")!!
+        Lang.refresh()
+    }
+
+    const val DEFAULT_REPO = "https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json"
+
+    private fun put(k: String, v: Any) {
+        val e = sp.edit()
+        when (v) {
+            is String -> e.putString(k, v)
+            is Boolean -> e.putBoolean(k, v)
+            is Int -> e.putInt(k, v)
+            is Float -> e.putFloat(k, v)
+            is Long -> e.putLong(k, v)
+        }
+        e.apply()
+    }
+
+    fun getString(k: String, d: String): String = sp.getString(k, d) ?: d
+    fun setString(k: String, v: String) = put(k, v)
+
+    var themeMode by mutableStateOf("oscuro"); private set
+    var palette by mutableStateOf("shorekeeper"); private set
+    var language by mutableStateOf("auto"); private set
+    var splash by mutableStateOf(true); private set
+    var artBackground by mutableStateOf(true); private set
+    var artStrength by mutableStateOf(0.22f); private set
+    var advanced by mutableStateOf(false); private set
+    var guideSeen by mutableStateOf(false); private set
+    var autoUpdate by mutableStateOf(true); private set
+    var checkNewOnOpen by mutableStateOf(false); private set
+    var targetLang by mutableStateOf("es"); private set
+    var translator by mutableStateOf("google"); private set
+    var parallel by mutableStateOf(3); private set
+    var libraryColumns by mutableStateOf(3); private set
+    var librarySort by mutableStateOf("lastRead"); private set
+    var readerTheme by mutableStateOf("noche"); private set
+    var fontSize by mutableStateOf(18f); private set
+    var lineHeight by mutableStateOf(1.6f); private set
+    var margin by mutableStateOf(18f); private set
+    var fontFamily by mutableStateOf("serif"); private set
+    var justify by mutableStateOf(true); private set
+    var keepScreenOn by mutableStateOf(true); private set
+    var volumeKeys by mutableStateOf(false); private set
+    var autoTranslate by mutableStateOf(false); private set
+    var ttsRate by mutableStateOf(1.0f); private set
+    var lastVersionSeen by mutableStateOf(""); private set
+    var repos by mutableStateOf(DEFAULT_REPO); private set
+    var categories by mutableStateOf(""); private set
+
+    fun setThemeMode(v: String) { themeMode = v; put("themeMode", v) }
+    fun setPalette(v: String) { palette = v; put("palette", v) }
+    fun setLanguage(v: String) { language = v; put("language", v); Lang.refresh() }
+    fun setSplash(v: Boolean) { splash = v; put("splash", v) }
+    fun setArtBackground(v: Boolean) { artBackground = v; put("artBackground", v) }
+    fun setArtStrength(v: Float) { artStrength = v; put("artStrength", v) }
+    fun setAdvanced(v: Boolean) { advanced = v; put("advanced", v) }
+    fun setGuideSeen(v: Boolean) { guideSeen = v; put("guideSeen", v) }
+    fun setAutoUpdate(v: Boolean) { autoUpdate = v; put("autoUpdate", v) }
+    fun setCheckNewOnOpen(v: Boolean) { checkNewOnOpen = v; put("checkNewOnOpen", v) }
+    fun setTargetLang(v: String) { targetLang = v; put("targetLang", v) }
+    fun setTranslator(v: String) { translator = v; put("translator", v); Translator.provider = if (v == "edge") "edge" else "google" }
+    fun setParallel(v: Int) { parallel = v; put("parallel", v) }
+    fun setLibraryColumns(v: Int) { libraryColumns = v; put("libraryColumns", v) }
+    fun setLibrarySort(v: String) { librarySort = v; put("librarySort", v) }
+    fun setReaderTheme(v: String) { readerTheme = v; put("readerTheme", v) }
+    fun setFontSize(v: Float) { fontSize = v; put("fontSize", v) }
+    fun setLineHeight(v: Float) { lineHeight = v; put("lineHeight", v) }
+    fun setMargin(v: Float) { margin = v; put("margin", v) }
+    fun setFontFamily(v: String) { fontFamily = v; put("fontFamily", v) }
+    fun setJustify(v: Boolean) { justify = v; put("justify", v) }
+    fun setKeepScreenOn(v: Boolean) { keepScreenOn = v; put("keepScreenOn", v) }
+    fun setVolumeKeys(v: Boolean) { volumeKeys = v; put("volumeKeys", v) }
+    fun setAutoTranslate(v: Boolean) { autoTranslate = v; put("autoTranslate", v) }
+    fun setTtsRate(v: Float) { ttsRate = v; put("ttsRate", v) }
+    fun setLastVersionSeen(v: String) { lastVersionSeen = v; put("lastVersionSeen", v) }
+    fun setRepos(v: String) { repos = v; put("repos", v) }
+    fun setCategories(v: String) { categories = v; put("categories", v) }
+
+    val categoryList: List<String> get() = categories.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+}
+
+/**
+ * Guarda los últimos errores (y el último cierre inesperado) para el botón
+ * «Copiar informe de errores».
+ */
+object ErrorLog {
+    private lateinit var file: File
+    private lateinit var crashFile: File
+    private val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+
+    fun init(c: Context) {
+        file = File(c.filesDir, "errores.log")
+        crashFile = File(c.filesDir, "cierre.log")
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { crashFile.writeText("[${fmt.format(Date())}] Hilo ${t.name}\n${stack(e)}") } catch (_: Throwable) { }
+            previous?.uncaughtException(t, e)
+        }
+    }
+
+    fun stack(e: Throwable): String = StringWriter().also { e.printStackTrace(PrintWriter(it)) }.toString()
+
+    @Synchronized
+    fun record(where: String, e: Throwable) {
+        try {
+            val entry = "[${fmt.format(Date())}] $where\n${stack(e).lines().take(25).joinToString("\n")}\n\n"
+            val old = if (file.exists()) file.readText() else ""
+            file.writeText((entry + old).take(60_000))
+        } catch (_: Throwable) { }
+    }
+
+    @Synchronized
+    fun note(where: String, msg: String) {
+        try {
+            val old = if (file.exists()) file.readText() else ""
+            file.writeText(("[${fmt.format(Date())}] $where: $msg\n\n" + old).take(60_000))
+        } catch (_: Throwable) { }
+    }
+
+    fun clear() { try { file.delete(); crashFile.delete() } catch (_: Throwable) { } }
+
+    /** Informe completo para pegar en el chat. */
+    fun report(c: Context, extra: String = ""): String = buildString {
+        append("Shorekeeper ").append(Updater.currentName(c)).append(" (").append(Updater.currentCode(c)).append(")\n")
+        append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+        append("Dispositivo: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
+        append("ABI: ").append(Build.SUPPORTED_ABIS.joinToString()).append('\n')
+        append("Plugins instalados: ").append(Plugins.installed.size).append(" · Motor JS: ").append(PluginEngine.status).append('\n')
+        append("Traductor: ").append(Prefs.translator).append(" · último error: ").append(Translator.lastError.ifBlank { "—" }).append('\n')
+        if (extra.isNotBlank()) append("\n── Detalle ──\n").append(extra).append('\n')
+        if (crashFile.exists()) append("\n── Último cierre inesperado ──\n").append(crashFile.readText().take(8000)).append('\n')
+        append("\n── Errores recientes ──\n")
+        append(if (file.exists()) file.readText().take(20_000) else "(ninguno)")
+    }
+}

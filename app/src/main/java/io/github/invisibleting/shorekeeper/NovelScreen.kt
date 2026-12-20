@@ -1,0 +1,328 @@
+package io.github.invisibleting.shorekeeper
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val key = novelKey(sourceId, path)
+    val src = Sources.get(sourceId)
+    val novel = Library.novels[key]
+    var loading by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var version by remember { mutableStateOf(0) }      // fuerza recargar la lista de capítulos
+    var expanded by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var descending by remember { mutableStateOf(false) }
+    var showDownload by remember { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf(setOf<Int>()) }
+    val list = rememberLazyListState()
+
+    suspend fun load() {
+        if (src == null) { error = L("La fuente «$sourceId» no está instalada", "Source \"$sourceId\" is not installed"); return }
+        loading = true; error = ""; progress = ""
+        try {
+            val d = src.details(path) { progress = it }
+            Library.upsert(sourceId, path, d)
+            version++
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            error = e.message ?: e.javaClass.simpleName
+            ErrorLog.record("Novela $path", e)
+        }
+        loading = false
+    }
+
+    LaunchedEffect(key) {
+        if (novel == null || Library.chapters(key).isEmpty()) load()
+        Library.clearNew(key)
+    }
+
+    val chapters = remember(key, version, Library.novels[key]) { Library.chapters(key) }
+    val n = Library.novels[key]
+    val title = n?.title ?: title0
+    val cover = n?.cover ?: cover0
+    val order = if (descending) chapters.indices.reversed().toList() else chapters.indices.toList()
+    val next = n?.let { if (it.lastChapter >= 0) it.lastChapter else chapters.indexOfFirst { c -> !c.read }.coerceAtLeast(0) } ?: 0
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // Portada desenfocada como fondo de la cabecera.
+        if (!cover.isNullOrBlank()) AsyncImage(cover, null, Modifier.fillMaxWidth().height(320.dp).blur(28.dp).alpha(0.35f), contentScale = ContentScale.Crop)
+        else androidx.compose.foundation.Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxWidth().height(320.dp).alpha(0.18f), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxWidth().height(320.dp).background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
+
+        Column(Modifier.fillMaxSize()) {
+            if (selection.isNotEmpty()) {
+                BackBar(L("${selection.size} seleccionados", "${selection.size} selected")) {
+                    TextButton(onClick = { Library.setRead(key, selection, true); selection = emptySet(); version++ }) { Text(L("Leído", "Read")) }
+                    TextButton(onClick = { Library.setRead(key, selection, false); selection = emptySet(); version++ }) { Text(L("No leído", "Unread")) }
+                    TextButton(onClick = { n?.let { Downloads.download(it, selection.sorted()) }; selection = emptySet() }) { Text("↓") }
+                }
+            } else BackBar("", "") {
+                IconButton(onClick = { scope.launch { load() } }) { Icon(Icons.Default.Refresh, L("Actualizar", "Refresh")) }
+                if (src != null && src.kind != "local") IconButton(onClick = {
+                    val url = src.webUrl(path)
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$title\n$url"), title))
+                }) { Icon(Icons.Default.Share, L("Compartir", "Share")) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, null) }
+                    DropdownMenu(menu, { menu = false }) {
+                        if (src != null && src.kind != "local") DropdownMenuItem(text = { Text(L("Abrir en el navegador", "Open in browser")) }, onClick = {
+                            menu = false
+                            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src.webUrl(path)))) } catch (e: Exception) { toast(ctx, e.message ?: "") }
+                        })
+                        DropdownMenuItem(text = { Text(L("Exportar EPUB / PDF / DOCX", "Export EPUB / PDF / DOCX")) }, onClick = { menu = false; showExport = true })
+                        DropdownMenuItem(text = { Text(L("Marcar todo como leído", "Mark all as read")) }, onClick = {
+                            menu = false; Library.setRead(key, chapters.indices.toList(), true); version++ })
+                        if ((n?.downloaded ?: 0) > 0) DropdownMenuItem(text = { Text(L("Borrar descargas", "Delete downloads")) }, onClick = {
+                            menu = false; Library.deleteDownloads(key); version++ })
+                        DropdownMenuItem(text = { Text(L("Copiar enlace", "Copy link")) }, onClick = {
+                            menu = false; copyText(ctx, "link", src?.webUrl(path) ?: path) })
+                    }
+                }
+            }
+
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 90.dp)) {
+                item {
+                    Row(Modifier.padding(horizontal = 16.dp)) {
+                        Cover(cover, title, Modifier.width(112.dp))
+                        Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            if (!n?.author.isNullOrBlank()) Text(n!!.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Gap(4)
+                            Text((src?.name ?: sourceId) + (if (!n?.status.isNullOrBlank()) " · ${n!!.status}" else ""),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Text(L("${chapters.size} capítulos", "${chapters.size} chapters") +
+                                (if ((n?.downloaded ?: 0) > 0) L(" · ${n!!.downloaded} descargados", " · ${n!!.downloaded} downloaded") else ""),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val inLib = n?.inLibrary == true
+                        OutlinedButton(onClick = {
+                            if (n != null) {
+                                Library.setInLibrary(key, !inLib)
+                                toast(ctx, if (!inLib) L("Añadida a la biblioteca", "Added to library") else L("Quitada de la biblioteca", "Removed from library"))
+                            }
+                        }, enabled = n != null) {
+                            Icon(if (inLib) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp)); HGap(6)
+                            Text(if (inLib) L("En biblioteca", "In library") else L("Añadir", "Add"))
+                        }
+                        Button(onClick = { if (chapters.isNotEmpty()) Nav.go(Screen.Reader(key, next.coerceIn(0, chapters.size - 1))) },
+                            enabled = chapters.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); HGap(6)
+                            Text(if ((n?.lastChapter ?: -1) >= 0) L("Continuar", "Continue") else L("Empezar a leer", "Start reading"), maxLines = 1)
+                        }
+                    }
+                }
+                if (!n?.genres.isNullOrBlank()) item {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        n!!.genres.split(',', '·', '|').map { it.trim() }.filter { it.isNotEmpty() }.take(12).forEach { g ->
+                            AssistChip(onClick = {}, label = { Text(g) })
+                        }
+                    }
+                }
+                if (!n?.summary.isNullOrBlank()) item {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        Text(n!!.summary, maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+                            Text(if (expanded) L("Ver menos", "Less") else L("Ver más", "More"))
+                        }
+                    }
+                }
+                if (loading) item { Loading(progress.ifBlank { L("Cargando la novela…", "Loading novel…") }) }
+                if (error.isNotBlank()) item { ErrorBox(error, "Fuente: $sourceId\nRuta: $path") { scope.launch { load() } } }
+                if (chapters.isNotEmpty()) item {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(L("Capítulos", "Chapters"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { showDownload = true }) { Text(L("Descargar", "Download")) }
+                        TextButton(onClick = { descending = !descending }) { Text(if (descending) "↓ 9-1" else "↑ 1-9") }
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                }
+                itemsIndexed(order, key = { _, i -> i }) { _, i ->
+                    val c = chapters[i]
+                    val sel = i in selection
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                            .combinedClickable(
+                                onClick = { if (selection.isNotEmpty()) selection = if (sel) selection - i else selection + i else Nav.go(Screen.Reader(key, i)) },
+                                onLongClick = { selection = selection + i },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                color = if (c.read) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (i == n?.lastChapter) FontWeight.SemiBold else FontWeight.Normal)
+                            if (c.date.isNotBlank()) Text(c.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (c.isNew) Badge(L("Nuevo", "New"), MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary)
+                        if (c.downloaded) Icon(Icons.Default.Check, L("Descargado", "Downloaded"), Modifier.padding(start = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDownload && n != null) {
+        val unreadIdx = chapters.indices.filter { !chapters[it].read }
+        val fromNext = (next until chapters.size).toList()
+        AlertDialog(
+            onDismissRequest = { showDownload = false },
+            title = { Text(L("Descargar capítulos", "Download chapters")) },
+            text = {
+                Column {
+                    Text(L("Se descargan en segundo plano con notificación de progreso. Así puedes leer sin conexión.",
+                        "They download in the background with a progress notification, for offline reading."), style = MaterialTheme.typography.bodySmall)
+                    Gap()
+                    for ((label, idx) in listOf(
+                        L("Los próximos 10", "Next 10") to fromNext.take(10),
+                        L("Los próximos 50", "Next 50") to fromNext.take(50),
+                        L("Todos los no leídos (${unreadIdx.size})", "All unread (${unreadIdx.size})") to unreadIdx,
+                        L("Todos (${chapters.size})", "All (${chapters.size})") to chapters.indices.toList(),
+                    )) {
+                        TextButton(onClick = {
+                            val t = Downloads.download(n, idx)
+                            toast(ctx, if (t == null) L("Ya estaban descargados", "Already downloaded") else L("Descarga iniciada", "Download started"))
+                            showDownload = false
+                        }) { Text(label) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDownload = false }) { Text(L("Cerrar", "Close")) } },
+        )
+    }
+
+    if (showExport && n != null && chapters.isNotEmpty()) ExportDialog(n, chapters.size) { showExport = false }
+}
+
+@Composable
+private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var format by remember { mutableStateOf("epub") }
+    var from by remember { mutableStateOf("1") }
+    var to by remember { mutableStateOf(total.toString()) }
+    var translate by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(L("Exportar", "Export")) },
+        text = {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (f in listOf("epub", "pdf", "docx")) FilterChip(format == f, { format = f }, { Text(f.uppercase()) })
+                }
+                Gap()
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(from, { from = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(L("Desde", "From")) }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(to, { to = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(L("Hasta", "To")) }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
+                Gap()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L("Traducir al exportar", "Translate on export"))
+                        Text(L("Idioma: ", "Language: ") + langName(Prefs.targetLang), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(translate, { translate = it })
+                }
+                Gap(4)
+                Text(L("Los capítulos que falten se descargan primero. Se guarda en Descargas/Shorekeeper.",
+                    "Missing chapters are downloaded first. Saved to Downloads/Shorekeeper."), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val a = (from.toIntOrNull() ?: 1) - 1
+                val b = (to.toIntOrNull() ?: total) - 1
+                Exporter.export(n, minOf(a, b), maxOf(a, b), format, translate)
+                toast(ctx, L("Exportación iniciada (mira Actividad)", "Export started (see Activity)"))
+                onDismiss()
+            }) { Text(L("Exportar", "Export")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancelar", "Cancel")) } },
+    )
+}
+
+@Suppress("unused")
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected, onClick); Text(label) }
+}
