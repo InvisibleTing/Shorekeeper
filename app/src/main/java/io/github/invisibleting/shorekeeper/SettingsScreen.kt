@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -441,7 +442,7 @@ private fun Credits() {
 fun Guide(onDone: () -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     val pages = listOf(
-        L("Bienvenida a Shorekeeper", "Welcome to Shorekeeper") to
+        L("Te damos la bienvenida a Shorekeeper", "Welcome to Shorekeeper") to
             L("Busca, lee, descarga, traduce y exporta novelas web en un solo lugar.", "Find, read, download, translate and export web novels in one place."),
         L("Tres formas de encontrar novelas", "Three ways to find novels") to
             L("1. Pega el enlace de una novela en Explorar.\n2. Instala plugins de LNReader para buscar en cientos de sitios.\n3. Usa las reglas incluidas o añade las tuyas.",
@@ -453,20 +454,30 @@ fun Guide(onDone: () -> Unit) {
             L("Descarga capítulos para leer sin internet y exporta EPUB, PDF o DOCX a Descargas/Shorekeeper. Las tareas largas siguen con la pantalla apagada.",
                 "Download chapters for offline reading and export EPUB, PDF or DOCX to Downloads/Shorekeeper. Long tasks keep running with the screen off."),
     )
+    val pager = androidx.compose.foundation.pager.rememberPagerState { pages.size }
+    val scope = rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(pager.currentPage) { page = pager.currentPage }
     Box(Modifier.fillMaxSize()) {
-        ArtBackground()
-        Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxWidth().height(380.dp).alpha(0.55f), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxWidth().height(380.dp).background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = onDone) { Text(L("Saltar", "Skip")) } }
+        // Una sola imagen, completa; el texto va en cristal para leerse bien.
+        ArtBackground(0f)
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(vertical = 24.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDone, modifier = Modifier.glass(20)) { Text(L("Saltar", "Skip")) }
+            }
             Spacer(Modifier.weight(1f))
-            Image(painterResource(R.drawable.ic_mark), null, Modifier.size(72.dp).align(Alignment.CenterHorizontally))
-            Gap(16)
-            Text(pages[page].first, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            Gap(12)
-            Text(pages[page].second, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
+            androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxWidth()) { i ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).graphicsLayer {
+                    val d = kotlin.math.abs((pager.currentPage - i) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    alpha = 1f - d; translationY = d * 40f
+                }.glass(28).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(painterResource(R.drawable.ic_mark), null, Modifier.size(64.dp))
+                    Gap(12)
+                    Text(pages[i].first, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                    Gap(12)
+                    Text(pages[i].second, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                }
+            }
+            Gap(20)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 pages.indices.forEach { i ->
                     Box(Modifier.padding(4.dp).size(if (i == page) 10.dp else 7.dp).clip(CircleShape)
@@ -474,9 +485,9 @@ fun Guide(onDone: () -> Unit) {
                 }
             }
             Gap(16)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (page > 0) OutlinedButton(onClick = { page-- }, modifier = Modifier.weight(1f)) { Text(L("Atrás", "Back")) }
-                Button(onClick = { if (page < pages.size - 1) page++ else onDone() }, modifier = Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (page > 0) OutlinedButton(onClick = { scope.launch { pager.animateScrollToPage(page - 1) } }, modifier = Modifier.weight(1f).glass(24)) { Text(L("Atrás", "Back")) }
+                Button(onClick = { if (page < pages.size - 1) scope.launch { pager.animateScrollToPage(page + 1) } else onDone() }, modifier = Modifier.weight(1f)) {
                     Text(if (page < pages.size - 1) L("Siguiente", "Next") else L("Empezar", "Start"))
                 }
             }
