@@ -168,7 +168,7 @@ fun Loading(text: String = "") {
 
 @Composable
 fun EmptyState(title: String, text: String, action: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().padding(20.dp).glass(24).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Image(painterResource(R.drawable.ic_mark), null, Modifier.size(84.dp).alpha(0.85f))
         Spacer(Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
@@ -222,7 +222,7 @@ fun SourceIcon(url: String?, name: String, size: Int = 36) {
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
+    Text(text, modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 6.dp).glass(12).padding(horizontal = 12.dp, vertical = 6.dp),
         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
 }
 
@@ -250,6 +250,22 @@ fun SimpleMarkdown(md: String) {
 }
 
 val ScreenPadding = PaddingValues(horizontal = 16.dp)
+
+/** Color «cristal»: superficie translúcida para que el texto se lea sobre el fondo con arte. */
+@Composable
+fun glassColor(): Color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark()) 0.70f else 0.82f)
+
+@Composable
+fun Modifier.glass(corner: Int = 20): Modifier {
+    val shape = RoundedCornerShape(corner.dp)
+    return this.clip(shape).background(glassColor()).border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+}
+
+/** Panel de cristal con contenido en columna. */
+@Composable
+fun Glass(modifier: Modifier = Modifier, padding: Int = 16, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(modifier.glass().padding(padding.dp), content = content)
+}
 
 @Composable
 fun Gap(h: Int = 8) = Spacer(Modifier.height(h.dp))

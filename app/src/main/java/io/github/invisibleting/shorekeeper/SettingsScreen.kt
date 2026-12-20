@@ -76,7 +76,9 @@ private fun SettingsLink(title: String, sub: String, onClick: () -> Unit) {
 fun SettingsHome() {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(L("Ajustes", "Settings"), Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.headlineMedium)
+        Text(L("Ajustes", "Settings"), Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp).glass(14).padding(horizontal = 14.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.headlineMedium)
+      Column(Modifier.padding(horizontal = 10.dp).glass()) {
         SettingsLink(L("Apariencia", "Appearance"), L("Tema, paletas, fondo y animación de entrada", "Theme, palettes, background and intro animation")) {
             Nav.go(Screen.Settings("apariencia")) }
         SettingsLink(L("Lectura", "Reading"), L("Letra, tamaño, tema del lector y voz", "Font, size, reader theme and voice")) { Nav.go(Screen.Settings("lector")) }
@@ -86,8 +88,8 @@ fun SettingsHome() {
         SettingsLink(L("Fuentes", "Sources"), L("Plugins, repositorios y reglas", "Plugins, repositories and rules")) { Nav.go(Screen.Settings("fuentes")) }
         SettingsLink(L("Acerca de", "About"), L("Versión, actualizaciones, informe de errores y créditos", "Version, updates, error report and credits")) {
             Nav.go(Screen.Settings("acerca")) }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Column(Modifier.padding(horizontal = 16.dp)) {
+      }
+        Glass(Modifier.padding(10.dp)) {
             SwitchRow(L("Mostrar opciones avanzadas", "Show advanced options"), Prefs.advanced,
                 L("Para usuarios que quieren ajustar todo", "For users who want to tweak everything")) { Prefs.setAdvanced(it) }
             Gap()
@@ -110,7 +112,7 @@ fun SettingsPage(page: String) {
         ArtBackground()
         Column(Modifier.fillMaxSize()) {
             BackBar(title)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp).padding(bottom = 32.dp).glass().padding(16.dp)) {
                 when (page) {
                     "apariencia" -> Appearance()
                     "lector" -> ReaderSettings()

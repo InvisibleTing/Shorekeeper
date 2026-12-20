@@ -96,7 +96,7 @@ fun ExploreScreen() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Glass(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Text(L("Explorar", "Browse"), style = MaterialTheme.typography.headlineMedium)
                 Gap()
                 OutlinedTextField(
@@ -153,7 +153,7 @@ fun ExploreScreen() {
 private fun SourceRow(s: NovelSource) {
     ListItem(
         modifier = Modifier.clickable { Nav.go(Screen.Source(s.id)) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        colors = ListItemDefaults.colors(containerColor = glassColor()),
         leadingContent = { SourceIcon(s.iconUrl, s.name) },
         headlineContent = { Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
@@ -258,8 +258,8 @@ fun NovelTile(n: NovelItem, width: Int = 0) {
             Cover(n.cover, n.title, Modifier.fillMaxWidth())
             if (inLib) Box(Modifier.padding(5.dp)) { Badge(L("En biblioteca", "In library")) }
         }
-        Text(n.title, Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelLarge)
+        Text(n.title, Modifier.padding(top = 4.dp).fillMaxWidth().glass(8).padding(horizontal = 6.dp, vertical = 3.dp), maxLines = 2,
+            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -397,7 +397,7 @@ fun PluginsScreen() {
                     item { SectionTitle(L("Instalados", "Installed")) }
                     items(Plugins.installed.toList(), key = { "i" + it.id }) { p ->
                         ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            colors = ListItemDefaults.colors(containerColor = glassColor()),
                             modifier = Modifier.clickable { Nav.go(Screen.Source("plugin:" + p.id)) },
                             leadingContent = { SourceIcon(p.iconUrl, p.name) },
                             headlineContent = { Text(p.name) },
@@ -416,7 +416,7 @@ fun PluginsScreen() {
                 item { SectionTitle(L("Disponibles", "Available") + " · ${avail.size}") }
                 items(avail, key = { it.id }) { p ->
                     ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        colors = ListItemDefaults.colors(containerColor = glassColor()),
                         leadingContent = { SourceIcon(p.iconUrl, p.name) },
                         headlineContent = { Text(p.name) },
                         supportingContent = { Text("${langName(p.lang)} · v${p.version} · ${hostOf(p.site)}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -468,7 +468,7 @@ fun RulesScreen() {
             LazyColumn {
                 items(Sources.userRules.toList(), key = { it.id }) { r ->
                     ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        colors = ListItemDefaults.colors(containerColor = glassColor()),
                         modifier = Modifier.clickable { Nav.go(Screen.Source(r.id)) },
                         leadingContent = { SourceIcon(r.iconUrl, r.name) },
                         headlineContent = { Text(r.name) },
@@ -533,7 +533,7 @@ fun LinkSitesScreen() {
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn {
                 items(list, key = { it.first + it.second.id }) { (h, r) ->
-                    ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    ListItem(colors = ListItemDefaults.colors(containerColor = glassColor()),
                         headlineContent = { Text(h) },
                         supportingContent = { Text(langName(r.lang) + if (r.canSearch) L(" · con búsqueda", " · searchable") else "") })
                 }

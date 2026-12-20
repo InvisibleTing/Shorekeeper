@@ -50,6 +50,7 @@ object DocxBuilder {
     fun build(
         out: OutputStream, title: String, author: String, synopsis: String,
         cover: CoverImage?, chapters: List<Chapter>,
+        sourceUrl: String = "",
     ) {
         val zip = ZipOutputStream(out)
         fun add(name: String, text: String) {
@@ -113,6 +114,8 @@ ${if (cover != null) "<Relationship Id=\"rIdCover\" Type=\"http://schemas.openxm
         }
         body.append("<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:sz w:val=\"28\"/></w:rPr>" +
             "<w:t xml:space=\"preserve\">${clean(author)}</w:t></w:r></w:p>")
+        if (sourceUrl.isNotBlank()) body.append("<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:color w:val=\"2D4D9B\"/><w:sz w:val=\"18\"/></w:rPr>" +
+            "<w:t xml:space=\"preserve\">${clean(sourceUrl)}</w:t></w:r></w:p>")
         body.append(credit)
         // Página 2: sinopsis
         val synLines = synopsis.lines().map { it.trim() }.filter { it.isNotEmpty() }

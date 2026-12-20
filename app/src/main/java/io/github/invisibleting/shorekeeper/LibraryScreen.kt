@@ -108,7 +108,8 @@ fun LibraryScreen() {
         }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp).glass().padding(bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
                 OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
                     placeholder = { Text(L("Buscar en la biblioteca", "Search library")) },
@@ -159,6 +160,7 @@ fun LibraryScreen() {
                 for (c in Prefs.categoryList) FilterChip(category == c, { category = if (category == c) "" else c }, { Text(c) })
             }
         }
+      }
 
         if (importing) Loading(L("Importando…", "Importing…"))
         if (importError.isNotBlank()) ErrorBox(importError) { importError = "" }
@@ -194,8 +196,8 @@ fun LibraryScreen() {
                                     if (n.downloaded > 0) Badge("↓${n.downloaded}", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface)
                                 }
                             }
-                            Text(n.title, Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge)
+                            Text(n.title, Modifier.padding(top = 4.dp).fillMaxWidth().glass(8).padding(horizontal = 6.dp, vertical = 3.dp),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }

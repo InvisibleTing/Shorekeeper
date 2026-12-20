@@ -20,6 +20,7 @@ object EpubBuilder {
     fun build(
         out: OutputStream, title: String, author: String, lang: String,
         cover: CoverImage?, synopsis: String, chapters: List<Chapter>,
+        sourceUrl: String = "",
     ) {
         val zip = ZipOutputStream(out)
         val id = "urn:uuid:" + UUID.randomUUID()
@@ -57,6 +58,7 @@ $body
                 append("<p><img src=\"cover.jpg\" alt=\"Portada\" style=\"max-width:100%;max-height:75%\"/></p>\n")
             }
             append("<h1>${esc(title)}</h1>\n<p><b>${esc(author)}</b></p>\n")
+            if (sourceUrl.isNotBlank()) append("<p style=\"font-size:0.8em;word-break:break-all\"><a href=\"${esc(sourceUrl)}\">${esc(sourceUrl)}</a></p>\n")
             append("<p style=\"margin-top:4em\"><i>Creado con Shorekeeper</i></p>\n</div>")
         }
         add("OEBPS/front.xhtml", xhtml(title, front))

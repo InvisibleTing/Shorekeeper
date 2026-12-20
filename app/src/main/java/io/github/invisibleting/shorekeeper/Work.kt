@@ -320,16 +320,17 @@ object Exporter {
                 summary = try { Translator.translate(summary.lines().filter { it.isNotBlank() }, "auto", lang).joinToString("\n") } catch (e: Exception) { summary }
                 title = try { Translator.translate(listOf(title), "auto", lang).firstOrNull() ?: title } catch (e: Exception) { title }
             }
+            val link = Sources.get(n.sourceId)?.takeIf { it.kind != "local" }?.webUrl(n.path).orEmpty()
             val suffix = if (range.size == chs.size) "" else " (${range.first() + 1}-${range.last() + 1})"
             val name = safeFileName(title + suffix)
             val ctx = App.ctx
             when (format) {
-                "pdf" -> saveToDownloads(ctx, "$name.pdf", "application/pdf") { PdfBuilder.build(it, title, n.author, summary, cover, out) }
+                "pdf" -> saveToDownloads(ctx, "$name.pdf", "application/pdf") { PdfBuilder.build(it, title, n.author, summary, cover, out, link) }
                 "docx" -> saveToDownloads(ctx, "$name.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
-                    DocxBuilder.build(it, title, n.author, summary, cover, out)
+                    DocxBuilder.build(it, title, n.author, summary, cover, out, link)
                 }
                 else -> saveToDownloads(ctx, "$name.epub", "application/epub+zip") {
-                    EpubBuilder.build(it, title, n.author, if (translate) lang else "und", cover, summary, out)
+                    EpubBuilder.build(it, title, n.author, if (translate) lang else "und", cover, summary, out, link)
                 }
             }
             L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + "$name.$format" +

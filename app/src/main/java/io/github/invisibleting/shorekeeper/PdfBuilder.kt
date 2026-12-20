@@ -20,6 +20,7 @@ object PdfBuilder {
     fun build(
         out: OutputStream, title: String, author: String, synopsis: String,
         cover: CoverImage?, chapters: List<Chapter>,
+        sourceUrl: String = "",
     ) {
         val doc = PdfDocument()
         var pageNo = 0
@@ -75,6 +76,7 @@ object PdfBuilder {
         }
         write(title, if (bmp != null) mid else big, 12f, center = true)
         write(author, sub, 0f, center = true)
+        if (sourceUrl.isNotBlank()) write(sourceUrl, TextPaint(sub).apply { textSize = 9f; color = Color.rgb(45, 77, 155) }, 0f, center = true)
         // Crédito centrado, abajo en la portada (≈91 % de la altura de la página)
         y = maxOf(y + 20f, H * 0.91f - 14f)
         write("Creado con Shorekeeper", credit, 0f, center = true)

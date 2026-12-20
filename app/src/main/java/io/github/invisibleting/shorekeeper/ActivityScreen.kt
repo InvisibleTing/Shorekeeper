@@ -38,8 +38,9 @@ import java.util.Date
 fun ActivityScreen() {
     var tab by remember { mutableIntStateOf(if (Work.busy()) 2 else 0) }
     Column(Modifier.fillMaxSize()) {
-        Text(L("Actividad", "Activity"), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.headlineMedium)
-        TabRow(tab, containerColor = Color.Transparent) {
+        Text(L("Actividad", "Activity"), Modifier.padding(start = 12.dp, top = 8.dp).glass(14).padding(horizontal = 14.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.headlineMedium)
+        TabRow(tab, Modifier.padding(10.dp).glass(16), containerColor = Color.Transparent) {
             Tab(tab == 0, { tab = 0 }, text = { Text(L("Novedades", "Updates")) })
             Tab(tab == 1, { tab = 1 }, text = { Text(L("Historial", "History")) })
             Tab(tab == 2, { tab = 2 }, text = { Text(L("Tareas", "Tasks") + if (Work.busy()) " •" else "") })
@@ -57,7 +58,7 @@ private fun UpdatesTab() {
     val withNew = Library.novels.values.filter { it.inLibrary && it.newCount > 0 }.sortedByDescending { it.checkedAt }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(10.dp).glass().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(L("Capítulos nuevos de tu biblioteca", "New chapters in your library"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = { Downloads.checkNew() }, enabled = !Work.tasks.any { !it.done && it.title.startsWith(L("Buscando", "Checking")) }) {
                     Text(L("Buscar ahora", "Check now"))
@@ -69,7 +70,7 @@ private fun UpdatesTab() {
         }
         items(withNew, key = { it.key }) { n ->
             val news = Library.chapters(n.key).withIndex().filter { it.value.isNew }
-            Column(Modifier.fillMaxWidth().clickable { Nav.openNovel(n.sourceId, n.path, n.title, n.cover) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(16).clickable { Nav.openNovel(n.sourceId, n.path, n.title, n.cover) }.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Cover(n.cover, n.title, Modifier.width(48.dp), corner = 6)
                     Column(Modifier.padding(start = 12.dp).weight(1f)) {
@@ -98,7 +99,7 @@ private fun HistoryTab() {
         }
         items(items, key = { it.key }) { n ->
             val ch = Library.chapters(n.key).getOrNull(n.lastChapter)?.name.orEmpty()
-            Row(Modifier.fillMaxWidth().clickable { Nav.go(Screen.Reader(n.key, n.lastChapter)) }.padding(horizontal = 16.dp, vertical = 8.dp),
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(16).clickable { Nav.go(Screen.Reader(n.key, n.lastChapter)) }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Cover(n.cover, n.title, Modifier.width(48.dp), corner = 6)
                 Column(Modifier.padding(start = 12.dp).weight(1f)) {
