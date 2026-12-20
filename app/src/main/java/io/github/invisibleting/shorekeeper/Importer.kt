@@ -8,6 +8,44 @@ import org.jsoup.parser.Parser
 import java.io.File
 import java.util.zip.ZipInputStream
 
+/**
+ * Muestra en la biblioteca lo que hay en Descargas/Shorekeeper (EPUB, PDF y TXT creados por la app).
+ * Cada archivo se importa una sola vez; si cambia de tamaño, se vuelve a importar.
+ */
+object FolderSync {
+    @Volatile private var running = false
+
+    fun scan(ctx: Context): Int {
+        if (running || !Prefs.getString("folderSync", "1").startsWith("1")) return 0
+        running = true
+        var n = 0
+        try {
+            val seen = Prefs.getString("folderSeen", "").split('\n').filter { it.isNotBlank() }.toMutableSet()
+            val col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val proj = arrayOf(android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                android.provider.MediaStore.MediaColumns.SIZE)
+            ctx.contentResolver.query(col, proj, "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                arrayOf("Download/Shorekeeper/%"), null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0); val name = c.getString(1) ?: continue; val size = c.getLong(2)
+                    val low = name.lowercase()
+                    if (!(low.endsWith(".epub") || low.endsWith(".pdf") || low.endsWith(".txt"))) continue
+                    if (low.contains("para traducir")) continue
+                    val sig = "$name|$size"
+                    if (sig in seen || size <= 0) continue
+                    try {
+                        Importer.import(ctx, android.content.ContentUris.withAppendedId(col, id))
+                        n++
+                    } catch (e: Throwable) { ErrorLog.note("Carpeta Shorekeeper", "$name: ${e.message}") }
+                    seen += sig
+                }
+            }
+            Prefs.setString("folderSeen", seen.joinToString("\n"))
+        } catch (e: Throwable) { ErrorLog.record("Revisar carpeta Shorekeeper", e) } finally { running = false }
+        return n
+    }
+}
+
 /** Importa EPUB o TXT del teléfono como novelas locales (todo queda guardado para leer sin conexión). */
 object Importer {
     private fun displayName(ctx: Context, uri: Uri): String {
@@ -97,7 +135,7 @@ object Importer {
         return finish(key, "epub:" + sha(fileName + files.size), title, author, summary, cover, chapters)
     }
 
-    private val CHAPTER_LINE = Regex("^\\s*(chapter|cap[ií]tulo|cap\\.|第.{1,8}[章回节節]|episode|parte|part)\\b?.{0,80}$", RegexOption.IGNORE_CASE)
+    private val CHAPTER_LINE = Regex("^\\s*(chapter|cap[ií]tulo|cap\\.|第.{1,8}[章回节節]|episode|parte|part)(\\s|\\d|[:.\\-–—]|$).{0,80}$", RegexOption.IGNORE_CASE)
 
     private fun importTxt(ctx: Context, uri: Uri, fileName: String): LibNovel {
         val bytes = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }

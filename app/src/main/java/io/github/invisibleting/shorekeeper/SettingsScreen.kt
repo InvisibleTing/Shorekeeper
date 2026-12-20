@@ -315,6 +315,11 @@ private fun LibrarySettings() {
     var mb by remember { mutableStateOf(Library.storageMb()) }
     var cats by remember { mutableStateOf(Prefs.categories) }
     SwitchRow(L("Buscar capítulos nuevos al abrir", "Check new chapters on open"), Prefs.checkNewOnOpen) { Prefs.setCheckNewOnOpen(it) }
+    var folder by remember { mutableStateOf(Prefs.getString("folderSync", "1").startsWith("1")) }
+    SwitchRow(L("Mostrar los archivos de Descargas/Shorekeeper", "Show files from Downloads/Shorekeeper"), folder,
+        L("Los EPUB, PDF y TXT de esa carpeta aparecen en la biblioteca", "EPUB, PDF and TXT files there appear in the library")) {
+        folder = it; Prefs.setString("folderSync", if (it) "1" else "0"); if (it) Prefs.setString("folderSeen", "")
+    }
     Gap()
     Text(L("Categorías (una por línea)", "Categories (one per line)"), style = MaterialTheme.typography.labelLarge)
     OutlinedTextField(cats, { cats = it; Prefs.setCategories(it) }, Modifier.fillMaxWidth().height(120.dp),

@@ -80,14 +80,21 @@ fun LibraryScreen() {
                 try {
                     val n = withContext(Dispatchers.IO) { Importer.import(ctx, uri) }
                     toast(ctx, L("Importado: ", "Imported: ") + n.title)
-                } catch (e: Exception) {
-                    importError = e.message ?: "error"; ErrorLog.record("Importar", e)
+                } catch (e: Throwable) {
+                    // Cualquier fallo (incluso de memoria) se muestra aquí en vez de cerrar la app.
+                    importError = L("No se pudo importar: ", "Couldn't import: ") + (e.message ?: e.javaClass.simpleName)
+                    ErrorLog.record("Importar", e)
                 }
                 importing = false
             }
         }
     }
 
+    // Lo que hay en Descargas/Shorekeeper aparece solo en la biblioteca.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val n = withContext(Dispatchers.IO) { FolderSync.scan(ctx) }
+        if (n > 0) toast(ctx, L("$n archivos de la carpeta Shorekeeper añadidos", "$n files from the Shorekeeper folder added"))
+    }
     val all = Library.novels.values.filter { it.inLibrary }
     val list = all
         .filter { category.isEmpty() || it.category == category }
