@@ -294,7 +294,7 @@ private fun RecentCarousel(items: List<LibNovel>) {
         Text(L("Continuar leyendo", "Continue reading"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Gap(10)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val card = 148.dp
+            val card = (maxWidth * 0.62f).coerceAtMost(300.dp)
             val side = ((maxWidth - card) / 2).coerceAtLeast(0.dp)
             HorizontalPager(pager, Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side),
                 pageSpacing = 4.dp, beyondViewportPageCount = 2, key = { items[it].key }) { page ->
@@ -307,7 +307,7 @@ private fun RecentCarousel(items: List<LibNovel>) {
                     val sc = 1f - 0.18f * ad
                     scaleX = sc; scaleY = sc
                     alpha = 1f - 0.4f * ad
-                    translationX = d * size.width * 0.12f
+                    translationX = d * size.width * 0.32f
                 }.clip(RoundedCornerShape(14.dp)).clickable {
                     if (pager.currentPage != page) scope.launch { pager.animateScrollToPage(page) }
                     else if (n.lastChapter >= 0) Nav.go(Screen.Reader(n.key, n.lastChapter))
@@ -316,10 +316,10 @@ private fun RecentCarousel(items: List<LibNovel>) {
                     Cover(n.cover, n.title, Modifier.fillMaxWidth(), corner = 14)
                     Column(Modifier.padding(top = 6.dp).fillMaxWidth().glass(10).padding(horizontal = 8.dp, vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(n.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                        Text(n.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                         val ch = Library.chapters(n.key).getOrNull(n.lastChapter)?.name
                         Text(ch ?: L("Sin empezar", "Not started"), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
