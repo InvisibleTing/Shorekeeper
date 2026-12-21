@@ -278,14 +278,14 @@ fun glassColor(): Color = MaterialTheme.colorScheme.surface.copy(alpha = if (isD
 object Hero { var lib by androidx.compose.runtime.mutableFloatStateOf(0f) }
 
 @Composable
-fun Modifier.glass(corner: Int = 20, frost: Int = 9): Modifier {
+fun Modifier.glass(corner: Int = 20, frost: Int = 9, tint: Color? = null): Modifier {
     val shape = RoundedCornerShape(corner.dp)
     val slot = LocalGlass.current
     // Cristal líquido (Android 13+): difumina y deforma el fondo de verdad, con el borde iluminado.
     if (slot != null && slot.active && Live.liquid && corner > 10 && android.os.Build.VERSION.SDK_INT >= 33) {
         val d = androidx.compose.ui.platform.LocalDensity.current
         val dark = isDark()
-        val tint = MaterialTheme.colorScheme.surface.copy(alpha = (if (dark) 0.42f else 0.5f) + (if (frost > 9) 0.1f else 0f))
+        val fill = (tint ?: MaterialTheme.colorScheme.surface).copy(alpha = (if (dark) 0.42f else 0.5f) + (if (frost > 9) 0.1f else 0f))
         val scale = 0.33f
         val blurPx = with(d) { frost.dp.toPx() } * scale
         val bandPx = with(d) { 20.dp.toPx() } * scale
@@ -297,11 +297,11 @@ fun Modifier.glass(corner: Int = 20, frost: Int = 9): Modifier {
                 blur(blurPx)
                 lens(kotlin.math.min(bandPx, kotlin.math.min(size.width, size.height) / 2f), amountPx, depthEffect = true, chromaticAberration = true)
             },
-            onDrawSurface = { drawRect(tint) },
+            onDrawSurface = { drawRect(fill) },
             backdropScale = scale,
         )
     }
-    return this.clip(shape).background(glassColor()).border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+    return this.clip(shape).background(tint?.copy(alpha = 0.93f) ?: glassColor()).border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
 }
 
 /** El fondo que muestrea el cristal de una pantalla. Lo graba [ArtBackground]. */
@@ -342,3 +342,14 @@ fun Gap(h: Int = 8) = Spacer(Modifier.height(h.dp))
 
 @Composable
 fun HGap(w: Int = 8) = Spacer(Modifier.width(w.dp))
+
+
+/** Nombre de una novela como encabezado: caligráfico si es corto y en letras latinas (la letra no tiene chino ni japonés). */
+@Composable
+fun NovelName(title: String, modifier: Modifier = Modifier, big: Float = 40f) {
+    val latin = title.isNotBlank() && title.count { it.isLetter() && it.code < 0x2000 } >= title.count { it.isLetter() } * 0.9f
+    val caps = title.any { it.isUpperCase() } && title.none { it.isLowerCase() }
+    val style = if (latin && !caps && title.length <= 42) SkType.Page.copy(fontSize = big.sp, lineHeight = (big * 1.12f).sp)
+                else MaterialTheme.typography.headlineMedium
+    Text(title, modifier, style = style, textAlign = TextAlign.Center, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+}

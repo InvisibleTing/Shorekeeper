@@ -1,5 +1,6 @@
 package io.github.invisibleting.shorekeeper
 
+import io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.layerBackdrop
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
@@ -293,6 +294,10 @@ fun ReaderScreen(key: String, startIndex: Int) {
     )
 
     Box(Modifier.fillMaxSize().background(theme.bg)) {
+      // El texto queda grabado para que las barras de cristal lo difuminen.
+      val rslot = LocalGlass.current
+      if (rslot != null) androidx.compose.runtime.SideEffect { rslot.active = true }
+      Box(Modifier.fillMaxSize().then(if (rslot != null) Modifier.layerBackdrop(rslot.backdrop) else Modifier).background(theme.bg)) {
         if (Prefs.texture) Box(Modifier.fillMaxSize().background(ShaderBrush(ImageShader(paperGrain, TileMode.Repeated, TileMode.Repeated))))
 
         if (loading) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading(chapters[index].name) }
@@ -332,8 +337,10 @@ fun ReaderScreen(key: String, startIndex: Int) {
                 contentPadding = PaddingValues(start = Prefs.margin.dp, end = Prefs.margin.dp, top = 40.dp, bottom = if (speechHere && panelOpen) 300.dp else 48.dp),
             ) {
                 item {
-                    Text(chapters[index].name, Modifier.padding(top = 20.dp, bottom = 22.dp), color = theme.fg,
-                        fontFamily = Serif, fontWeight = FontWeight.SemiBold, fontSize = (Prefs.fontSize * 1.3f).sp, lineHeight = (Prefs.fontSize * 1.7f).sp)
+                    Text(L("CAPÍTULO ${index + 1} DE ${chapters.size}", "CHAPTER ${index + 1} OF ${chapters.size}"), Modifier.padding(top = 22.dp),
+                        style = SkType.Strap, color = theme.fg.copy(alpha = 0.6f))
+                    Text(chapters[index].name, Modifier.padding(top = 6.dp, bottom = 22.dp), color = theme.fg,
+                        fontFamily = Garamond, fontWeight = FontWeight.Medium, fontSize = (Prefs.fontSize * 1.45f).sp, lineHeight = (Prefs.fontSize * 1.8f).sp)
                     if (translating) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 12.dp), color = theme.accent)
                 }
                 itemsIndexed(shown) { i, p ->
@@ -371,6 +378,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
                 }
             }
         }
+      }
 
         // Línea de estado discreta (hora, capítulo, avance, batería).
         if (Prefs.showStatus && !bars && !loading) StatusLine(theme, chapters[index].name, index + 1, chapters.size,
@@ -378,12 +386,15 @@ fun ReaderScreen(key: String, startIndex: Int) {
 
         // Barra superior
         AnimatedVisibility(bars, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
-            Surface(color = theme.bg.copy(alpha = 0.95f), contentColor = theme.fg, shadowElevation = 4.dp) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides theme.fg) {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp).glass(28, frost = 16, tint = theme.bg).padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, L("Atrás", "Back")) }
                     Column(Modifier.weight(1f)) {
-                        Text(n.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                        Text(chapters[index].name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        Text(n.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = if (n.title.length <= 34 && n.title.any { it in 'a'..'z' }) SkType.Page.copy(fontSize = 24.sp, lineHeight = 28.sp)
+                                    else MaterialTheme.typography.titleMedium)
+                        Text(chapters[index].name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Garamond))
                     }
                     IconButton(onClick = {
                         if (theme.bg.luminance() < 0.5f) { Prefs.setString("readerNight", theme.id); Prefs.setReaderTheme(Prefs.getString("readerDay", "papel")) }
@@ -403,8 +414,9 @@ fun ReaderScreen(key: String, startIndex: Int) {
         }
         // Barra inferior (se oculta mientras el panel de voz está abierto)
         AnimatedVisibility(bars && !(speechHere && panelOpen), enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-            Surface(color = theme.bg.copy(alpha = 0.95f), contentColor = theme.fg, shadowElevation = 4.dp) {
-                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp)) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides theme.fg) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp).glass(28, frost = 16, tint = theme.bg)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)) {
                     val total = list.layoutInfo.totalItemsCount.coerceAtLeast(1)
                     LinearProgressIndicator(progress = { (list.firstVisibleItemIndex.toFloat() / total).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), color = theme.accent)

@@ -1,182 +1,215 @@
 <!DOCTYPE html>
-<!-- Vista previa de la animación de entrada de Shorekeeper.
-     Es la misma matemática que app/.../Splash.kt, para grabar el video de muestra.
-     Abre el archivo en el navegador; ?t=1.5 congela un instante. -->
-<html><head><meta charset="utf-8"><title>Shorekeeper · animación de entrada</title>
+<html><head><meta charset="utf-8">
 <style>
-  @font-face { font-family: Lora; src: url(../app/src/main/res/font/lora.ttf); font-weight: 400 700; }
-  html, body { margin: 0; background: #03061A; }
-  canvas { display: block; }
+@font-face { font-family: 'Pinyon'; src: url('../app/src/main/res/font/pinyon_script.ttf'); }
+@font-face { font-family: 'Mont'; src: url('../app/src/main/res/font/montserrat.ttf'); }
+html,body{margin:0;background:#000}
+canvas{display:block}
 </style></head>
 <body>
-<canvas id="c"></canvas>
+<canvas id="c" width="540" height="1170"></canvas>
+<img id="fondo" src="../app/src/main/res/drawable-nodpi/fondo.webp" style="display:none">
 <script>
-const TOTAL = 3.5;
-const C = { cyan: [127,214,255], blue: [75,145,213], lav: [185,168,255], star: [244,236,203], text: [234,242,255], white: [255,255,255], bg0: '#03061A', bg1: [10,18,54] };
-const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
+// Vista previa de la animación de entrada de Shorekeeper. Misma matemática que Splash.kt.
+const TOTAL = 4.2;
+const BG0 = '#04050f', BLUE = [58,123,255], CYAN = [127,212,255], DEEP = [30,60,200], STAR = [243,217,160];
+const rgba = (c,a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0,Math.min(1,a))})`;
 const clamp01 = x => Math.max(0, Math.min(1, x));
-const seg = (t, a, b) => clamp01((t - a) / (b - a));
-const easeOut = x => 1 - Math.pow(1 - x, 3);
-const easeInOut = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-const easeOutBack = x => { const c1 = 1.70158, c3 = c1 + 1, y = x - 1; return 1 + c3 * y * y * y + c1 * y * y; };
-const fract = v => v - Math.floor(v);
-const hash = (i, k) => fract(Math.fround(Math.sin(i * 12.9898 + k * 78.233)) * 43758.547);
-const butterfly = t => { const r = Math.exp(Math.cos(t)) - 2 * Math.cos(4 * t); return [Math.sin(t) * r / 3.2, (-Math.cos(t) * r + 0.66) / 3.2]; };
-const starPoint = (k, n) => { const a = k / n * 2 * Math.PI, s = Math.abs(Math.cos(2 * a)), r = 0.06 + 0.14 * s * s * s; return [Math.sin(a) * r, -1.02 - Math.cos(a) * r]; };
-const wavePoint = (k, n) => { const x = -0.9 + 1.8 * k / (n - 1); return [x, 0.98 + 0.06 * Math.sin(x * 7)]; };
+const seg = (t,a,b) => clamp01((t-a)/(b-a));
+const easeOut = x => 1 - Math.pow(1-x, 3);
+const easeInOut = x => x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x+2, 3)/2;
+const bell = (t,a,m,b) => t<a||t>b ? 0 : (t<m ? (t-a)/(m-a) : 1-(t-m)/(b-m));
 
-// Modelo (igual que SplashModel)
-const dense = []; for (let i = 0; i <= 1600; i++) dense.push(butterfly(i / 1600 * 2 * Math.PI));
-const acc = [0]; for (let i = 1; i < dense.length; i++) acc.push(acc[i - 1] + Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]));
-const targets = []; let j = 0;
-for (let k = 0; k < 118; k++) { const want = acc[acc.length - 1] * k / 118; while (j < acc.length - 1 && acc[j] < want) j++; targets.push(dense[j]); }
-for (let k = 0; k < 22; k++) targets.push(starPoint(k, 22));
-for (let k = 0; k < 24; k++) targets.push(wavePoint(k, 24));
-const dots = targets.map((p, i) => { const n = targets.length, yy = 1 - 2 * (i + 0.5) / n, rr = Math.sqrt(1 - yy * yy), th = i * 2.39996;
-  return { sx: Math.cos(th) * rr, sy: yy, sz: Math.sin(th) * rr, tx: p[0], ty: p[1], phase: hash(i, 1) * 6.283, size: 0.6 + hash(i, 2) * 0.8, delay: hash(i, 3) * 0.3 }; });
-const sparks = []; for (let i = 0; i < 44; i++) sparks.push({ ang: hash(i, 5) * 6.283, speed: 0.55 + hash(i, 6) * 0.9, size: 0.5 + hash(i, 7), life: 0.55 + hash(i, 8) * 0.45 });
-const twinkles = []; for (let i = 0; i < 34; i++) twinkles.push([hash(i, 9) * 2 - 1, hash(i, 10) * 2 - 1]);
+// Generador repetible (igual que en Kotlin)
+function rng(seed){ let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
 
-const cv = document.getElementById('c'), g = cv.getContext('2d');
-const params = new URLSearchParams(location.search);
-const W = +(params.get('w') || 720), H = +(params.get('h') || 1600);
-cv.width = W; cv.height = H;
-const art = new Image(); art.src = '../app/src/main/res/drawable-nodpi/fondo.webp';
-
-function roundRect(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
-function glowDot(x, y, r, c, a) {
-  if (a <= 0.01 || r <= 0) return;
-  const gr = g.createRadialGradient(x, y, 0, x, y, r * 4); gr.addColorStop(0, rgba(c, a * 0.55)); gr.addColorStop(1, rgba(c, 0));
-  g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 4, 0, 7); g.fill();
-  g.fillStyle = rgba(c, a); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+// ── Mariposa como las del fondo: alas delanteras largas y puntiagudas, traseras en punta hacia abajo ──
+function wingPaths(){
+  const fore = [[0.03,-0.06],[0.22,-0.42, 0.70,-0.92, 1.30,-1.12],[1.26,-0.80, 1.10,-0.30, 0.50,-0.02],[0.30,0.02, 0.12,0.02, 0.03,0.0]];
+  const hind = [[0.03,0.03],[0.48,0.02, 0.80,0.22, 0.72,0.48],[0.64,0.64, 0.58,0.76, 0.52,0.92],[0.36,0.64, 0.16,0.36, 0.03,0.14]];
+  const innerF = [[0.14,-0.12],[0.34,-0.40, 0.72,-0.78, 1.10,-0.95],[1.02,-0.66, 0.86,-0.30, 0.44,-0.10],[0.30,-0.08, 0.20,-0.10, 0.14,-0.12]];
+  return {fore, hind, innerF};
 }
-function sparkle(x, y, len, c, a, rot = 0) {
+function buildPath(p, side){
+  const P = new Path2D();
+  P.moveTo(side*p[0][0], p[0][1]);
+  for (let i=1;i<p.length;i++){ const q=p[i]; P.bezierCurveTo(side*q[0],q[1],side*q[2],q[3],side*q[4],q[5]); }
+  P.closePath(); return P;
+}
+const W = wingPaths();
+const PATHS = [];
+for (const s of [-1,1]) PATHS.push(buildPath(W.fore,s), buildPath(W.hind,s));
+const INNER = [buildPath(W.innerF,-1), buildPath(W.innerF,1)];
+
+function drawButterfly(ctx, x, y, size, flap, angle, alpha, glow){
+  if (alpha <= 0.01) return;
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle); ctx.scale(size*flap, size);
+  const lw = 1/size;
+  if (glow){
+    for (const [w,a] of [[0.20,0.07],[0.11,0.12],[0.05,0.22]]){
+      ctx.strokeStyle = rgba(CYAN, a*alpha); ctx.lineWidth = w; ctx.lineJoin='round';
+      for (const p of PATHS) ctx.stroke(p);
+    }
+  }
+  const g = ctx.createRadialGradient(0,-0.1,0.05, 0,-0.1,1.45);
+  g.addColorStop(0, rgba([235,248,255], 0.95*alpha)); g.addColorStop(0.35, rgba(CYAN, 0.85*alpha)); g.addColorStop(1, rgba(DEEP, 0.55*alpha));
+  ctx.fillStyle = g; for (const p of PATHS) ctx.fill(p);
+  ctx.fillStyle = rgba([210,240,255], 0.35*alpha); for (const p of INNER) ctx.fill(p);
+  ctx.strokeStyle = rgba([255,255,255], 0.75*alpha); ctx.lineWidth = 1.4*lw; for (const p of PATHS) ctx.stroke(p);
+  // cuerpo y antenas
+  ctx.fillStyle = rgba([240,250,255], alpha); ctx.beginPath(); ctx.ellipse(0,0.05,0.035,0.30,0,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle = rgba([240,250,255], 0.8*alpha); ctx.lineWidth = 1.2*lw;
+  for (const s of [-1,1]){ ctx.beginPath(); ctx.moveTo(0,-0.22); ctx.quadraticCurveTo(s*0.10,-0.48, s*0.24,-0.56); ctx.stroke(); }
+  ctx.restore();
+}
+
+function star(ctx, x, y, r, col, a){
   if (a <= 0.01) return;
-  g.save(); g.translate(x, y); g.rotate(rot * Math.PI / 180);
-  const w = len * 0.09; g.fillStyle = rgba(c, a);
-  g.beginPath(); g.moveTo(-len, 0); g.quadraticCurveTo(0, -w, len, 0); g.quadraticCurveTo(0, w, -len, 0); g.fill();
-  g.beginPath(); g.moveTo(0, -len); g.quadraticCurveTo(w, 0, 0, len); g.quadraticCurveTo(-w, 0, 0, -len); g.fill();
-  const gr = g.createRadialGradient(0, 0, 0, 0, 0, len * 0.5); gr.addColorStop(0, rgba(c, a * 0.6)); gr.addColorStop(1, rgba(c, 0));
-  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, len * 0.5, 0, 7); g.fill();
-  g.restore();
+  const g = ctx.createRadialGradient(x,y,0,x,y,r*3); g.addColorStop(0, rgba(col, a*0.5)); g.addColorStop(1, rgba(col,0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x,y,r*3,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = rgba(col, a); ctx.beginPath();
+  ctx.moveTo(x, y-r*1.7); ctx.lineTo(x+r*0.28, y-r*0.28); ctx.lineTo(x+r*1.7, y); ctx.lineTo(x+r*0.28, y+r*0.28);
+  ctx.lineTo(x, y+r*1.7); ctx.lineTo(x-r*0.28, y+r*0.28); ctx.lineTo(x-r*1.7, y); ctx.lineTo(x-r*0.28, y-r*0.28); ctx.closePath(); ctx.fill();
 }
-function pathOf(fn, n) { const p = new Path2D(); for (let k = 0; k <= n; k++) { const q = fn(k); k ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]); } p.closePath(); return p; }
-const markPath = pathOf(k => butterfly(k / 720 * 2 * Math.PI), 720);
-const starPath = pathOf(k => starPoint(k, 96), 96);
-const wavePath = (() => { const p = new Path2D(); for (let k = 0; k <= 60; k++) { const q = wavePoint(k, 61); k ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]); } return p; })();
 
-function draw(t) {
-  const w = W, h = H, u = Math.min(w, h);
-  const exit = seg(t, 3.30, 3.50);
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
-  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-  g.globalAlpha = 1 - exit;
-  g.fillStyle = C.bg0; g.fillRect(0, 0, w, h);
-  const artA = 0.20 * seg(t, 2.55, 3.25);
-  if (artA > 0 && art.complete && art.naturalWidth) {
-    const s = Math.max(w / art.naturalWidth, h / art.naturalHeight), aw = art.naturalWidth * s, ah = art.naturalHeight * s;
-    g.globalAlpha = (1 - exit) * artA; g.drawImage(art, (w - aw) / 2, (h - ah) / 2, aw, ah); g.globalAlpha = 1 - exit;
-  }
-  let gr = g.createRadialGradient(w / 2, h * 0.42, 0, w / 2, h * 0.42, Math.max(w, h) * 0.75);
-  gr.addColorStop(0, rgba(C.bg1, 0.85)); gr.addColorStop(1, rgba(C.bg1, 0)); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  const rise = -0.16 * u * easeInOut(seg(t, 2.75, 3.25));
-  const cx = w / 2, cy = h * 0.44 + rise, ms = 0.2 * u;
-  const mp = (x, y) => [cx + x * ms, cy + y * ms];
-
-  // Fase 2: marco
-  const fr = seg(t, 0.50, 1.10);
-  if (fr > 0) {
-    const s = easeOutBack(fr), side = 0.62 * u * s, a = clamp01(fr * 1.6), x = cx - side / 2, y = cy - side / 2, cr = Math.max(0, side * 0.22);
-    for (const [wid, al] of [[0.040, 0.08], [0.022, 0.16], [0.010, 0.35]]) { g.strokeStyle = rgba(C.blue, al * a); g.lineWidth = wid * u; roundRect(x, y, side, side, cr); g.stroke(); }
-    const lg = g.createLinearGradient(x, y, x + side, y + side); lg.addColorStop(0, rgba(C.cyan, a)); lg.addColorStop(0.5, rgba(C.lav, a)); lg.addColorStop(1, rgba(C.cyan, a));
-    g.strokeStyle = lg; g.lineWidth = 0.006 * u; roundRect(x, y, side, side, cr); g.stroke();
-    const ins = 0.03 * u * s; g.strokeStyle = rgba(C.lav, 0.7 * a); g.lineWidth = 0.003 * u;
-    roundRect(x + ins, y + ins, side - 2 * ins, side - 2 * ins, Math.max(0, (side - 2 * ins) * 0.2)); g.stroke();
-    const rg = g.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, side * 0.7)); rg.addColorStop(0, rgba(C.blue, 0.16 * a)); rg.addColorStop(1, rgba(C.blue, 0));
-    g.fillStyle = rg; roundRect(x, y, side, side, cr); g.fill();
-  }
-  // Fase 4: marca sólida
-  const solid = easeOut(seg(t, 1.95, 2.35));
-  if (solid > 0) {
-    g.save(); g.translate(cx, cy); g.scale(ms, ms); g.lineCap = 'round';
-    for (const [wid, al] of [[0.22, 0.06], [0.12, 0.12], [0.06, 0.22]]) { g.strokeStyle = rgba(C.cyan, al * solid); g.lineWidth = wid; g.stroke(markPath); }
-    const lg = g.createLinearGradient(-0.8, -0.8, 0.8, 0.8); lg.addColorStop(0, rgba(C.lav, solid)); lg.addColorStop(0.5, rgba(C.cyan, solid)); lg.addColorStop(1, rgba(C.blue, solid));
-    g.fillStyle = lg; g.fill(markPath);
-    g.strokeStyle = rgba(C.white, 0.55 * solid); g.lineWidth = 0.018; g.stroke(markPath);
-    g.fillStyle = rgba(C.star, solid); g.fill(starPath);
-    g.strokeStyle = rgba(C.cyan, 0.25 * solid); g.lineWidth = 0.12; g.stroke(wavePath);
-    g.strokeStyle = rgba(C.cyan, solid); g.lineWidth = 0.04; g.stroke(wavePath);
-    g.restore();
-  }
-  // Fases 1, 3, 4: puntos
-  const appear = easeOut(seg(t, 0, 0.5)), grow = easeOut(seg(t, 0.5, 1.1)), dotFade = 1 - seg(t, 2.05, 2.4);
-  if (appear > 0 && dotFade > 0) {
-    const sphereR = (0.045 + 0.075 * grow) * u * appear, spin = t * 1.4;
-    dots.forEach((d, i) => {
-      const sx0 = d.sx * Math.cos(spin) + d.sz * Math.sin(spin), sz0 = -d.sx * Math.sin(spin) + d.sz * Math.cos(spin);
-      const sp = [cx + sx0 * sphereR, cy + d.sy * sphereR];
-      const f = easeInOut(clamp01((seg(t, 1.10, 1.80) - d.delay) / 0.7));
-      const tg = mp(d.tx, d.ty);
-      let px = sp[0] + (tg[0] - sp[0]) * f, py = sp[1] + (tg[1] - sp[1]) * f;
-      const res = seg(t, 1.80, 2.25);
-      if (res > 0 && res < 1) {
-        const dist = Math.hypot(d.tx, d.ty), amp = 0.022 * u * Math.sin(res * Math.PI), o = amp * Math.sin(res * 26 - dist * 9);
-        const nx = dist > 0.001 ? d.tx / dist : 0, ny = dist > 0.001 ? d.ty / dist : 0; px += nx * o; py += ny * o;
-      }
-      const tw = 0.55 + 0.45 * Math.sin(t * 9 + d.phase), depth = f < 0.5 ? 0.55 + 0.45 * (sz0 + 1) / 2 : 1;
-      const col = i % 3 === 0 ? C.lav : i % 3 === 1 ? C.cyan : C.white;
-      glowDot(px, py, 0.0042 * u * d.size, col, appear * tw * depth * dotFade);
-    });
-  }
-  // Fase 5: estallido
-  const b = seg(t, 2.25, 2.75);
-  if (b > 0 && b < 1) {
-    const rayA = Math.sin(b * Math.PI) * 0.55; g.lineCap = 'round';
-    for (let k = 0; k < 12; k++) {
-      const ang = k / 12 * 2 * Math.PI + 0.2, len = u * (0.25 + 0.55 * easeOut(b)) * (0.7 + 0.3 * hash(k, 11));
-      const ex = cx + Math.cos(ang) * len, ey = cy + Math.sin(ang) * len, lg = g.createLinearGradient(cx, cy, ex, ey);
-      lg.addColorStop(0, rgba(C.cyan, rayA)); lg.addColorStop(1, rgba(C.cyan, 0));
-      g.strokeStyle = lg; g.lineWidth = 0.006 * u; g.beginPath(); g.moveTo(cx, cy); g.lineTo(ex, ey); g.stroke();
-    }
-    for (let k = 0; k < 3; k++) {
-      const rb = seg(b, k * 0.12, 0.75 + k * 0.08);
-      if (rb > 0 && rb < 1) { g.strokeStyle = rgba(k === 1 ? C.lav : C.cyan, (1 - rb) * 0.7); g.lineWidth = 0.006 * u * (1 - rb) + 0.001 * u;
-        g.beginPath(); g.arc(cx, cy, u * (0.12 + 0.75 * easeOut(rb)), 0, 7); g.stroke(); }
-    }
-    const sb = Math.sin(clamp01(b * 1.6) * Math.PI);
-    sparkle(cx, cy, u * 0.42 * sb, C.white, sb, b * 25);
-    sparkle(cx, cy, u * 0.22 * sb, C.star, sb, 45 + b * 25);
-    sparks.forEach((s, i) => { const lb = clamp01(b / s.life); if (lb < 1) { const dist = u * s.speed * 0.6 * easeOut(lb);
-      glowDot(cx + Math.cos(s.ang) * dist, cy + Math.sin(s.ang) * dist, 0.004 * u * s.size, i % 2 === 0 ? C.cyan : C.star, 1 - lb); } });
-  }
-  const tws = seg(t, 2.3, 2.6) * (1 - seg(t, 3.2, 3.45));
-  if (tws > 0) twinkles.forEach((p, i) => { const blink = clamp01(Math.sin(t * 7 + i * 1.7) * 1.4);
-    if (Math.hypot(p[0], p[1]) > 0.45) sparkle(cx + p[0] * u * 0.55, cy + p[1] * u * 0.5, u * 0.018 * (0.6 + hash(i, 12)), i % 2 === 0 ? C.white : C.cyan, tws * blink); });
-  // Fase 6: nombre
-  const ta = seg(t, 2.85, 3.05);
-  if (ta > 0) {
-    const fs = 0.105 * u; g.font = `600 ${fs}px Lora, serif`; g.textBaseline = 'top';
-    if ('letterSpacing' in g) g.letterSpacing = (0.004 * u) + 'px';
-    const tw = g.measureText('Shorekeeper').width, tx = cx - tw / 2;
-    const ty = h * 0.44 + 0.30 * u - 0.16 * u * easeInOut(seg(t, 2.75, 3.25)) + 0.06 * u;
-    const glitch = 1 - seg(t, 2.9, 3.2), frame = Math.floor(t * 30);
-    if (glitch > 0) {
-      const j1 = (hash(frame, 13) - 0.5) * 0.05 * u * glitch, j2 = (hash(frame, 14) - 0.5) * 0.05 * u * glitch;
-      g.fillStyle = `rgba(89,225,255,${0.7 * ta * glitch})`; g.fillText('Shorekeeper', tx + j1, ty);
-      g.fillStyle = `rgba(176,124,255,${0.7 * ta * glitch})`; g.fillText('Shorekeeper', tx + j2, ty + j1 * 0.2);
-    }
-    const shake = (hash(frame, 15) - 0.5) * 0.012 * u * glitch;
-    g.fillStyle = rgba(C.text, ta); g.fillText('Shorekeeper', tx + shake, ty);
-    const sh = seg(t, 3.12, 3.42);
-    if (sh > 0 && sh < 1) {
-      const x0 = tx - tw * 0.3 + tw * 1.6 * sh, lg = g.createLinearGradient(x0 - tw * 0.18, ty, x0 + tw * 0.18, ty + fs * 1.3);
-      lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,0.95)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = lg; g.fillText('Shorekeeper', tx, ty);
-    }
-  }
+// Puntos dentro de la mariposa (para que las partículas la formen)
+const off = document.createElement('canvas').getContext('2d');
+const R0 = rng(77);
+const DOTS = [];
+while (DOTS.length < 520){
+  const x = (R0()*2-1)*1.4, y = R0()*2.3-1.25;
+  if (PATHS.some(p => off.isPointInPath(p, x, y))) DOTS.push([x, y, R0(), R0(), R0()]);
 }
-window.drawAt = draw;
-if (params.has('t')) { document.fonts.ready.then(() => draw(+params.get('t'))); }
-else if (!params.has('film')) { const t0 = performance.now(); (function loop() { const t = ((performance.now() - t0) / 1000) % (TOTAL + 0.8); draw(Math.min(t, TOTAL)); requestAnimationFrame(loop); })(); }
+const R1 = rng(5); const SKY = []; for (let i=0;i<70;i++) SKY.push([R1(), R1(), 0.4+R1(), R1()*6.28, 0.6+R1()*1.6]);
+const R2 = rng(9); const RAYS = []; for (let i=0;i<56;i++) RAYS.push([R2()*6.283, 0.35+R2()*0.75, 0.5+R2()]);
+const R3 = rng(21); const KIDS = []; for (let i=0;i<6;i++) KIDS.push([R3()*6.283, 0.55+R3()*0.5, 0.25+R3()*0.2, R3()*6.28]);
+
+function wave(x, t){
+  // Onda de energía simétrica con picos, como la del video de referencia.
+  const e = Math.pow(1-Math.abs(x), 1.15);
+  const s = Math.abs(Math.sin(41*x + 9*t)) * (0.55 + 0.45*Math.abs(Math.sin(17*x - 6*t))) * (0.7 + 0.3*Math.sin(5*x + 3*t));
+  const spike = Math.exp(-Math.pow(x/0.05,2)) * 1.0 + Math.exp(-Math.pow((Math.abs(x)-0.16)/0.035,2)) * 0.45;
+  return e * (0.12 + 0.88*s) * 0.62 + spike;
+}
+
+function render(t){
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const w = cv.width, h = cv.height, u = Math.min(w,h), cx = w/2, cy = h*0.43;
+  const exit = seg(t, 3.85, 4.2);
+  ctx.globalAlpha = 1; ctx.fillStyle = BG0; ctx.fillRect(0,0,w,h);
+  ctx.save(); ctx.globalAlpha = 1 - exit;
+  const neb = ctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(w,h)*0.7);
+  neb.addColorStop(0, rgba([20,30,90], 0.9)); neb.addColorStop(1, rgba([4,5,15],0)); ctx.fillStyle = neb; ctx.fillRect(0,0,w,h);
+  // fondo de la app al final
+  const art = 0.38*easeInOut(seg(t, 3.05, 3.9));
+  const img = document.getElementById('fondo');
+  if (art > 0 && img.complete){ const sc = Math.max(w/img.width, h/img.height); ctx.globalAlpha = (1-exit)*art; ctx.drawImage(img, (w-img.width*sc)/2, 0, img.width*sc, img.height*sc); ctx.globalAlpha = 1-exit; }
+
+  // estrellas del cielo
+  const skyA = seg(t, 0.05, 0.9);
+  for (const s of SKY){ const tw = 0.5+0.5*Math.sin(t*s[4]*2+s[3]); star(ctx, s[0]*w, s[1]*h, s[2]*u*0.0045, [220,230,255], skyA*tw*0.8); }
+
+  // ── 1. chispa central y raya de luz ──
+  const spark = bell(t, 0.0, 0.35, 0.9);
+  if (spark > 0){ star(ctx, cx, cy, u*0.02*(0.5+spark), [255,255,255], spark); }
+  const line = bell(t, 0.25, 0.7, 1.55);
+  if (line > 0){
+    const lg = ctx.createLinearGradient(0,cy,w,cy); lg.addColorStop(0, rgba(CYAN,0)); lg.addColorStop(0.5, rgba([255,255,255], line)); lg.addColorStop(1, rgba(CYAN,0));
+    ctx.fillStyle = lg; ctx.fillRect(0, cy - u*0.003, w, u*0.006);
+  }
+
+  // ── 2. onda de energía que crece y se recoge ──
+  const grow = easeOut(seg(t, 0.35, 1.05)) * (1 - easeInOut(seg(t, 1.25, 1.55)));
+  if (grow > 0.001){
+    const span = 0.49*w*grow, amp = u*0.24*grow;
+    for (const [ph, sc, a] of [[1.3, 1.18, 0.22], [2.1, 0.75, 0.35]]){
+      const L = new Path2D(); const M = 120;
+      for (let i=0;i<=M;i++){ const x=-1+2*i/M; const y=wave(x,t+ph)*amp*sc; i?L.lineTo(cx+x*span, cy-y):L.moveTo(cx+x*span, cy-y); }
+      for (let i=M;i>=0;i--){ const x=-1+2*i/M; L.lineTo(cx+x*span, cy+wave(x,t+ph+0.5)*amp*sc*0.9); }
+      L.closePath(); ctx.strokeStyle = rgba(CYAN, a*grow); ctx.lineWidth = 1; ctx.stroke(L);
+      ctx.fillStyle = rgba(BLUE, a*0.35*grow); ctx.fill(L);
+    }
+    const shape = new Path2D(); const N = 140;
+    for (let i=0;i<=N;i++){ const x = -1+2*i/N; const y = wave(x, t)*amp; const X = cx + x*span; i?shape.lineTo(X, cy-y):shape.moveTo(X, cy-y); }
+    for (let i=N;i>=0;i--){ const x = -1+2*i/N; const y = wave(x, t+0.37)*amp*0.92; shape.lineTo(cx + x*span, cy+y); }
+    shape.closePath();
+    for (const [lw,a] of [[u*0.05,0.08],[u*0.025,0.16],[u*0.01,0.3]]){ ctx.strokeStyle = rgba(BLUE, a*grow); ctx.lineWidth = lw; ctx.stroke(shape); }
+    const fg = ctx.createLinearGradient(cx-span, cy, cx+span, cy);
+    fg.addColorStop(0, rgba(DEEP,0)); fg.addColorStop(0.3, rgba(BLUE,0.85)); fg.addColorStop(0.5, rgba([235,248,255],1)); fg.addColorStop(0.7, rgba(BLUE,0.85)); fg.addColorStop(1, rgba(DEEP,0));
+    ctx.fillStyle = fg; ctx.globalAlpha = (1-exit)*Math.min(1, grow*1.4); ctx.fill(shape); ctx.globalAlpha = 1-exit;
+    ctx.strokeStyle = rgba([255,255,255], 0.6*grow); ctx.lineWidth = 1; ctx.stroke(shape);
+    // rayos eléctricos
+    const R = rng(1000 + Math.floor(t*14));
+    for (let k=0;k<3;k++){
+      ctx.beginPath(); let x = cx + (R()*2-1)*span*0.8, y = cy;
+      ctx.moveTo(x,y); for (let j=0;j<7;j++){ x += (R()*2-1)*u*0.04; y += (R()*2-1)*u*0.05; ctx.lineTo(x,y); }
+      ctx.strokeStyle = rgba(CYAN, 0.5*grow*R()); ctx.lineWidth = 1.2; ctx.stroke();
+    }
+  }
+
+  // ── 3. destello con rayos ──
+  const flash = bell(t, 1.38, 1.55, 2.0);
+  if (flash > 0){
+    for (const r of RAYS){
+      const L = u*r[1]*(0.3+flash); ctx.strokeStyle = rgba([200,230,255], 0.55*flash*r[2]/1.5); ctx.lineWidth = u*0.004*r[2];
+      ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(r[0])*L, cy+Math.sin(r[0])*L); ctx.stroke();
+    }
+    const fl = ctx.createRadialGradient(cx,cy,0,cx,cy,u*0.6*(0.4+flash)); fl.addColorStop(0, rgba([255,255,255], flash)); fl.addColorStop(0.3, rgba(CYAN, 0.6*flash)); fl.addColorStop(1, rgba(BLUE,0));
+    ctx.fillStyle = fl; ctx.fillRect(0,0,w,h);
+  }
+
+  // ── 4. partículas: salen del destello y forman la mariposa (como el logo de AETHER) ──
+  const bs = u*0.30;                               // tamaño de la mariposa
+  const by = cy - u*0.02 - u*0.10*easeInOut(seg(t, 2.85, 3.5));
+  const form = seg(t, 1.5, 2.55);
+  const solid = easeOut(seg(t, 2.3, 2.85));
+  if (form > 0 && solid < 1){
+    for (const d of DOTS){
+      const k = easeInOut(clamp01((form - d[2]*0.25)/0.75));
+      const ang = d[3]*6.283, far = u*(0.25+0.45*d[4]);
+      const sx = cx + Math.cos(ang)*far*(1-k)*Math.min(1,form*4), sy = cy + Math.sin(ang)*far*(1-k)*Math.min(1,form*4);
+      const x = sx*(1-k) + (cx + d[0]*bs)*k, y = sy*(1-k) + (by + d[1]*bs)*k;
+      const a = (0.35 + 0.65*d[4]) * (1 - solid) * Math.min(1, form*3);
+      ctx.fillStyle = rgba(d[4] > 0.7 ? [255,255,255] : CYAN, a);
+      ctx.beginPath(); ctx.arc(x, y, u*0.0028*(0.6+d[2]), 0, 6.283); ctx.fill();
+    }
+  }
+  // arco fino alrededor, como los del fondo
+  const ring = easeOut(seg(t, 2.2, 3.0));
+  if (ring > 0){
+    ctx.strokeStyle = rgba([220,230,255], 0.45*ring); ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.arc(cx, by, bs*1.55, -Math.PI*0.95, -Math.PI*0.95 + Math.PI*1.9*ring); ctx.stroke();
+    const sa = -Math.PI*0.95 + Math.PI*1.9*ring;
+    star(ctx, cx + Math.cos(sa)*bs*1.55, by + Math.sin(sa)*bs*1.55, u*0.012, STAR, ring);
+    star(ctx, cx + Math.cos(-2.2)*bs*1.55, by + Math.sin(-2.2)*bs*1.55, u*0.008, STAR, ring*0.8);
+  }
+  if (solid > 0){
+    const flap = 0.78 + 0.22*Math.cos((t-2.3)*5.5);
+    drawButterfly(ctx, cx, by, bs*(0.92+0.08*solid), flap, 0, solid, true);
+  }
+  // mariposas pequeñas que salen volando
+  const fly = seg(t, 2.75, 4.0);
+  if (fly > 0) for (const k of KIDS){
+    const d = easeOut(fly)*u*k[1];
+    const x = cx + Math.cos(k[0])*d, y = by + Math.sin(k[0])*d - fly*u*0.15;
+    drawButterfly(ctx, x, y, u*0.05*k[2]*2, 0.55+0.45*Math.abs(Math.cos(t*9+k[3])), Math.cos(k[0])*0.4, Math.min(1, fly*3)*(1-fly*0.6), false);
+  }
+
+  // ── 5. el nombre, en letra caligráfica, se descubre de izquierda a derecha ──
+  const name = seg(t, 2.7, 3.45);
+  if (name > 0){
+    ctx.font = `${u*0.15}px Pinyon`; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+    const ty = by + bs*1.62 + u*0.10; const tw = ctx.measureText('Shorekeeper').width;
+    ctx.save(); ctx.beginPath(); ctx.rect(cx - tw/2 - 10, ty - u*0.2, (tw+20)*easeInOut(name), u*0.3); ctx.clip();
+    ctx.shadowColor = rgba(CYAN, 0.8); ctx.shadowBlur = 18; ctx.fillStyle = '#f2f7ff'; ctx.fillText('Shorekeeper', cx, ty); ctx.restore();
+    const sub = seg(t, 3.15, 3.6);
+    ctx.font = `500 ${u*0.026}px Mont`; ctx.fillStyle = rgba([190,210,255], sub);
+    ctx.letterSpacing = `${u*0.008}px`; ctx.fillText('LECTOR DE NOVELAS', cx, ty + u*0.07); ctx.letterSpacing = '0px';
+  }
+  ctx.restore();
+}
+window.render = render;
+window.TOTAL = TOTAL;
+document.fonts.load('40px Pinyon').then(() => document.fonts.load('20px Mont')).then(() => { window.ready = true; render(3.6); });
 </script>
 </body></html>

@@ -1,5 +1,7 @@
 package io.github.invisibleting.shorekeeper
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
 import io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.layerBackdrop
 import android.content.Intent
 import android.net.Uri
@@ -177,19 +179,21 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
             }
 
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 90.dp)) {
+                // Cabecera al estilo de AETHER: portada grande al centro, nombre caligráfico y datos en mayúsculas espaciadas.
                 item {
-                    Row(Modifier.padding(horizontal = 16.dp)) {
-                        Cover(cover, title, Modifier.width(112.dp))
-                        Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                            if (!n?.author.isNullOrBlank()) Text(n!!.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Gap(4)
-                            Text((src?.name ?: sourceId) + (if (!n?.status.isNullOrBlank()) " · ${n!!.status}" else ""),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            Text(L("${chapters.size} capítulos", "${chapters.size} chapters") +
-                                (if ((n?.downloaded ?: 0) > 0) L(" · ${n!!.downloaded} descargados", " · ${n!!.downloaded} downloaded") else ""),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth(0.56f).graphicsLayer {
+                            shadowElevation = 28.dp.toPx(); shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp); clip = false
+                        }) { Cover(cover, title, Modifier.fillMaxWidth(), corner = 18) }
+                        Gap(16)
+                        Strapline((src?.name ?: sourceId) + (if (!n?.status.isNullOrBlank()) " · ${n!!.status}" else ""))
+                        Gap(4)
+                        NovelName(title)
+                        if (!n?.author.isNullOrBlank()) Text(n!!.author, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = Garamond,
+                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Gap(6)
+                        Strapline(L("${chapters.size} capítulos", "${chapters.size} chapters") +
+                            (if ((n?.downloaded ?: 0) > 0) L(" · ${n!!.downloaded} descargados", " · ${n!!.downloaded} downloaded") else ""))
                     }
                 }
                 item {
@@ -215,16 +219,14 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
                     }
                 }
                 if (!n?.genres.isNullOrBlank()) item {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        n!!.genres.split(',', '·', '|').map { it.trim() }.filter { it.isNotEmpty() }.take(12).forEach { g ->
-                            AssistChip(onClick = {}, label = { Text(g) })
-                        }
-                    }
+                    Text(n!!.genres.split(',', '·', '|').map { it.trim() }.filter { it.isNotEmpty() }.take(8).joinToString("  ·  ").uppercase(),
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), style = SkType.Strap.copy(lineHeight = 18.sp),
+                        color = MaterialTheme.colorScheme.primary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
                 if (!n?.summary.isNullOrBlank()) item {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).glass(20).padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Text(n!!.summary, maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium)
+                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = Garamond))
                         TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
                             Text(if (expanded) L("Ver menos", "Less") else L("Ver más", "More"))
                         }
@@ -233,19 +235,22 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
                 if (loading) item { Loading(progress.ifBlank { L("Cargando la novela…", "Loading novel…") }) }
                 if (error.isNotBlank()) item { ErrorBox(error, "Fuente: $sourceId\nRuta: $path") { scope.launch { load() } } }
                 if (chapters.isNotEmpty()) item {
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(L("Capítulos", "Chapters"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Strapline(L("Índice", "Contents"))
+                            Text(L("Capítulos", "Chapters"), style = MaterialTheme.typography.headlineSmall)
+                        }
                         TextButton(onClick = { showDownload = true }) { Text(L("Descargar", "Download")) }
                         TextButton(onClick = { descending = !descending }) { Text(if (descending) "↓ 9-1" else "↑ 1-9") }
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    Gap(4)
                 }
                 itemsIndexed(order, key = { _, i -> i }) { _, i ->
                     val c = chapters[i]
                     val sel = i in selection
                     Row(
-                        Modifier.fillMaxWidth()
-                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else glassColor().copy(alpha = 0.45f))
                             .combinedClickable(
                                 onClick = { if (selection.isNotEmpty()) selection = if (sel) selection - i else selection + i else Nav.go(Screen.Reader(key, i)) },
                                 onLongClick = { selection = selection + i },

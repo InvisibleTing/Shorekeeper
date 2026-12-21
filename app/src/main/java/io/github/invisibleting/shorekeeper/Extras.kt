@@ -26,6 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -120,8 +125,9 @@ fun LiveLayer(dark: Boolean) {
             val y = (prog * 1.2f - 0.1f) * size.height + Live.ty * 22f
             val edge = minOf(prog, 1f - prog).coerceIn(0f, 0.15f) / 0.15f
             val wing = abs(cos(t * f.flap + f.phase)).coerceAtLeast(0.18f)
-            butterfly(Offset(x, y), 13f * f.size * density / 2.6f, wing, sin(t * 0.5f + f.phase) * 18f,
-                colors[f.hue].copy(alpha = 0.75f * edge * k))
+            // Misma forma que las mariposas de la imagen de fondo (alas alargadas y puntiagudas).
+            artButterfly(Offset(x, y), 15f * f.size * density / 2.6f, wing, sin(t * 0.5f + f.phase) * 18f,
+                0.8f * edge * k * (0.75f + 0.25f * f.hue / 2f), false)
         }
     }
 }
@@ -218,7 +224,93 @@ object Stats {
 }
 
 /** Dibuja la tarjeta de perfil como imagen (1080×1350) para guardarla o compartirla. */
-fun profileCard(ctx: Context, name: String): Bitmap {
+fun profileCard(ctx: Context, name: String, style: String = Prefs.getString("cardStyle", "plata")): Bitmap =
+    if (style == "arte") profileArt(ctx, name) else profileMetal(ctx, name, style == "negro")
+
+/**
+ * Tarjeta de metal (idea de AETHER): plata cepillada o metal negro, con el texto grabado
+ * y la mariposa de Shorekeeper en relieve.
+ */
+private fun profileMetal(ctx: Context, name: String, black: Boolean): Bitmap {
+    val w = 1080; val h = 1350
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    c.drawColor(0xFF05060F.toInt())
+    val m = 54f
+    val card = android.graphics.RectF(m, m, w - m, h - m)
+    val r = 64f
+    val clip = android.graphics.Path().apply { addRoundRect(card, r, r, android.graphics.Path.Direction.CW) }
+    c.save(); c.clipPath(clip)
+    // base metálica
+    val base = if (black) intArrayOf(0xFF1C1D22.toInt(), 0xFF0C0C10.toInt(), 0xFF22232A.toInt(), 0xFF0E0E12.toInt())
+               else intArrayOf(0xFFE9ECF2.toInt(), 0xFFAEB4C0.toInt(), 0xFFF4F6FA.toInt(), 0xFF9AA1AE.toInt())
+    c.drawRect(card, Paint().apply { shader = LinearGradient(card.left, card.top, card.right, card.bottom, base, floatArrayOf(0f, 0.4f, 0.62f, 1f), Shader.TileMode.CLAMP) })
+    // cepillado: miles de líneas finas horizontales
+    val rnd = java.util.Random(31)
+    val line = Paint().apply { strokeWidth = 1.2f }
+    var y = card.top
+    while (y < card.bottom) {
+        val a = rnd.nextInt(if (black) 22 else 40)
+        line.color = if (rnd.nextBoolean()) android.graphics.Color.argb(a, 255, 255, 255) else android.graphics.Color.argb(a, 0, 0, 0)
+        val x0 = card.left + rnd.nextFloat() * 200f
+        c.drawLine(x0, y, x0 + 300f + rnd.nextFloat() * (w.toFloat()), y, line)
+        y += 1.6f + rnd.nextFloat() * 1.8f
+    }
+    // brillo diagonal
+    c.drawRect(card, Paint().apply {
+        shader = LinearGradient(card.left, card.top, card.right, card.bottom,
+            intArrayOf(0x00FFFFFF, if (black) 0x22FFFFFF else 0x66FFFFFF, 0x00FFFFFF, if (black) 0x14FFFFFF else 0x33FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0.15f, 0.32f, 0.5f, 0.7f, 0.85f), Shader.TileMode.CLAMP)
+    })
+    c.restore()
+    // canto del metal
+    c.drawRoundRect(card, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 5f
+        shader = LinearGradient(card.left, card.top, card.right, card.bottom,
+            intArrayOf(0xFFFFFFFF.toInt(), 0x55FFFFFF, 0xFFFFFFFF.toInt(), 0x33FFFFFF), null, Shader.TileMode.CLAMP)
+    })
+    val ink = if (black) 0xFFD9DEE8.toInt() else 0xFF2A2E38.toInt()
+    val light = if (black) 0x66000000 else 0xAAFFFFFF.toInt()
+    val serif = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.eb_garamond) } catch (_: Exception) { null }
+    val script = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.pinyon_script) } catch (_: Exception) { null }
+    val sans = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.montserrat) } catch (_: Exception) { null }
+    // texto grabado: un reflejo claro desplazado y la tinta encima
+    fun engrave(text: String, x: Float, yy: Float, size: Float, face: android.graphics.Typeface?, spacing: Float = 0f) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = face; textAlign = Paint.Align.CENTER; letterSpacing = spacing }
+        p.color = light; c.drawText(text, x, yy + 2.5f, p)
+        p.color = ink; c.drawText(text, x, yy, p)
+    }
+    val cx = w / 2f
+    // mariposa en relieve
+    c.save(); c.translate(cx, 330f)
+    val bp = butterflyAndroid(150f)
+    c.translate(0f, 3f); c.drawPath(bp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = light })
+    c.translate(0f, -3f)
+    c.drawPath(bp, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(-200f, -180f, 200f, 150f, if (black) intArrayOf(0xFF8FB8FF.toInt(), 0xFF3A5BAF.toInt()) else intArrayOf(0xFF5A6476.toInt(), 0xFF2A2F3A.toInt()), null, Shader.TileMode.CLAMP)
+    })
+    c.restore()
+    engrave("Shorekeeper", cx, 200f, 54f, script)
+    engrave(name.ifBlank { L("Lector", "Reader") }, cx, 690f, if (name.length > 14) 84f else 108f, script)
+    engrave(L("LECTOR DE SHOREKEEPER", "SHOREKEEPER READER"), cx, 760f, 28f, sans, 0.3f)
+    engrave(L("Leyendo desde ", "Reading since ") + Stats.since, cx, 812f, 34f, serif)
+    val stats = listOf(Stats.chapters.toString() to L("CAPÍTULOS", "CHAPTERS"), Stats.hours(Stats.readMs) to L("LEYENDO", "READING"),
+        Stats.hours(Stats.listenMs) to L("ESCUCHANDO", "LISTENING"))
+    val col = (w - 2 * m) / 3f
+    stats.forEachIndexed { i, (v, l) ->
+        val x = m + col * i + col / 2
+        engrave(v, x, 970f, if (v.length > 7) 50f else 70f, serif)
+        engrave(l, x, 1018f, 24f, sans, 0.2f)
+    }
+    Stats.favorite()?.let { f ->
+        engrave(L("NOVELA FAVORITA", "FAVORITE NOVEL"), cx, 1118f, 24f, sans, 0.25f)
+        engrave(if (f.title.length > 34) f.title.take(33) + "…" else f.title, cx, 1176f, 46f, serif)
+    }
+    engrave("Nº ${Stats.days} · " + L("DÍAS ACTIVOS", "ACTIVE DAYS"), cx, 1250f, 22f, sans, 0.25f)
+    return bmp
+}
+
+private fun profileArt(ctx: Context, name: String): Bitmap {
     val w = 1080; val h = 1350
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(bmp)
@@ -263,3 +355,45 @@ fun profileCard(ctx: Context, name: String): Bitmap {
 }
 
 @Suppress("unused") private val TAU = (2 * PI).toFloat()
+
+// ── Toque líquido (idea de AETHER): al presionar, el cristal se hincha un poco y sale una onda ──
+
+class PressState {
+    val press = androidx.compose.animation.core.Animatable(0f)
+    val ripple = androidx.compose.animation.core.Animatable(1f)
+    var at by mutableStateOf(Offset.Zero)
+}
+
+@Composable
+fun rememberPress(): PressState = remember { PressState() }
+
+/** Se pone ANTES de `.glass()`: hincha la pieza entera. */
+fun Modifier.pressSwell(p: PressState): Modifier = this.then(Modifier.graphicsLayer {
+    val s = 1f + 0.035f * p.press.value; scaleX = s; scaleY = s
+})
+
+/** Se pone DESPUÉS de `.glass()`: escucha el dedo (sin quitarle el toque a los botones) y dibuja la onda. */
+@Composable
+fun Modifier.pressRipple(p: PressState): Modifier {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return this.pointerInput(Unit) {
+        androidx.compose.foundation.gestures.awaitEachGesture {
+            val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            p.at = down.position
+            scope.launch { p.press.animateTo(1f, Fluid.spring(0.25f, 0.7f)) }
+            androidx.compose.foundation.gestures.waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            scope.launch { p.press.animateTo(0f, Fluid.spring(0.45f, 0.55f)) }
+            scope.launch { p.ripple.snapTo(0f); p.ripple.animateTo(1f, androidx.compose.animation.core.tween(700)) }
+        }
+    }.drawWithContent {
+        drawContent()
+        val pr = p.press.value
+        if (pr > 0.01f) {
+            val r = size.maxDimension * 0.6f
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.14f * pr), Color.Transparent), p.at, r), r, p.at)
+        }
+        val rp = p.ripple.value
+        if (rp < 1f) drawCircle(Color.White.copy(alpha = 0.28f * (1f - rp)), size.maxDimension * rp, p.at,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx() + 2.dp.toPx() * (1f - rp)))
+    }
+}

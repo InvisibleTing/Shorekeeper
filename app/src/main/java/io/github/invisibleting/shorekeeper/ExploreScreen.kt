@@ -559,7 +559,8 @@ private fun GenreRibbon() {
 @Composable
 private fun ExploreCard(title: String, sub: String, glyph: String, modifier: Modifier, onClick: () -> Unit) {
     val ctx = LocalContext.current
-    Row(modifier.clip(RoundedCornerShape(22.dp)).glass(22).clickable { Haptics.tick(ctx); onClick() }.padding(16.dp),
+    val ps = rememberPress()
+    Row(modifier.pressSwell(ps).clip(RoundedCornerShape(22.dp)).glass(22).pressRipple(ps).clickable { Haptics.tick(ctx); onClick() }.padding(16.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Text(glyph, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         HGap(12)

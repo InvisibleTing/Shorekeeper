@@ -74,9 +74,10 @@ fun PlayerScreen(key: String) {
                 Gap(6)
                 Cover(n.cover, n.title, Modifier.width(150.dp), corner = 18)
                 Gap(12)
-                Text(n.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (here) Text(Speech.chapterName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center, maxLines = 2)
+                Strapline(L("Audiolibro", "Audiobook"))
+                NovelName(n.title, big = 36f)
+                if (here) Text(Speech.chapterName, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = Garamond, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
                 Gap(14)
                 // La frase actual, grande, con la palabra que se dice en color.
                 Column(Modifier.fillMaxWidth().heightIn(min = 160.dp).glass(24).padding(20.dp)) {

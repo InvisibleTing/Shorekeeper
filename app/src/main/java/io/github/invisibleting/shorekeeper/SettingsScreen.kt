@@ -517,7 +517,8 @@ private fun ProfileSummary() {
     val name = Prefs.getString("readerName", "")
     androidx.compose.material3.Surface(onClick = { Nav.go(Screen.Settings("perfil")) }, color = androidx.compose.ui.graphics.Color.Transparent,
         modifier = Modifier.padding(horizontal = 10.dp).fillMaxWidth()) {
-        Row(Modifier.glass(24).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val ps = rememberPress()
+        Row(Modifier.pressSwell(ps).glass(24).pressRipple(ps).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.Image(painterResource(R.drawable.ic_mark), null, Modifier.size(46.dp))
             HGap(14)
             Column(Modifier.weight(1f)) {
@@ -535,7 +536,12 @@ private fun ProfilePage() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(Prefs.getString("readerName", "")) }
-    val card = remember(name, Stats.chapters, Stats.readMs, Stats.listenMs) { profileCard(ctx, name).asImageBitmap() }
+    var cardStyle by remember { mutableStateOf(Prefs.getString("cardStyle", "plata")) }
+    val card = remember(name, cardStyle, Stats.chapters, Stats.readMs, Stats.listenMs) { profileCard(ctx, name, cardStyle).asImageBitmap() }
+    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((id, label) in listOf("plata" to L("Plata", "Silver"), "negro" to L("Metal negro", "Black metal"), "arte" to L("Arte", "Art")))
+            FilterChip(cardStyle == id, { cardStyle = id; Prefs.setString("cardStyle", id) }, { Text(label) })
+    }
     androidx.compose.foundation.Image(card, null, Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)))
     Gap(14)
     OutlinedTextField(name, { name = it.take(24); Prefs.setString("readerName", name) }, Modifier.fillMaxWidth(), singleLine = true,
@@ -561,7 +567,7 @@ private fun ProfilePage() {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val bmp = profileCard(ctx, name)
+                    val bmp = profileCard(ctx, name, cardStyle)
                     saveToDownloads(ctx, "Perfil Shorekeeper ${java.time.LocalDate.now()}.png", "image/png", "Perfil") {
                         bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
                     }

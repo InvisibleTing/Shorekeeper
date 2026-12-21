@@ -130,7 +130,8 @@ fun SitesScreen() {
 @Composable
 private fun LangBubble(glyph: String, label: String, count: Int, onClick: () -> Unit) {
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape).glass(500)
+    val ps = rememberPress()
+    Column(Modifier.fillMaxWidth().aspectRatio(1f).pressSwell(ps).clip(CircleShape).glass(500).pressRipple(ps)
         .clickable { Haptics.tick(ctx); onClick() }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(glyph, style = MaterialTheme.typography.displaySmall.copy(fontSize = 46.sp), color = MaterialTheme.colorScheme.primary)
         Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
@@ -140,7 +141,8 @@ private fun LangBubble(glyph: String, label: String, count: Int, onClick: () -> 
 
 @Composable
 private fun SiteRow(s: SiteInfo) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).glass(16).clickable { Nav.go(Screen.Browser("https://${s.host}/")) }
+    val ps = rememberPress()
+    Row(Modifier.fillMaxWidth().pressSwell(ps).clip(RoundedCornerShape(16.dp)).glass(16).pressRipple(ps).clickable { Nav.go(Screen.Browser("https://${s.host}/")) }
         .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.padding(end = 12.dp)) { SourceIcon("https://${s.host}/favicon.ico", s.name) }
         Column(Modifier.weight(1f)) {

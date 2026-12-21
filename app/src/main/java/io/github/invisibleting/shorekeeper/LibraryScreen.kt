@@ -419,7 +419,8 @@ private fun GlassFolder(label: String, novels: List<LibNovel>, selected: Boolean
             }
         }
         // El frente de la carpeta
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(62.dp).glass(18)
+        val ps = rememberPress()
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(62.dp).pressSwell(ps).glass(18).pressRipple(ps)
             .then(if (selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp)) else Modifier)
             .padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.Bottom) {
             Text(label.uppercase(), style = SkType.Strap.copy(fontSize = 10.5.sp, letterSpacing = 1.6.sp), maxLines = 1,

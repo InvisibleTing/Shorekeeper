@@ -349,11 +349,12 @@ fun FloatingNav(pos: Float, modifier: Modifier = Modifier, onSelect: (Int) -> Un
         L("Actividad", "Activity") to 3, L("Ajustes", "Settings") to 4,
     )
     val ctx = LocalContext.current
+    val navPress = rememberPress()
     val pill = RoundedCornerShape(34.dp)
     var drag by remember { mutableStateOf<Float?>(null) }
     val lift by androidx.compose.animation.core.animateFloatAsState(if (drag != null) 1f else 0f, Fluid.bouncy(), label = "lente")
     BoxWithConstraints(modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)
-        .fillMaxWidth().height(66.dp).glass(34, frost = 18)) {
+        .fillMaxWidth().height(66.dp).pressSwell(navPress).glass(34, frost = 18).pressRipple(navPress)) {
         val cell = maxWidth / 5
         val cellPx = with(androidx.compose.ui.platform.LocalDensity.current) { cell.toPx() }
         val at = (drag ?: pos).coerceIn(0f, 4f)
@@ -417,7 +418,8 @@ fun Modifier.lensKey(shape: androidx.compose.ui.graphics.Shape): Modifier {
 fun MiniPlayer(modifier: Modifier = Modifier) {
     if (!Speech.active) return
     val n = Library.novels[Speech.novelKey]
-    Row(modifier.padding(horizontal = 18.dp).fillMaxWidth().height(60.dp).glass(30, frost = 18)
+    val ps = rememberPress()
+    Row(modifier.padding(horizontal = 18.dp).fillMaxWidth().height(60.dp).pressSwell(ps).glass(30, frost = 18).pressRipple(ps)
         .clickable { Nav.go(Screen.Player(Speech.novelKey)) }.padding(start = 8.dp, end = 6.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp))) { Cover(n?.cover, Speech.novelTitle, Modifier.fillMaxSize(), corner = 22) }
