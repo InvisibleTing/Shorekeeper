@@ -50,6 +50,8 @@ data class LibNovel(
     val downloaded: Int = 0,
     val newCount: Int = 0,
     val checkedAt: Long = 0L,
+    /** De qué carpeta vino: "sk" = Descargas/Shorekeeper, o la dirección de una carpeta elegida. Vacío = de otro lado. */
+    val origin: String = "",
 ) {
     val unread: Int get() = (total - readCount).coerceAtLeast(0)
 }
@@ -124,7 +126,7 @@ object Library {
         .put("status", n.status).put("lib", n.inLibrary).put("cat", n.category).put("added", n.addedAt)
         .put("lastAt", n.lastReadAt).put("lastCh", n.lastChapter).put("lastPos", n.lastPos)
         .put("total", n.total).put("read", n.readCount).put("dl", n.downloaded).put("new", n.newCount)
-        .put("checked", n.checkedAt)
+        .put("checked", n.checkedAt).put("origin", n.origin)
 
     private fun fromJson(o: JSONObject) = LibNovel(
         key = o.getString("key"), sourceId = o.getString("src"), path = o.getString("path"),
@@ -133,7 +135,7 @@ object Library {
         inLibrary = o.optBoolean("lib"), category = o.optString("cat"), addedAt = o.optLong("added"),
         lastReadAt = o.optLong("lastAt"), lastChapter = o.optInt("lastCh", -1), lastPos = o.optInt("lastPos"),
         total = o.optInt("total"), readCount = o.optInt("read"), downloaded = o.optInt("dl"),
-        newCount = o.optInt("new"), checkedAt = o.optLong("checked"),
+        newCount = o.optInt("new"), checkedAt = o.optLong("checked"), origin = o.optString("origin"),
     )
 
     fun dir(key: String) = File(root, key).apply { mkdirs() }

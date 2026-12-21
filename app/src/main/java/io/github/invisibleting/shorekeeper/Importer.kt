@@ -50,6 +50,7 @@ object FolderSync {
                     if (sig in seen || size <= 0) continue
                     try {
                         val nv = Importer.import(ctx, android.content.ContentUris.withAppendedId(col, id))
+                        LibFolders.tag(nv, "sk")
                         // Si es una novela que ya tienes (por ejemplo, un EPUB que exportaste), no se duplica.
                         if (hasTwin(nv)) Library.setInLibrary(nv.key, false) else n++
                     } catch (e: Throwable) { ErrorLog.note("Carpeta Shorekeeper", "$name: ${e.message}") }
@@ -104,10 +105,10 @@ object FolderImport {
         Prefs.setString(SEEN, Prefs.getString(SEEN, "").split('\n').filter { it.isNotBlank() && !it.startsWith(uri.toString() + "|") }.joinToString("\n"))
     }
 
-    private class Doc(val uri: Uri, val name: String, val size: Long, val docId: String)
+    class Doc(val uri: Uri, val name: String, val size: Long, val docId: String)
 
     /** Busca los EPUB, PDF y TXT de la carpeta y sus subcarpetas (hasta 8 niveles). */
-    private fun list(ctx: Context, tree: Uri): List<Doc> {
+    fun list(ctx: Context, tree: Uri): List<Doc> {
         val out = ArrayList<Doc>()
         val proj = arrayOf(
             android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -159,6 +160,7 @@ object FolderImport {
                     progress(i, todo.size, d.name)
                     try {
                         val nv = Importer.import(ctx, d.uri)
+                        LibFolders.tag(nv, tree.toString())
                         // Si ya la tienes (por ejemplo, la descargaste desde un sitio), no se duplica.
                         if (FolderSync.hasTwin(nv)) { Library.setInLibrary(nv.key, false); skipped++ } else added++
                         seen += "$tree|${d.docId}|${d.size}"
@@ -174,6 +176,105 @@ object FolderImport {
             Prefs.setString(SEEN, seen.joinToString("\n"))
         } catch (e: Throwable) { ErrorLog.record("Importar carpeta", e) } finally { running = false }
         return Result(added, skipped, failed, found)
+    }
+}
+
+/**
+ * Carpetas que se ven en la Biblioteca: «Shorekeeper» (Descargas/Shorekeeper) siempre primero,
+ * y después cada carpeta que elegiste. Quitar una carpeta o una novela solo la saca de la app:
+ * los archivos del teléfono no se tocan.
+ */
+object LibFolders {
+    class Folder(val id: String, val label: String, val origins: Set<String>, val uris: List<Uri>, val isShorekeeper: Boolean)
+
+    private fun lastName(label: String) = label.substringAfterLast('/').substringAfterLast("· ").trim()
+
+    fun syncOn() = Prefs.getString("folderSync", "1").startsWith("1")
+
+    fun all(): List<Folder> {
+        val picked = FolderImport.folders()
+        val (skPicked, others) = picked.partition { lastName(FolderImport.label(it)).equals("Shorekeeper", true) }
+        val out = ArrayList<Folder>()
+        if (syncOn() || skPicked.isNotEmpty())
+            out += Folder("sk", "Shorekeeper", setOf("sk") + skPicked.map { it.toString() }, skPicked, true)
+        for (u in others) out += Folder(u.toString(), lastName(FolderImport.label(u)).ifBlank { FolderImport.label(u) }, setOf(u.toString()), listOf(u), false)
+        return out
+    }
+
+    /** Anota de qué carpeta vino la novela (y, si era un duplicado, también la que ya tenías). */
+    fun tag(nv: LibNovel, origin: String) {
+        Library.update(nv.key) { it.copy(origin = origin) }
+        val t = nv.title.lowercase().filter { it.isLetterOrDigit() }
+        if (t.isEmpty()) return
+        for (o in Library.novels.values.toList()) if (o.key != nv.key && o.inLibrary && o.origin.isEmpty() &&
+            o.title.lowercase().filter { it.isLetterOrDigit() } == t) Library.update(o.key) { it.copy(origin = origin) }
+    }
+
+    /**
+     * Quita la carpeta de la app. Si [withNovels], también quita sus novelas de la biblioteca
+     * (solo las que vinieron como archivo; las de sitios web se quedan). Nada se borra del teléfono.
+     */
+    fun remove(ctx: Context, f: Folder, withNovels: Boolean) {
+        if (f.isShorekeeper) { Prefs.setString("folderSync", "0"); Prefs.setString("folderSeen", "") }
+        for (u in f.uris) FolderImport.remove(ctx, u)
+        for (n in Library.novels.values.toList()) if (n.origin in f.origins) {
+            if (withNovels && n.sourceId == "local") Library.remove(n.key) else Library.update(n.key) { it.copy(origin = "") }
+        }
+    }
+
+    /** Claves posibles de una novela importada como copia (TXT y EPUB); el PDF no se puede saber sin leerlo entero. */
+    private fun keysFor(ctx: Context, uri: Uri, name: String, size: Long, epubs: Boolean): List<String> {
+        val low = name.lowercase()
+        return try {
+            when {
+                low.endsWith(".txt") -> listOf(novelKey("local", "txt:" + sha(name + size)))
+                low.endsWith(".epub") && epubs -> {
+                    val names = HashSet<String>()
+                    ctx.contentResolver.openInputStream(uri)!!.use { i ->
+                        ZipInputStream(i).use { z -> while (true) { val e = z.nextEntry ?: break; if (!e.isDirectory) names += e.name } }
+                    }
+                    listOf(novelKey("local", "epub:" + sha(name + names.size)))
+                }
+                else -> emptyList()
+            }
+        } catch (_: Throwable) { emptyList() }
+    }
+
+    /** Una sola vez: averigua de qué carpeta vinieron las novelas importadas antes de la 0.9.7. */
+    fun backfill(ctx: Context) {
+        if (Prefs.getString("originFill1", "") == "1") return
+        try {
+            val trees = FolderImport.folders().map { it.toString() }
+            fun setIfEmpty(key: String, o: String) { if (Library.get(key)?.origin?.isEmpty() == true) Library.update(key) { it.copy(origin = o) } }
+            // Las que se leen desde el archivo original: la dirección dice de dónde son.
+            for (n in Library.novels.values.toList()) if (n.sourceId == "local" && n.origin.isEmpty() && n.path.startsWith("ref:")) {
+                val u = n.path.removePrefix("ref:").substringBeforeLast('!')
+                when {
+                    u.startsWith("content://media/external/downloads") -> setIfEmpty(n.key, "sk")
+                    else -> trees.firstOrNull { u.startsWith("$it/document/") }?.let { setIfEmpty(n.key, it) }
+                }
+            }
+            // Las copiadas dentro de la app: se reconocen por nombre y tamaño.
+            val loose = Library.novels.values.filter { it.sourceId == "local" && it.origin.isEmpty() }
+            val epubs = loose.any { it.path.startsWith("epub:") }
+            if (epubs || loose.any { it.path.startsWith("txt:") }) {
+                val col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val proj = arrayOf(android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                    android.provider.MediaStore.MediaColumns.SIZE)
+                ctx.contentResolver.query(col, proj, "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                    arrayOf("Download/Shorekeeper/%"), null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val name = c.getString(1) ?: continue
+                        for (k in keysFor(ctx, android.content.ContentUris.withAppendedId(col, c.getLong(0)), name, c.getLong(2), epubs)) setIfEmpty(k, "sk")
+                    }
+                }
+                for (t in FolderImport.folders()) {
+                    val docs = try { FolderImport.list(ctx, t) } catch (_: Exception) { continue }
+                    for (d in docs) for (k in keysFor(ctx, d.uri, d.name, d.size, epubs)) setIfEmpty(k, t.toString())
+                }
+            }
+        } catch (e: Throwable) { ErrorLog.record("Carpetas de las novelas", e) }
+        Prefs.setString("originFill1", "1")
     }
 }
 

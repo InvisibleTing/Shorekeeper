@@ -100,6 +100,10 @@ fun LibraryScreen() {
     var foldersOpen by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf("") }
     var pasting by remember { mutableStateOf(false) }
+    var folderSel by remember { mutableStateOf("") }               // carpeta elegida ("" = ninguna)
+    var foldersVer by remember { mutableStateOf(0) }               // sube cuando cambian las carpetas
+    var removingFolder by remember { mutableStateOf<LibFolders.Folder?>(null) }
+    val libFolders = remember(foldersVer, Library.novels.size) { LibFolders.all() }
 
     // Se pueden elegir varios archivos a la vez en el selector de Android.
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -152,11 +156,12 @@ fun LibraryScreen() {
         }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) { FolderImport.add(ctx, tree); importFolder(tree) }
+        if (tree != null) { FolderImport.add(ctx, tree); foldersVer++; importFolder(tree) }
     }
 
     // Lo que hay en Descargas/Shorekeeper aparece solo en la biblioteca.
     LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { LibFolders.backfill(ctx) }
         val n = withContext(Dispatchers.IO) { FolderSync.scan(ctx) }
         if (n > 0) toast(ctx, L("$n archivos de la carpeta Shorekeeper añadidos", "$n files from the Shorekeeper folder added"))
         // Lo nuevo en las carpetas de novelas que elegiste también entra solo.
@@ -168,7 +173,10 @@ fun LibraryScreen() {
         withContext(Dispatchers.IO) { try { Importer.repairCovers(ctx) } catch (e: Throwable) { ErrorLog.record("Reparar portadas", e) } }
     }
     val all = Library.novels.values.filter { it.inLibrary }
+    val openFolder = libFolders.firstOrNull { it.id == folderSel }
+    if (folderSel.isNotEmpty() && openFolder == null) folderSel = ""
     val list = all
+        .filter { openFolder == null || it.origin in openFolder.origins }
         .filter { category.isEmpty() || it.category == category }
         .filter { query.isBlank() || it.title.contains(query, true) || it.author.contains(query, true) }
         .filter {
@@ -246,7 +254,7 @@ fun LibraryScreen() {
                         })
                         if (FolderImport.folders().isNotEmpty()) DropdownMenuItem(
                             text = { Text(L("Mis carpetas de novelas (${FolderImport.folders().size})", "My novel folders (${FolderImport.folders().size})")) },
-                            onClick = { menu = false; foldersOpen = true })
+                            onClick = { menu = false; foldersVer++; foldersOpen = true })
                     }
                 }
                       }
@@ -260,14 +268,23 @@ fun LibraryScreen() {
                             Gap(4)
                         }
                         // Carpetas de cristal (idea de AETHER): filtros y categorías con las portadas asomando.
+                        // La carpeta Shorekeeper va primero; mantén pulsada una carpeta para quitarla de la app.
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            libFolders.firstOrNull { it.isShorekeeper }?.let { f ->
+                                GlassFolder(f.label, all.filter { it.origin in f.origins }, folderSel == f.id,
+                                    onLongClick = { removingFolder = f }) { folderSel = if (folderSel == f.id) "" else f.id; filter = "all"; category = "" }
+                            }
                             for ((id, label) in listOf("all" to L("Todas", "All"), "unread" to L("Sin leer", "Unread"),
                                 "new" to L("Con nuevos", "With new"), "downloaded" to L("Descargadas", "Downloaded"))) {
                                 val inside = all.filter { when (id) { "unread" -> it.unread > 0; "downloaded" -> it.downloaded > 0; "new" -> it.newCount > 0; else -> true } }
-                                GlassFolder(label, inside, filter == id && category.isEmpty()) { filter = id; category = "" }
+                                GlassFolder(label, inside, filter == id && category.isEmpty() && folderSel.isEmpty()) { filter = id; category = ""; folderSel = "" }
+                            }
+                            for (f in libFolders.filter { !it.isShorekeeper }) {
+                                GlassFolder(f.label, all.filter { it.origin in f.origins }, folderSel == f.id,
+                                    onLongClick = { removingFolder = f }) { folderSel = if (folderSel == f.id) "" else f.id; filter = "all"; category = "" }
                             }
                             for (c in Prefs.categoryList) {
-                                GlassFolder(c, all.filter { it.category == c }, category == c) { category = if (category == c) "" else c; filter = "all" }
+                                GlassFolder(c, all.filter { it.category == c }, category == c) { category = if (category == c) "" else c; filter = "all"; folderSel = "" }
                             }
                         }
                         Gap(6)
@@ -281,15 +298,17 @@ fun LibraryScreen() {
                     EmptyState(
                         if (all.isEmpty()) L("Tu biblioteca está vacía", "Your library is empty") else L("Nada por aquí", "Nothing here"),
                         if (all.isEmpty()) L("Busca novelas en Explorar, pega un enlace o importa un EPUB.", "Find novels in Browse, paste a link or import an EPUB.")
+                        else if (openFolder != null) L("Esta carpeta no tiene novelas en la biblioteca. Mantenla pulsada para quitarla.",
+                            "This folder has no novels in the library. Long-press it to remove it.")
                         else L("Prueba con otro filtro.", "Try another filter."),
                     ) {
                         if (all.isEmpty()) Button(onClick = { Nav.tab = 2 }) { Text(L("Ir a Explorar", "Go to Browse")) }
                     }
                 }
             } else {
-                if (recent.isNotEmpty() && filter == "all" && query.isBlank() && category.isEmpty())
+                if (recent.isNotEmpty() && filter == "all" && query.isBlank() && category.isEmpty() && folderSel.isEmpty())
                     item(span = { GridItemSpan(maxLineSpan) }, key = "carrusel") { RecentCarousel(recent) }
-                if (all.size >= 8 && filter == "all" && query.isBlank() && category.isEmpty())
+                if (all.size >= 8 && filter == "all" && query.isBlank() && category.isEmpty() && folderSel.isEmpty())
                     item(span = { GridItemSpan(maxLineSpan) }, key = "estante") {
                         CurvedShelf(L("Recién añadidas", "Recently added"), L("A tu colección", "To your collection"),
                             all.sortedByDescending { it.addedAt }.take(12))
@@ -297,7 +316,7 @@ fun LibraryScreen() {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "todas") {
                     Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Strapline(L("Tu colección", "Your collection"))
-                        Text(L("Todas tus novelas", "All your novels"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                        Text(openFolder?.let { L("Carpeta ", "Folder ") + it.label } ?: L("Todas tus novelas", "All your novels"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                     }
                 }
                 items(list, key = { it.key }) { n ->
@@ -322,6 +341,33 @@ fun LibraryScreen() {
     }
 
     selected?.let { n -> NovelOptionsDialog(n) { selected = null } }
+    removingFolder?.let { f ->
+        val count = all.count { it.origin in f.origins && it.sourceId == "local" }
+        var withNovels by remember(f.id) { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { removingFolder = null },
+            title = { Text(L("¿Quitar la carpeta «${f.label}»?", "Remove the \"${f.label}\" folder?")) },
+            text = {
+                Column {
+                    Text(L("Solo desaparece de Shorekeeper. Los archivos NO se borran de tu teléfono." +
+                            (if (f.isShorekeeper) " Puedes volver a activarla en Ajustes." else " Puedes volver a añadirla cuando quieras."),
+                        "It only disappears from Shorekeeper. The files are NOT deleted from your phone." +
+                            (if (f.isShorekeeper) " You can turn it back on in Settings." else " You can add it again any time.")))
+                    if (count > 0) Row(Modifier.padding(top = 10.dp).clickable { withNovels = !withNovels }, verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(withNovels, { withNovels = it })
+                        Text(L("Quitar también sus $count novelas de la biblioteca", "Also remove its $count novels from the library"))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                LibFolders.remove(ctx, f, withNovels && count > 0)
+                if (folderSel == f.id) folderSel = ""
+                removingFolder = null; foldersVer++
+                toast(ctx, L("Carpeta quitada de la app", "Folder removed from the app"))
+            }) { Text(L("Quitar", "Remove"), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removingFolder = null }) { Text(L("Cancelar", "Cancel")) } },
+        )
+    }
     if (foldersOpen) {
         var folders by remember { mutableStateOf(FolderImport.folders()) }
         AlertDialog(
@@ -338,11 +384,15 @@ fun LibraryScreen() {
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(FolderImport.label(f), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                             TextButton(onClick = { foldersOpen = false; importFolder(f) }) { Text(L("Revisar", "Scan")) }
-                            TextButton(onClick = { FolderImport.remove(ctx, f); folders = FolderImport.folders() }) { Text(L("Quitar", "Remove")) }
+                            TextButton(onClick = {
+                                val lf = LibFolders.all().firstOrNull { f.toString() in it.origins }
+                                foldersOpen = false
+                                if (lf != null) removingFolder = lf else { FolderImport.remove(ctx, f); foldersVer++ }
+                            }) { Text(L("Quitar", "Remove")) }
                         }
                     }
                     Gap(4)
-                    Text(L("Quitar una carpeta no borra las novelas que ya importaste.", "Removing a folder doesn't delete novels already imported."),
+                    Text(L("Quitar una carpeta solo la saca de la app: los archivos siguen en tu teléfono.", "Removing a folder only takes it out of the app: the files stay on your phone."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -485,7 +535,8 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
                     Text(L("Borrar capítulos descargados", "Delete downloaded chapters"))
                 }
                 TextButton(onClick = { confirmDelete = true }) {
-                    Text(L("Quitar de la biblioteca", "Remove from library"), color = MaterialTheme.colorScheme.error)
+                    Text(if (n.sourceId == "local") L("Quitar de la app (no borra el archivo)", "Remove from the app (keeps the file)")
+                        else L("Quitar de la biblioteca", "Remove from library"), color = MaterialTheme.colorScheme.error)
                 }
             }
         },
@@ -494,7 +545,10 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text(L("¿Quitar «${n.title}»?", "Remove \"${n.title}\"?")) },
-        text = { Text(L("Se borran también sus capítulos descargados y el progreso de lectura. No se puede deshacer.",
+        text = { Text(if (n.sourceId == "local")
+            L("Solo desaparece de Shorekeeper (y su progreso de lectura). El archivo sigue en tu teléfono y no vuelve a aparecer solo; puedes importarlo de nuevo cuando quieras.",
+                "It only disappears from Shorekeeper (with its reading progress). The file stays on your phone and won't come back by itself; you can import it again any time.")
+            else L("Se borran también sus capítulos descargados y el progreso de lectura. No se puede deshacer.",
             "Its downloaded chapters and reading progress are deleted too. This can't be undone.")) },
         confirmButton = { TextButton(onClick = { Library.remove(n.key); confirmDelete = false; onDismiss() }) {
             Text(L("Quitar", "Remove"), color = MaterialTheme.colorScheme.error) } },
@@ -505,10 +559,12 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
 
 /** Carpeta de cristal: hasta tres portadas asomando por arriba, el nombre en mayúsculas y cuántas hay. */
 @Composable
-private fun GlassFolder(label: String, novels: List<LibNovel>, selected: Boolean, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun GlassFolder(label: String, novels: List<LibNovel>, selected: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val lift by animateFloatAsState(if (selected) 1f else 0f, Fluid.bouncy(), label = "carpeta")
-    Box(Modifier.width(156.dp).height(142.dp).clickable(interactionSource = null, indication = null) { Haptics.tick(ctx); onClick() }) {
+    Box(Modifier.width(156.dp).height(142.dp).combinedClickable(interactionSource = null, indication = null,
+        onLongClick = onLongClick?.let { lc -> { Haptics.tick(ctx); lc() } }, onClick = { Haptics.tick(ctx); onClick() })) {
         // Portadas que asoman por arriba, abanicadas; al elegir la carpeta suben un poco.
         val shown = novels.take(3)
         val mid = (shown.size - 1) / 2f
