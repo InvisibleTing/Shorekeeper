@@ -69,8 +69,6 @@ android {
 }
 
 dependencies {
-    // Formas de esquinas continuas que usa el cristal líquido (Kyant0, Apache 2.0)
-    implementation("io.github.kyant0:shapes:1.2.1")
     implementation(platform("androidx.compose:compose-bom:2024.09.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

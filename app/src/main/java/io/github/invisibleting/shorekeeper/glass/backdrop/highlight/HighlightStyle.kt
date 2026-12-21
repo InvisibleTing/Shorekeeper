@@ -11,7 +11,6 @@ package io.github.invisibleting.shorekeeper.glass.backdrop.highlight
 
 import androidx.annotation.FloatRange
 import androidx.compose.foundation.shape.CornerBasedShape
-import com.kyant.shapes.RoundedRectangularShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.BlendMode
@@ -125,16 +124,6 @@ interface HighlightStyle {
 private fun DrawScope.getCornerRadii(shape: Shape): FloatArray {
     val size = size
     val maxRadius = size.minDimension / 2f
-    // AETHER change: its continuous corners (io.github.kyant0:shapes) report their own radii.
-    if (shape is RoundedRectangularShape) {
-        val c = shape.corners(size, layoutDirection, this)
-        return floatArrayOf(
-            c.topLeft.fastCoerceAtMost(maxRadius),
-            c.topRight.fastCoerceAtMost(maxRadius),
-            c.bottomRight.fastCoerceAtMost(maxRadius),
-            c.bottomLeft.fastCoerceAtMost(maxRadius)
-        )
-    }
     val shape = shape as? CornerBasedShape ?: return FloatArray(4) { maxRadius }
     val isLtr = layoutDirection == LayoutDirection.Ltr
     val topLeft =

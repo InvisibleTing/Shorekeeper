@@ -12,7 +12,6 @@ package io.github.invisibleting.shorekeeper.glass.backdrop.effects
 import androidx.annotation.FloatRange
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.foundation.shape.CornerBasedShape
-import com.kyant.shapes.RoundedRectangularShape
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtLeast
 import androidx.compose.ui.util.fastCoerceAtMost
@@ -68,22 +67,9 @@ fun BackdropEffectScope.lens(
     effect(effect)
 }
 
-// Vendored change (BitChord): support for io.github.kyant0:shapes' RoundedRectangularShape was
-// dropped. AETHER change: restored, since AETHER's continuous corners are those shapes.
+// Shorekeeper: sin la biblioteca de formas de Kyant (pide Android 37 para compilar); esquinas normales.
 private val BackdropEffectScope.cornerRadii: FloatArray?
     get() = when (val shape = shape) {
-        is RoundedRectangularShape -> {
-            val size = size
-            val maxRadius = size.minDimension / 2f
-            val c = shape.corners(size, layoutDirection, this)
-            floatArrayOf(
-                c.topLeft.fastCoerceAtMost(maxRadius),
-                c.topRight.fastCoerceAtMost(maxRadius),
-                c.bottomRight.fastCoerceAtMost(maxRadius),
-                c.bottomLeft.fastCoerceAtMost(maxRadius)
-            )
-        }
-
         is AbsoluteRoundedCornerShape -> {
             val size = size
             val maxRadius = size.minDimension / 2f
