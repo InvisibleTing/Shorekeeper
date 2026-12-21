@@ -171,7 +171,7 @@ object Library {
         val n = (old ?: LibNovel(key, sourceId, path, d.title)).copy(
             title = d.title.ifBlank { old?.title ?: "Novela" },
             author = d.author.ifBlank { old?.author.orEmpty() },
-            cover = d.cover ?: old?.cover,
+            cover = if (old?.cover?.let { it.startsWith("sk:") || it.contains("cover_custom") } == true) old.cover else d.cover ?: old?.cover,
             summary = d.summary.ifBlank { old?.summary.orEmpty() },
             genres = d.genres.ifBlank { old?.genres.orEmpty() },
             status = d.status.ifBlank { old?.status.orEmpty() },

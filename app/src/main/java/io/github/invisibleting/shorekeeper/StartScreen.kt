@@ -43,7 +43,7 @@ fun StartScreen() {
 
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            PageTitle("Shorekeeper", Modifier.padding(start = 6.dp))
+            PageTitle("Shorekeeper", Modifier.padding(start = 6.dp), onArt = true)
             Spacer(Modifier.weight(1f))
             Row(Modifier.glass(24)) { DayNightButton() }
         }

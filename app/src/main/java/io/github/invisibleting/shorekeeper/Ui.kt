@@ -131,14 +131,21 @@ fun Cover(url: String?, title: String, modifier: Modifier = Modifier, corner: In
     val ctx = LocalContext.current
     Box(
         modifier.aspectRatio(0.7f).clip(RoundedCornerShape(corner.dp))
-            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceVariant)))
+            .background(Brush.linearGradient(listOf(Color(0xFF0B1240), Color(0xFF1E3C9A), Color(0xFF4F86E8)),
+                start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset.Infinite))
     ) {
+        // Portada de Shorekeeper: noche azul, una mariposa y el título en Garamond.
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height
+            drawCircle(Brush.radialGradient(listOf(Color(0x557FD4FF), Color.Transparent), androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.3f), w * 0.7f),
+                w * 0.7f, androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.3f))
+            artButterfly(androidx.compose.ui.geometry.Offset(w * 0.5f, h * (if (label) 0.27f else 0.45f)), w * 0.2f, 0.92f, 0f, 0.95f, true)
+        }
         if (label) Text(
-            title, Modifier.align(Alignment.Center).padding(8.dp), maxLines = 4, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+            title, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 14.dp), maxLines = 4, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall.copy(fontFamily = Garamond), textAlign = TextAlign.Center, color = Color(0xFFEFF5FF),
         )
-        if (!url.isNullOrBlank()) {
+        if (!url.isNullOrBlank() && !url.startsWith("sk:")) {
             AsyncImage(
                 model = ImageRequest.Builder(ctx).data(url).crossfade(true).addHeader("User-Agent", Http.UA).build(),
                 contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
@@ -320,9 +327,11 @@ fun GlassScope(content: @Composable () -> Unit) {
 
 /** Nombre de la pantalla en letra caligráfica. */
 @Composable
-fun PageTitle(text: String, modifier: Modifier = Modifier) {
-    val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = if (isDark()) 0.55f else 0.2f), androidx.compose.ui.geometry.Offset(0f, 2f), 12f)
-    Text(text, modifier, style = SkType.Page.copy(shadow = shadow), color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
+fun PageTitle(text: String, modifier: Modifier = Modifier, onArt: Boolean = false) {
+    // Sobre la imagen completa (Inicio) el cielo es oscuro aun de día: ahí el título va siempre claro.
+    val light = onArt || isDark()
+    val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = if (light) 0.6f else 0.2f), androidx.compose.ui.geometry.Offset(0f, 2f), 12f)
+    Text(text, modifier, style = SkType.Page.copy(shadow = shadow), color = if (onArt) Color(0xFFF2F7FF) else MaterialTheme.colorScheme.onBackground, maxLines = 1)
 }
 
 /** Etiqueta pequeña en mayúsculas espaciadas, sobre un encabezado. */

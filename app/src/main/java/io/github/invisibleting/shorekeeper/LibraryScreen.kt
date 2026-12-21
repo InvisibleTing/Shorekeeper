@@ -446,6 +446,16 @@ private fun RecentCarousel(items: List<LibNovel>) {
 @Composable
 fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) try {
+            val f = java.io.File(Library.dir(n.key), "cover_custom_${System.currentTimeMillis()}.jpg")
+            Library.dir(n.key).listFiles()?.filter { it.name.startsWith("cover_custom") }?.forEach { it.delete() }
+            ctx.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
+            Library.update(n.key) { it.copy(cover = android.net.Uri.fromFile(f).toString()) }
+            onDismiss()
+        } catch (e: Exception) { toast(ctx, e.message ?: "error") }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(n.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -458,6 +468,10 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
                         for (c in Prefs.categoryList) FilterChip(n.category == c, { Library.update(n.key) { it.copy(category = c) } }, { Text(c) })
                     }
                     Gap()
+                }
+                TextButton(onClick = { coverPicker.launch("image/*") }) { Text(L("Cambiar portada por una imagen tuya", "Change cover to your own image")) }
+                TextButton(onClick = { Library.update(n.key) { it.copy(cover = "sk:shorekeeper") }; onDismiss() }) {
+                    Text(L("Usar la portada de Shorekeeper", "Use the Shorekeeper cover"))
                 }
                 TextButton(onClick = { Library.setRead(n.key, Library.chapters(n.key).indices.toList(), true); onDismiss() }) {
                     Text(L("Marcar todo como leído", "Mark all as read"))
