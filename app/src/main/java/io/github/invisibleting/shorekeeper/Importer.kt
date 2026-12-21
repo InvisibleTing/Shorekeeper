@@ -244,12 +244,7 @@ object Importer {
         val link = LinkedFiles.enabled
         if (link) LinkedFiles.keep(ctx, uri)
         val chapters = ArrayList<ChapterState>()
-        var coverBytes: ByteArray? = null
-        val coverId = opf.selectFirst("meta[name=cover]")?.attr("content")
-        val cover3 = opf.selectFirst("manifest > item[properties~=cover-image]")?.attr("id")
-        (manifest[coverId] ?: manifest[cover3] ?: manifest.values.firstOrNull { it.second.startsWith("image/") && it.first.contains("cover", true) })?.let {
-            coverBytes = files[resolve(opfPath, it.first)]
-        }
+        val coverBytes = findCover(opf, opfPath, manifest) { entry(files, it) }
         for (ref in opf.select("spine > itemref")) {
             if (ref.attr("idref") in navIds) continue
             val (href, type) = manifest[ref.attr("idref")] ?: continue
@@ -274,6 +269,86 @@ object Importer {
             val f = File(Library.dir(key), "cover.jpg"); f.writeBytes(b); cover = Uri.fromFile(f).toString()
         }
         return finish(key, "epub:" + sha(fileName + files.size), title, author, summary, cover, chapters)
+    }
+
+    /** Busca un archivo del EPUB aunque la ruta venga con %20 o con otras mayúsculas. */
+    private fun entry(files: Map<String, ByteArray>, path: String): ByteArray? {
+        files[path]?.let { return it }
+        val dec = try { java.net.URLDecoder.decode(path.replace("+", "%2B"), "UTF-8") } catch (_: Exception) { path }
+        files[dec]?.let { return it }
+        return files.entries.firstOrNull { it.key.equals(path, true) || it.key.equals(dec, true) }?.value
+    }
+
+    /**
+     * Portada del EPUB. Prueba, en orden: la que indica el OPF (EPUB 2 y 3), la de <guide>, la imagen
+     * de la primera página (suele ser la portada, con <img> o <svg><image>) y una imagen llamada «cover».
+     */
+    private fun findCover(opf: org.jsoup.nodes.Document, opfPath: String, manifest: Map<String, Pair<String, String>>,
+                          read: (String) -> ByteArray?): ByteArray? {
+        fun img(href: String?, base: String = opfPath): ByteArray? {
+            if (href.isNullOrBlank()) return null
+            val b = read(resolve(base, href)) ?: return null
+            return b.takeIf { it.size > 200 }
+        }
+        fun firstImageOf(pageHref: String?): ByteArray? {
+            if (pageHref.isNullOrBlank()) return null
+            val page = resolve(opfPath, pageHref)
+            val html = read(page)?.toString(Charsets.UTF_8) ?: return null
+            val doc = Jsoup.parse(html, "", Parser.xmlParser())
+            val src = doc.selectFirst("img[src]")?.attr("src")
+                ?: doc.select("image").firstNotNullOfOrNull { it.attr("xlink:href").ifBlank { it.attr("href") }.ifBlank { null } }
+            return src?.let { img(it, page) }
+        }
+        val metaCover = opf.selectFirst("meta[name=cover]")?.attr("content")
+        val ids = listOfNotNull(metaCover, opf.selectFirst("manifest > item[properties~=cover-image]")?.attr("id"))
+        for (id in ids) {
+            manifest[id]?.let { (href, type) -> if (type.startsWith("image/")) img(href)?.let { return it } else firstImageOf(href)?.let { return it } }
+        }
+        // A veces «content» trae la ruta de la imagen en vez del id.
+        if (metaCover != null && metaCover.contains('.')) img(metaCover)?.let { return it }
+        firstImageOf(opf.selectFirst("guide > reference[type=cover]")?.attr("href"))?.let { return it }
+        manifest.values.firstOrNull { it.second.startsWith("image/") && it.first.contains("cover", true) }?.let { img(it.first)?.let { b -> return b } }
+        opf.selectFirst("spine > itemref")?.attr("idref")?.let { manifest[it] }?.let { firstImageOf(it.first)?.let { b -> return b } }
+        return null
+    }
+
+    /**
+     * Novelas EPUB que entraron sin portada (enlazadas al archivo original): se busca otra vez en el archivo.
+     * Se intenta una sola vez por novela.
+     */
+    fun repairCovers(ctx: Context): Int {
+        val tried = Prefs.getString("coverRepair", "").split('\n').filter { it.isNotBlank() }.toMutableSet()
+        var fixed = 0
+        for (n in Library.novels.values.toList()) {
+            if (n.sourceId != "local" || !n.path.startsWith("epub:") || n.key in tried) continue
+            val coverOk = n.cover?.let { c -> !c.startsWith("file:") || File(Uri.parse(c).path ?: "").let { it.exists() && it.length() > 0 } } ?: false
+            if (coverOk) continue
+            tried += n.key
+            val ref = Library.chapters(n.key).firstOrNull { it.path.startsWith("ref:") }?.path ?: continue
+            val rest = ref.removePrefix("ref:")
+            val uri = Uri.parse(rest.substring(0, rest.lastIndexOf('!')))
+            try {
+                val files = HashMap<String, ByteArray>()
+                ctx.contentResolver.openInputStream(uri)!!.use { input ->
+                    ZipInputStream(input).use { z ->
+                        while (true) {
+                            val e = z.nextEntry ?: break
+                            if (!e.isDirectory) files[e.name] = z.readBytes()
+                        }
+                    }
+                }
+                val container = files["META-INF/container.xml"]?.toString(Charsets.UTF_8) ?: continue
+                val opfPath = Jsoup.parse(container, "", Parser.xmlParser()).selectFirst("rootfile")?.attr("full-path") ?: continue
+                val opf = Jsoup.parse(files[opfPath]?.toString(Charsets.UTF_8) ?: continue, "", Parser.xmlParser())
+                val manifest = opf.select("manifest > item").associate { it.attr("id") to (it.attr("href") to it.attr("media-type")) }
+                val b = findCover(opf, opfPath, manifest) { entry(files, it) } ?: continue
+                val f = File(Library.dir(n.key), "cover.jpg"); f.writeBytes(b)
+                Library.setCover(n.key, Uri.fromFile(f).toString())
+                fixed++
+            } catch (e: Throwable) { ErrorLog.note("Portada EPUB", "${n.title}: ${e.message}") }
+        }
+        Prefs.setString("coverRepair", tried.joinToString("\n"))
+        return fixed
     }
 
     private val NOT_CHAPTER = Regex("(?i)(índice|indice|index|contents|table of contents|tabla de contenidos?|toc|portada|cover|title page|página de título|sinopsis|synopsis|resumen|目录|目錄)")

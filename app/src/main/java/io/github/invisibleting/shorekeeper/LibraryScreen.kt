@@ -164,6 +164,8 @@ fun LibraryScreen() {
             val r = withContext(Dispatchers.IO) { FolderImport.scan(ctx) }
             if (r.added > 0) toast(ctx, L("${r.added} novelas nuevas de tus carpetas", "${r.added} new novels from your folders"))
         }
+        // Novelas EPUB que entraron sin portada: se vuelve a buscar en el archivo original.
+        withContext(Dispatchers.IO) { try { Importer.repairCovers(ctx) } catch (e: Throwable) { ErrorLog.record("Reparar portadas", e) } }
     }
     val all = Library.novels.values.filter { it.inLibrary }
     val list = all
@@ -205,7 +207,7 @@ fun LibraryScreen() {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            PageTitle(L("Biblioteca", "Library"))
+                            PageTitle(L("Biblioteca", "Library"), onArt = Prefs.artBackground)
                             Strapline(L("${all.size} novelas", "${all.size} novels"), Modifier.padding(start = 4.dp))
                         }
                       Row(Modifier.glass(24), verticalAlignment = Alignment.CenterVertically) {

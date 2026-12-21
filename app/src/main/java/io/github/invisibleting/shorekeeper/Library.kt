@@ -186,6 +186,8 @@ object Library {
         return n
     }
 
+    fun setCover(key: String, cover: String) = update(key) { it.copy(cover = cover) }
+
     fun setInLibrary(key: String, v: Boolean) = update(key) {
         it.copy(inLibrary = v, addedAt = if (v && it.addedAt == 0L) System.currentTimeMillis() else it.addedAt)
     }
