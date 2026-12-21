@@ -42,7 +42,12 @@ fun StartScreen() {
     } + if (name.isNotBlank()) ", $name" else ""
 
     Box(Modifier.fillMaxSize()) {
-        Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(10.dp).glass(24)) { DayNightButton() }
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Shorekeeper", Modifier.glass(20).padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = Serif))
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.glass(24)) { DayNightButton() }
+        }
         Column(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 100.dp)) {
             Spacer(Modifier.weight(1f))
             Text(hello, Modifier.padding(start = 6.dp, bottom = 8.dp).glass(14).padding(horizontal = 12.dp, vertical = 4.dp),

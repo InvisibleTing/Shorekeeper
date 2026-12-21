@@ -223,6 +223,12 @@ fun LibraryScreen() {
                     }
                 }
             } else {
+                if (recent.isNotEmpty() && filter == "all" && query.isBlank() && category.isEmpty())
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "carrusel") { RecentCarousel(recent) }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "todas") {
+                    Text(L("Todas tus novelas", "All your novels"), Modifier.fillMaxWidth().padding(top = 6.dp),
+                        style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                }
                 items(list, key = { it.key }) { n ->
                     Column(Modifier.animateItem().clip(RoundedCornerShape(12.dp)).combinedClickable(
                         onClick = { Nav.openNovel(n.sourceId, n.path, n.title, n.cover) },
