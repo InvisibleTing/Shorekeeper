@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONArray
+import kotlinx.coroutines.launch
 
 /** Un sitio de novelas: con reglas propias (lightnovel-crawler) o leído con detección automática (lista de WebToEpub). */
 class SiteInfo(val host: String, val name: String, val lang: String, val hasRules: Boolean)
@@ -161,6 +163,9 @@ fun BrowserScreen(start: String) {
     var canBack by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf(start) }
+    val scope = rememberCoroutineScope()
+    var translate by remember { mutableStateOf(Prefs.getString("browserTr", "1") == "1") }
+    var trState by remember { mutableStateOf("") }
     val web = remember {
         WebView(ctx).apply {
             settings.javaScriptEnabled = true
@@ -178,11 +183,15 @@ fun BrowserScreen(start: String) {
                 }
                 override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) { url = u; if (!editing) typed = u }
                 override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { url = u; canBack = view.canGoBack(); if (!editing) typed = u }
+                override fun onPageFinished(view: WebView, u: String) {
+                    if (Prefs.getString("browserTr", "1") == "1") view.evaluateJavascript(PAGE_TRANSLATE_JS, null)
+                }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView, p: Int) { progress = p }
                 override fun onReceivedTitle(view: WebView, t: String?) { title = t.orEmpty() }
             }
+            addJavascriptInterface(TranslateBridge(this, scope) { trState = it }, "SK")
             loadUrl(start)
         }
     }
@@ -213,9 +222,20 @@ fun BrowserScreen(start: String) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                androidx.compose.material3.TextButton(onClick = {
+                    translate = !translate
+                    Prefs.setString("browserTr", if (translate) "1" else "0")
+                    if (translate) web.evaluateJavascript(PAGE_TRANSLATE_JS, null) else web.reload()
+                }) {
+                    Text(if (translate) "文→" + Prefs.targetLang.uppercase() else L("Traducir", "Translate"),
+                        color = if (translate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge)
+                }
                 IconButton(onClick = { web.reload() }) { Icon(Icons.Default.Refresh, L("Recargar", "Reload")) }
             }
             if (progress in 1..99) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            if (translate && trState.isNotBlank()) Text(trState, Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AndroidView({ web }, Modifier.weight(1f).fillMaxWidth())
         }
         ExtendedFloatingActionButton(
@@ -232,3 +252,64 @@ fun BrowserScreen(start: String) {
     }
 }
 
+
+
+/** Traduce el texto visible de la página con el mismo traductor de la app (Google, con respaldo de Microsoft). */
+class TranslateBridge(private val web: WebView, private val scope: kotlinx.coroutines.CoroutineScope, private val status: (String) -> Unit) {
+    @android.webkit.JavascriptInterface
+    fun translate(id: Int, json: String) {
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val result = try {
+                val a = JSONArray(json)
+                val src = List(a.length()) { a.getString(it) }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { status(L("Traduciendo ${src.size} textos…", "Translating ${src.size} texts…")) }
+                val out = ArrayList<String>()
+                // De 15 en 15: si el traductor junta o parte líneas, ese grupo se traduce texto por texto.
+                for (g in src.chunked(15)) {
+                    val r = Translator.translateClassic(g, "auto", Prefs.targetLang)
+                    if (r.size == g.size) out += r
+                    else for (t in g) out += (Translator.translateClassic(listOf(t), "auto", Prefs.targetLang).joinToString(" ").ifBlank { t })
+                }
+                JSONArray(out).toString()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                ErrorLog.note("Navegador: traducir", e.message ?: "")
+                "null"
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                status(if (result == "null") L("No se pudo traducir; se reintenta al cambiar la página", "Couldn't translate; will retry") else "")
+                try { web.evaluateJavascript("window.__sk&&window.__sk.done($id,$result)", null) } catch (_: Exception) { }
+            }
+        }
+    }
+}
+
+private const val PAGE_TRANSLATE_JS = """
+(function(){
+ if (window.__sk) { window.__sk.run(); return; }
+ var S = {id:0, pend:{}, busy:false};
+ var skip = /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|CODE|PRE|INPUT|SELECT|OPTION|SVG)$/;
+ function nodes(){
+  var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {acceptNode:function(n){
+   var t = n.nodeValue; if (!t || !t.trim() || n.__sk) return 2;
+   var p = n.parentNode; if (!p || skip.test(p.nodeName)) return 2;
+   if (!/[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\u0600-\u06FF\u0E00-\u0E7F]/.test(t)) return 2;
+   return 1; }});
+  var a = [], n; while ((n = w.nextNode()) && a.length < 150) a.push(n); return a;
+ }
+ S.run = function(){
+  if (S.busy) return; var a = nodes(); if (!a.length) return;
+  S.busy = true; var id = ++S.id; a.forEach(function(n){ n.__sk = true; }); S.pend[id] = a;
+  SK.translate(id, JSON.stringify(a.map(function(n){ return n.nodeValue.replace(/\s+/g,' ').trim(); })));
+ };
+ S.done = function(id, arr){
+  var a = S.pend[id]; delete S.pend[id]; S.busy = false;
+  if (a && arr) for (var i = 0; i < a.length; i++) if (arr[i]) {
+   var o = a[i].nodeValue; a[i].nodeValue = o.match(/^\s*/)[0] + arr[i] + o.match(/\s*$/)[0];
+  }
+  if (arr) setTimeout(S.run, 50);
+ };
+ window.__sk = S;
+ var t; new MutationObserver(function(){ clearTimeout(t); t = setTimeout(S.run, 700); }).observe(document.body, {childList:true, subtree:true});
+ S.run();
+})();
+"""

@@ -17,6 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -287,7 +288,7 @@ fun Home() {
         val away = pos.coerceAtMost(1f)
         ArtBackground(Hero.lib + (1f - Hero.lib) * away)
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
-            Box(Modifier.fillMaxSize().graphicsLayer {
+            Box(Modifier.fillMaxSize().then(StopBringIntoView).graphicsLayer {
                 val d = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                 alpha = 1f - 0.45f * d
                 val sc = 1f - 0.06f * d
@@ -338,3 +339,11 @@ fun FloatingNav(pos: Float, modifier: Modifier = Modifier, onSelect: (Int) -> Un
     }
 }
 
+
+
+/** Al escribir en un buscador, el sistema pide "mostrar el campo" y el deslizador de pestañas se movía. Esto lo frena en cada página. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private val StopBringIntoView: Modifier = Modifier.bringIntoViewResponder(object : androidx.compose.foundation.relocation.BringIntoViewResponder {
+    override fun calculateRectForParent(localRect: androidx.compose.ui.geometry.Rect) = androidx.compose.ui.geometry.Rect.Zero
+    override suspend fun bringChildIntoView(localRect: () -> androidx.compose.ui.geometry.Rect?) {}
+})
