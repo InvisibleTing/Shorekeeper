@@ -79,6 +79,11 @@ object FolderImport {
 
     fun folders(): List<Uri> = Prefs.getString(KEY, "").split('\n').filter { it.isNotBlank() }.map { Uri.parse(it) }
 
+    /** Olvida qué archivos de esa carpeta ya se revisaron, para volver a detectarlos todos. */
+    fun forget(uri: Uri) {
+        Prefs.setString(SEEN, Prefs.getString(SEEN, "").split('\n').filter { it.isNotBlank() && !it.startsWith(uri.toString() + "|") }.joinToString("\n"))
+    }
+
     /** Nombre legible de la carpeta: «Novelas/Xianxia», o «SD · Novelas» si está en la tarjeta. */
     fun label(uri: Uri): String {
         val id = try { android.provider.DocumentsContract.getTreeDocumentId(uri) } catch (_: Exception) { return uri.toString() }

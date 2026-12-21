@@ -3,6 +3,8 @@ package io.github.invisibleting.shorekeeper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.unit.sp
@@ -155,6 +157,44 @@ fun LibraryScreen() {
             })
         }
     }
+    // La carpeta Shorekeeper elegida a mano: así se leen también los archivos que la app no creó
+    // (Android solo deja ver por su cuenta los que la app guardó desde que se instaló).
+    var askSkFolder by remember { mutableStateOf(false) }
+    var skBusy by remember { mutableStateOf(false) }
+    val skTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) { FolderImport.add(ctx, tree); FolderImport.forget(tree); foldersVer++; folderSel = "sk"; importFolder(tree) }
+    }
+    fun refreshShorekeeper() {
+        if (skBusy || importing) return
+        skBusy = true
+        scope.launch {
+            Prefs.setString("folderSync", "1"); Prefs.setString("folderSeen", "")
+            val n1 = withContext(Dispatchers.IO) { try { FolderSync.scan(ctx) } catch (e: Throwable) { ErrorLog.record("Revisar Shorekeeper", e); 0 } }
+            val trees = LibFolders.all().firstOrNull { it.isShorekeeper }?.uris.orEmpty()
+            var n2 = 0
+            for (t in trees) {
+                FolderImport.forget(t)
+                n2 += withContext(Dispatchers.IO) { try { FolderImport.scan(ctx, t).added } catch (e: Throwable) { ErrorLog.record("Revisar Shorekeeper", e); 0 } }
+            }
+            foldersVer++
+            skBusy = false
+            val total = n1 + n2
+            if (trees.isEmpty() && total == 0) askSkFolder = true
+            else toast(ctx, if (total > 0) L("$total novelas de la carpeta Shorekeeper", "$total novels from the Shorekeeper folder")
+                            else L("No hay archivos nuevos en la carpeta Shorekeeper", "No new files in the Shorekeeper folder"))
+        }
+    }
+    if (askSkFolder) AlertDialog(
+        onDismissRequest = { askSkFolder = false },
+        title = { Text(L("Permite leer la carpeta Shorekeeper", "Allow reading the Shorekeeper folder")) },
+        text = { Text(L("Android solo deja ver por su cuenta los archivos que Shorekeeper creó desde que se instaló. Para leer los demás (los que copiaste o los de una instalación anterior), elige la carpeta Descargas/Shorekeeper en la siguiente pantalla y toca «Usar esta carpeta». Solo se pide una vez.",
+            "Android only lets the app see files Shorekeeper created since it was installed. To read the others, pick Downloads/Shorekeeper on the next screen and tap \"Use this folder\". It's asked only once.")) },
+        confirmButton = { TextButton(onClick = {
+            askSkFolder = false
+            skTreePicker.launch(android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download/Shorekeeper"))
+        }) { Text(L("Elegir la carpeta", "Choose the folder")) } },
+        dismissButton = { TextButton(onClick = { askSkFolder = false }) { Text(L("Ahora no", "Not now")) } },
+    )
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) { FolderImport.add(ctx, tree); foldersVer++; importFolder(tree) }
     }
@@ -285,6 +325,23 @@ fun LibraryScreen() {
                             }
                             for (c in Prefs.categoryList) {
                                 GlassFolder(c, all.filter { it.category == c }, category == c) { category = if (category == c) "" else c; filter = "all"; folderSel = "" }
+                            }
+                        }
+                        // Con la carpeta Shorekeeper abierta: botón para revisarla y detectar lo que ya tiene dentro.
+                        if (openFolder?.isShorekeeper == true) {
+                            Gap(8)
+                            val ps = rememberPress()
+                            Row(Modifier.fillMaxWidth().pressSwell(ps).glass(20).pressRipple(ps).clickable { refreshShorekeeper() }
+                                .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (skBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Default.Refresh, null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(if (skBusy) L("Revisando la carpeta…", "Checking the folder…") else L("Revisar la carpeta Shorekeeper", "Check the Shorekeeper folder"),
+                                        style = MaterialTheme.typography.titleSmall)
+                                    Text(L("Detecta los EPUB, PDF y TXT que ya están dentro", "Finds the EPUB, PDF and TXT already inside"),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                         Gap(6)
