@@ -78,8 +78,7 @@ private fun SettingsLink(title: String, sub: String, onClick: () -> Unit) {
 fun SettingsHome() {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(L("Ajustes", "Settings"), Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp).glass(14).padding(horizontal = 14.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.headlineMedium)
+        PageTitle(L("Ajustes", "Settings"), Modifier.padding(start = 16.dp, top = 4.dp, bottom = 6.dp))
       ProfileSummary()
       Gap(10)
       Column(Modifier.padding(horizontal = 10.dp).glass()) {
@@ -170,6 +169,9 @@ private fun Appearance() {
         Text(L("Intensidad del fondo", "Background strength"), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.1f..1f)
     }
+    SwitchRow(L("Cristal líquido", "Liquid glass"), Live.liquid,
+        if (android.os.Build.VERSION.SDK_INT >= 33) L("Los paneles difuminan y deforman el fondo como un vidrio real", "Panels blur and bend the background like real glass")
+        else L("Necesita Android 13 o más nuevo", "Needs Android 13 or newer")) { Live.putLiquid(it) }
     SwitchRow(L("Fondo vivo", "Live background"), Live.on,
         L("Mariposas de luz y destellos que se mueven despacio", "Light butterflies and sparkles drifting slowly")) { Live.putOn(it) }
     if (Live.on) SwitchRow(L("Mover el fondo al inclinar el teléfono", "Move background when tilting"), Live.tilt) { Live.putTilt(it) }
@@ -438,7 +440,10 @@ private fun Credits() {
         "sherpa-onnx (Apache-2.0), piper-phonemize, voces Piper" to L("Voces sin internet. Cada voz tiene su propia licencia (ver su carpeta).", "Offline voices. Each voice has its own license (see its folder)."),
         "pdfbox-android (Apache-2.0)" to L("Lectura de PDF.", "PDF reading."),
         "edge-tts (LGPL-3.0)" to L("Referencia para conectar con las voces de Microsoft Edge (token Sec-MS-GEC).", "Reference for Microsoft Edge voices (Sec-MS-GEC token)."),
-        "Lora (SIL OFL 1.1)" to L("Fuente serif de títulos y lectura.", "Serif font for titles and reading."),
+        "Lora (SIL OFL 1.1)" to L("Fuente serif para leer las novelas.", "Serif font for reading novels."),
+        "AETHER (GPL-3.0)" to L("Ideas de diseño: cristal líquido, tipografía editorial, resortes, mini reproductor, estantes y carpetas.", "Design ideas: liquid glass, editorial type, springs, mini player, shelves and folders."),
+        "Backdrop de Kyant0 (Apache 2.0)" to L("El cristal líquido real, tomado de AETHER.", "The real liquid glass, taken from AETHER."),
+        "Pinyon Script, EB Garamond y Montserrat (SIL OFL 1.1)" to L("Letras de los títulos, encabezados y etiquetas.", "Fonts for titles, headings and labels."),
     )
     items.forEach { (a, b) ->
         Text(a, fontWeight = FontWeight.SemiBold); Text(b, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Gap()

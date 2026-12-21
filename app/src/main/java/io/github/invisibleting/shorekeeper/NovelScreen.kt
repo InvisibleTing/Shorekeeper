@@ -1,5 +1,6 @@
 package io.github.invisibleting.shorekeeper
 
+import io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.layerBackdrop
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -121,6 +122,9 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Portada desenfocada como fondo de la cabecera.
         // La portada de la novela, grande y difuminada, es el fondo de su ficha; se mueve al bajar (parallax).
+        val gslot = LocalGlass.current
+        if (gslot != null) androidx.compose.runtime.SideEffect { gslot.active = true }
+      Box(Modifier.fillMaxSize().then(if (gslot != null) Modifier.layerBackdrop(gslot.backdrop) else Modifier).background(MaterialTheme.colorScheme.background)) {
         val bgMod = Modifier.fillMaxSize().graphicsLayer {
             val off = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else 900f
             translationY = -off * 0.25f - Live.ty * 18f
@@ -132,6 +136,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
         else androidx.compose.foundation.Image(painterResource(R.drawable.fondo), null, bgMod.alpha(0.5f), contentScale = ContentScale.Crop)
         val bgc = MaterialTheme.colorScheme.background
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bgc.copy(alpha = 0.15f), 0.35f to bgc.copy(alpha = 0.35f), 1f to bgc.copy(alpha = 0.8f))))
+      }
         TiltListener()
         LiveLayer(isDark())
 

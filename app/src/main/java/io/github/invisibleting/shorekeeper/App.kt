@@ -215,6 +215,11 @@ object ErrorLog {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try { crashFile.writeText("[${fmt.format(Date())}] Hilo ${t.name}\n${stack(e)}") } catch (_: Throwable) { }
+            // Si el cierre vino del cristal líquido, se apaga para la próxima vez (se puede volver a encender en Ajustes).
+            try {
+                if (stack(e).contains("shorekeeper.glass"))
+                    App.ctx.getSharedPreferences("shorekeeper", android.content.Context.MODE_PRIVATE).edit().putString("liquidGlass", "0").commit()
+            } catch (_: Throwable) { }
             previous?.uncaughtException(t, e)
         }
     }

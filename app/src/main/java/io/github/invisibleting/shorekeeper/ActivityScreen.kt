@@ -38,8 +38,7 @@ import java.util.Date
 fun ActivityScreen() {
     var tab by remember { mutableIntStateOf(if (Work.busy()) 2 else 0) }
     Column(Modifier.fillMaxSize()) {
-        Text(L("Actividad", "Activity"), Modifier.padding(start = 12.dp, top = 8.dp).glass(14).padding(horizontal = 14.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.headlineMedium)
+        PageTitle(L("Actividad", "Activity"), Modifier.padding(start = 16.dp, top = 4.dp))
         TabRow(tab, Modifier.padding(10.dp).glass(16), containerColor = Color.Transparent) {
             Tab(tab == 0, { tab = 0 }, text = { Text(L("Novedades", "Updates")) })
             Tab(tab == 1, { tab = 1 }, text = { Text(L("Historial", "History")) })
