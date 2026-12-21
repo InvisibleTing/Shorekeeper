@@ -98,9 +98,8 @@ fun ExploreScreen() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
+            PageTitle(L("Explorar", "Browse"), Modifier.padding(start = 16.dp, top = 4.dp))
             Glass(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(L("Explorar", "Browse"), style = MaterialTheme.typography.headlineMedium)
-                Gap()
                 OutlinedTextField(
                     text, { text = it }, Modifier.fillMaxWidth(), singleLine = true,
                     shape = RoundedCornerShape(16.dp),

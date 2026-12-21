@@ -17,6 +17,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.input.pointer.pointerInput
+import io.github.invisibleting.shorekeeper.glass.backdrop.drawBackdrop
+import io.github.invisibleting.shorekeeper.glass.backdrop.effects.blur
+import io.github.invisibleting.shorekeeper.glass.backdrop.effects.lens
+import io.github.invisibleting.shorekeeper.glass.backdrop.effects.vibrancy
+import io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.layerBackdrop
 import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,7 +47,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -97,7 +103,7 @@ class MainActivity : ComponentActivity() {
             intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true
         val shared = sharedLink(intent)
         setContent {
-            AppTheme { Root(showSplash = fromLauncher && Prefs.splash, sharedUrl = shared) }
+            AppTheme { GlassScope { Root(showSplash = fromLauncher && Prefs.splash, sharedUrl = shared) } }
         }
     }
 
@@ -132,7 +138,13 @@ class MainActivity : ComponentActivity() {
 fun ArtBackground(progress: Float = 1f) {
     val bg = MaterialTheme.colorScheme.background
     val dens = androidx.compose.ui.platform.LocalDensity.current
-    Box(Modifier.fillMaxSize().background(bg)) {
+    val slot = LocalGlass.current
+    if (slot != null) androidx.compose.runtime.SideEffect { slot.active = true }
+    Box(Modifier.fillMaxSize()) {
+      // Lo que va aquí es lo que el cristal líquido difumina y deforma.
+      Box(Modifier.fillMaxSize()
+          .then(if (slot != null) Modifier.layerBackdrop(slot.backdrop) else Modifier)
+          .background(bg)) {
         if (Prefs.artBackground) {
             val p = progress.coerceIn(0f, 1f)
             val base = Prefs.artStrength * (if (isDark()) 1f else 0.8f)
@@ -153,9 +165,13 @@ fun ArtBackground(progress: Float = 1f) {
                 0.5f to bg.copy(alpha = 0.10f + 0.25f * p),
                 1f to bg.copy(alpha = 0.55f + 0.15f * p),
             )))
-            TiltListener()
-            LiveLayer(isDark())
         }
+      }
+      // Las mariposas van fuera de lo grabado: así el cristal no se recalcula en cada cuadro.
+      if (Prefs.artBackground) {
+          TiltListener()
+          LiveLayer(isDark())
+      }
     }
 }
 
@@ -243,12 +259,13 @@ fun Main() {
     var lastDepth by remember { androidx.compose.runtime.mutableIntStateOf(Nav.stack.size) }
     AnimatedContent(targetState = Nav.top, transitionSpec = {
         val fwd = Nav.stack.size >= lastDepth
-        val move = tween<androidx.compose.ui.unit.IntOffset>(420, easing = FastOutSlowInEasing)
+        val move = Fluid.spring<androidx.compose.ui.unit.IntOffset>(0.5f, 0.9f)
         if (fwd) (slideInHorizontally(move) { it / 3 } + fadeIn(tween(320))) togetherWith
             (slideOutHorizontally(move) { -it / 8 } + fadeOut(tween(260)))
         else (slideInHorizontally(move) { -it / 8 } + fadeIn(tween(320))) togetherWith
             (slideOutHorizontally(move) { it / 3 } + fadeOut(tween(260)))
     }, label = "nav") { s ->
+      GlassScope {
         when (s) {
             is Screen.Home -> Home()
             is Screen.Source -> SourceScreen(s.id, s.query)
@@ -263,6 +280,7 @@ fun Main() {
             is Screen.Browser -> BrowserScreen(s.url)
             is Screen.Settings -> SettingsPage(s.page)
         }
+      }
     }
     androidx.compose.runtime.SideEffect { lastDepth = Nav.stack.size }
 }
@@ -273,7 +291,7 @@ fun Home() {
     // La barra y el deslizador siempre van de acuerdo.
     LaunchedEffect(Nav.tab) {
         if (pager.currentPage != Nav.tab || pager.currentPageOffsetFraction != 0f)
-            pager.animateScrollToPage(Nav.tab, animationSpec = tween(480, easing = FastOutSlowInEasing))
+            pager.animateScrollToPage(Nav.tab, animationSpec = Fluid.spring(0.5f, 0.88f))
     }
     val hctx = LocalContext.current
     LaunchedEffect(pager) {
@@ -297,32 +315,57 @@ fun Home() {
                 when (page) {
                     0 -> StartScreen()
                     1 -> LibraryScreen()
-                    else -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 92.dp)) {
+                    else -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = if (Speech.active) 160.dp else 92.dp)) {
                         when (page) { 2 -> ExploreScreen(); 3 -> ActivityScreen(); else -> SettingsHome() }
                     }
                 }
             }
         }
-        FloatingNav(pos, Modifier.align(androidx.compose.ui.Alignment.BottomCenter)) { Nav.tab = it }
+        Column(Modifier.align(androidx.compose.ui.Alignment.BottomCenter)) {
+            MiniPlayer()
+            FloatingNav(pos) { Nav.tab = it }
+        }
     }
 }
 
-/** Barra de pestañas flotante en forma de cápsula; el resaltado sigue al dedo. */
+/**
+ * Barra de pestañas flotante de cristal. El resaltado es una lente (idea de AETHER) que sigue al
+ * deslizador y que también se puede arrastrar con el dedo; al soltarla cae en la pestaña más cercana.
+ */
 @Composable
 fun FloatingNav(pos: Float, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
     val items = listOf(
         L("Inicio", "Home") to 0, L("Biblioteca", "Library") to 1, L("Explorar", "Browse") to 2,
         L("Actividad", "Activity") to 3, L("Ajustes", "Settings") to 4,
     )
+    val ctx = LocalContext.current
     val pill = RoundedCornerShape(34.dp)
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val lift by androidx.compose.animation.core.animateFloatAsState(if (drag != null) 1f else 0f, Fluid.bouncy(), label = "lente")
     BoxWithConstraints(modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)
         .fillMaxWidth().height(66.dp).glass(34)) {
         val cell = maxWidth / 5
-        Box(Modifier.offset(x = cell * pos).width(cell).fillMaxHeight().padding(5.dp).clip(pill)
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)))
-        Row(Modifier.fillMaxSize()) {
+        val cellPx = with(androidx.compose.ui.platform.LocalDensity.current) { cell.toPx() }
+        val at = (drag ?: pos).coerceIn(0f, 4f)
+        val dragMod = Modifier.pointerInput(Unit) {
+            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                onDragStart = { o -> drag = (o.x / cellPx - 0.5f).coerceIn(0f, 4f) },
+                onHorizontalDragEnd = { drag?.let { onSelect(kotlin.math.round(it).toInt()) }; drag = null },
+                onHorizontalDragCancel = { drag = null },
+            ) { _, dx ->
+                val before = drag ?: return@detectHorizontalDragGestures
+                val now = (before + dx / cellPx).coerceIn(0f, 4f)
+                if (kotlin.math.round(now) != kotlin.math.round(before)) Haptics.tick(ctx)
+                drag = now
+            }
+        }
+        // La lente
+        Box(Modifier.offset(x = cell * at).width(cell).fillMaxHeight().padding(5.dp)
+            .graphicsLayer { val sc = 1f + 0.12f * lift; scaleX = sc; scaleY = sc }
+            .lensKey(pill))
+        Row(Modifier.fillMaxSize().then(dragMod)) {
             for ((label, i) in items) {
-                val near = (1f - kotlin.math.abs(pos - i)).coerceIn(0f, 1f)
+                val near = (1f - kotlin.math.abs(at - i)).coerceIn(0f, 1f)
                 val tint = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onPrimaryContainer, near)
                 Column(Modifier.weight(1f).fillMaxHeight().clip(pill).clickable { onSelect(i) },
                     horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -334,10 +377,50 @@ fun FloatingNav(pos: Float, modifier: Modifier = Modifier, onSelect: (Int) -> Un
                         3 -> Icon(Icons.Default.Notifications, label, ic, tint = tint)
                         else -> Icon(Icons.Default.Settings, label, ic, tint = tint)
                     }
-                    Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)), color = tint, maxLines = 1)
+                    Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9.5f, androidx.compose.ui.unit.TextUnitType.Sp)), color = tint, maxLines = 1)
                 }
             }
         }
+    }
+}
+
+/** Lente clara (como la de la barra de AETHER): casi sin difuminar, con refracción fuerte en el borde. */
+@Composable
+fun Modifier.lensKey(shape: androidx.compose.ui.graphics.Shape): Modifier {
+    val slot = LocalGlass.current
+    val fill = MaterialTheme.colorScheme.primaryContainer
+    if (slot == null || !slot.active || !Live.liquid || android.os.Build.VERSION.SDK_INT < 33)
+        return this.clip(shape).background(fill.copy(alpha = 0.9f))
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val scale = 0.33f
+    val band = with(d) { 16.dp.toPx() } * scale
+    val amount = with(d) { 22.dp.toPx() } * scale
+    val blurPx = with(d) { 2.dp.toPx() } * scale
+    return this.drawBackdrop(slot.backdrop, shape = { shape }, effects = {
+        vibrancy(); blur(blurPx)
+        lens(kotlin.math.min(band, kotlin.math.min(size.width, size.height) / 2f), amount, depthEffect = true, chromaticAberration = true)
+    }, onDrawSurface = { drawRect(fill.copy(alpha = 0.55f)) }, backdropScale = scale)
+}
+
+/** Mini reproductor flotante (idea de AETHER): aparece mientras hay un audiolibro activo. */
+@Composable
+fun MiniPlayer(modifier: Modifier = Modifier) {
+    if (!Speech.active) return
+    val n = Library.novels[Speech.novelKey]
+    Row(modifier.padding(horizontal = 18.dp).fillMaxWidth().height(60.dp).glass(30)
+        .clickable { Nav.go(Screen.Player(Speech.novelKey)) }.padding(start = 8.dp, end = 6.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp))) { Cover(n?.cover, Speech.novelTitle, Modifier.fillMaxSize(), corner = 22) }
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(Speech.novelTitle.uppercase(), style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(if (Speech.loading) L("Preparando voz…", "Preparing voice…") else Speech.chapterName, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Garamond),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = { Speech.toggle() }) {
+            Icon(painterResource(if (Speech.playing) R.drawable.ic_n_pause else R.drawable.ic_n_play), L("Reproducir o pausar", "Play or pause"))
+        }
+        IconButton(onClick = { Speech.chapterSkip(1) }) { Icon(painterResource(R.drawable.ic_n_next), L("Capítulo siguiente", "Next chapter")) }
     }
 }
 

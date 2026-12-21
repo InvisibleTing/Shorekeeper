@@ -1,5 +1,9 @@
 package io.github.invisibleting.shorekeeper
 
+import io.github.invisibleting.shorekeeper.glass.backdrop.drawBackdrop
+import io.github.invisibleting.shorekeeper.glass.backdrop.effects.blur
+import io.github.invisibleting.shorekeeper.glass.backdrop.effects.lens
+import io.github.invisibleting.shorekeeper.glass.backdrop.effects.vibrancy
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -276,7 +280,55 @@ object Hero { var lib by androidx.compose.runtime.mutableFloatStateOf(0f) }
 @Composable
 fun Modifier.glass(corner: Int = 20): Modifier {
     val shape = RoundedCornerShape(corner.dp)
+    val slot = LocalGlass.current
+    // Cristal líquido (Android 13+): difumina y deforma el fondo de verdad, con el borde iluminado.
+    if (slot != null && slot.active && Live.liquid && corner > 10 && android.os.Build.VERSION.SDK_INT >= 33) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        val dark = isDark()
+        val tint = MaterialTheme.colorScheme.surface.copy(alpha = if (dark) 0.42f else 0.5f)
+        val scale = 0.33f
+        val blurPx = with(d) { 9.dp.toPx() } * scale
+        val bandPx = with(d) { 20.dp.toPx() } * scale
+        val amountPx = with(d) { 24.dp.toPx() } * scale
+        return this.drawBackdrop(
+            backdrop = slot.backdrop, shape = { shape },
+            effects = {
+                vibrancy()
+                blur(blurPx)
+                lens(kotlin.math.min(bandPx, kotlin.math.min(size.width, size.height) / 2f), amountPx, depthEffect = true, chromaticAberration = true)
+            },
+            onDrawSurface = { drawRect(tint) },
+            backdropScale = scale,
+        )
+    }
     return this.clip(shape).background(glassColor()).border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+}
+
+/** El fondo que muestrea el cristal de una pantalla. Lo graba [ArtBackground]. */
+class GlassSlot(val backdrop: io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.LayerBackdrop) {
+    var active by androidx.compose.runtime.mutableStateOf(false)
+}
+val LocalGlass = androidx.compose.runtime.staticCompositionLocalOf<GlassSlot?> { null }
+
+/** Cada pantalla tiene su propio fondo para el cristal. */
+@Composable
+fun GlassScope(content: @Composable () -> Unit) {
+    val b = io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.rememberLayerBackdrop()
+    val slot = remember(b) { GlassSlot(b) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides slot) { content() }
+}
+
+/** Nombre de la pantalla en letra caligráfica. */
+@Composable
+fun PageTitle(text: String, modifier: Modifier = Modifier) {
+    val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = if (isDark()) 0.55f else 0.2f), androidx.compose.ui.geometry.Offset(0f, 2f), 12f)
+    Text(text, modifier, style = SkType.Page.copy(shadow = shadow), color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
+}
+
+/** Etiqueta pequeña en mayúsculas espaciadas, sobre un encabezado. */
+@Composable
+fun Strapline(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), modifier, style = SkType.Strap, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 }
 
 /** Panel de cristal con contenido en columna. */

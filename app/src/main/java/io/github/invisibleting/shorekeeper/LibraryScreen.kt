@@ -3,6 +3,9 @@ package io.github.invisibleting.shorekeeper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -146,19 +149,18 @@ fun LibraryScreen() {
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             GridCells.Fixed(Prefs.libraryColumns), Modifier.fillMaxSize(), state = grid,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 0.dp, 12.dp, 120.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 0.dp, 12.dp, if (Speech.active) 190.dp else 120.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // ── Portada: Shorekeeper grande con el título encima ──
             item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp)) {
-                    Row(Modifier.fillMaxWidth().glass(24).padding(start = 18.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(L("Biblioteca", "Library"), style = MaterialTheme.typography.headlineSmall)
-                            Text(L("${all.size} novelas", "${all.size} novels"), style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            PageTitle(L("Biblioteca", "Library"))
+                            Strapline(L("${all.size} novelas", "${all.size} novels"), Modifier.padding(start = 4.dp))
                         }
+                      Row(Modifier.glass(24), verticalAlignment = Alignment.CenterVertically) {
                         DayNightButton()
                         IconButton(onClick = { searching = !searching }) { Icon(Icons.Default.Search, L("Buscar", "Search")) }
                         IconButton(onClick = { Downloads.checkNew(); toast(ctx, L("Buscando capítulos nuevos…", "Checking for new chapters…")) }) {
@@ -187,6 +189,7 @@ fun LibraryScreen() {
                         })
                     }
                 }
+                      }
                     }
                     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
                         if (searching) {
@@ -196,14 +199,15 @@ fun LibraryScreen() {
                                 trailingIcon = { IconButton(onClick = { query = ""; searching = false }) { Icon(Icons.Default.Clear, null) } })
                             Gap(4)
                         }
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // Carpetas de cristal (idea de AETHER): filtros y categorías con las portadas asomando.
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             for ((id, label) in listOf("all" to L("Todas", "All"), "unread" to L("Sin leer", "Unread"),
                                 "new" to L("Con nuevos", "With new"), "downloaded" to L("Descargadas", "Downloaded"))) {
-                                FilterChip(filter == id, { filter = id }, { Text(label) }, colors = chipColors)
+                                val inside = all.filter { when (id) { "unread" -> it.unread > 0; "downloaded" -> it.downloaded > 0; "new" -> it.newCount > 0; else -> true } }
+                                GlassFolder(label, inside, filter == id && category.isEmpty()) { filter = id; category = "" }
                             }
-                            if (Prefs.categoryList.isNotEmpty()) {
-                                FilterChip(category.isEmpty(), { category = "" }, { Text(L("Todas las categorías", "All categories")) }, colors = chipColors)
-                                for (c in Prefs.categoryList) FilterChip(category == c, { category = if (category == c) "" else c }, { Text(c) }, colors = chipColors)
+                            for (c in Prefs.categoryList) {
+                                GlassFolder(c, all.filter { it.category == c }, category == c) { category = if (category == c) "" else c; filter = "all" }
                             }
                         }
                         Gap(6)
@@ -225,9 +229,16 @@ fun LibraryScreen() {
             } else {
                 if (recent.isNotEmpty() && filter == "all" && query.isBlank() && category.isEmpty())
                     item(span = { GridItemSpan(maxLineSpan) }, key = "carrusel") { RecentCarousel(recent) }
+                if (all.size >= 4 && filter == "all" && query.isBlank() && category.isEmpty())
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "estante") {
+                        CurvedShelf(L("Recién añadidas", "Recently added"), L("A tu colección", "To your collection"),
+                            all.sortedByDescending { it.addedAt }.take(12))
+                    }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "todas") {
-                    Text(L("Todas tus novelas", "All your novels"), Modifier.fillMaxWidth().padding(top = 6.dp),
-                        style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                    Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Strapline(L("Tu colección", "Your collection"))
+                        Text(L("Todas tus novelas", "All your novels"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                    }
                 }
                 items(list, key = { it.key }) { n ->
                     Column(Modifier.animateItem().clip(RoundedCornerShape(12.dp)).combinedClickable(
@@ -291,6 +302,7 @@ private fun RecentCarousel(items: List<LibNovel>) {
         snapshotFlow { pager.currentPage }.collect { if (!first) Haptics.tick(hctx); first = false }
     }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Strapline(L("Donde te quedaste", "Where you left off"))
         Text(L("Continuar leyendo", "Continue reading"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Gap(10)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -381,4 +393,68 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
             Text(L("Quitar", "Remove"), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(L("Cancelar", "Cancel")) } },
     )
+}
+
+
+/** Carpeta de cristal: hasta tres portadas asomando por arriba, el nombre en mayúsculas y cuántas hay. */
+@Composable
+private fun GlassFolder(label: String, novels: List<LibNovel>, selected: Boolean, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val lift by animateFloatAsState(if (selected) 1f else 0f, Fluid.bouncy(), label = "carpeta")
+    Box(Modifier.width(116.dp).height(96.dp).clip(RoundedCornerShape(16.dp)).clickable { Haptics.tick(ctx); onClick() }) {
+        // Portadas que asoman, abanicadas
+        val shown = novels.take(3)
+        shown.forEachIndexed { i, n ->
+            val rot = (i - (shown.size - 1) / 2f) * 9f
+            Box(Modifier.align(Alignment.TopCenter).padding(top = (6 - 4 * lift).dp).width(42.dp)
+                .graphicsLayer { rotationZ = rot * (1f + 0.4f * lift); translationX = (i - (shown.size - 1) / 2f) * 24f * density; translationY = -6f * lift * density }) {
+                Cover(n.cover, n.title, Modifier.fillMaxWidth(), corner = 6)
+            }
+        }
+        // El frente de la carpeta, con su pestaña
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(58.dp).glass(16)
+            .then(if (selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.Bottom) {
+            Text(label.uppercase(), style = SkType.Strap.copy(fontSize = 10.sp, letterSpacing = 1.4.sp), maxLines = 1,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            Text(L("${novels.size} novelas", "${novels.size} novels"), style = MaterialTheme.typography.bodySmall.copy(fontFamily = Garamond),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+/** Estante horizontal: las portadas que llegan al borde se doblan en 3D, como en AETHER. */
+@Composable
+private fun CurvedShelf(title: String, strap: String, items: List<LibNovel>) {
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Strapline(strap)
+        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Gap(10)
+        androidx.compose.foundation.lazy.LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), modifier = Modifier.fillMaxWidth()) {
+            items(items.size, key = { items[it].key }) { i ->
+                val n = items[i]
+                Column(Modifier.width(112.dp).graphicsLayer {
+                    val info = state.layoutInfo
+                    val it = info.visibleItemsInfo.firstOrNull { v -> v.index == i }
+                    if (it != null) {
+                        val end = info.viewportEndOffset.toFloat(); val start = info.viewportStartOffset.toFloat()
+                        val right = ((it.offset + it.size - end) / it.size).coerceIn(0f, 1f)
+                        val left = ((start - it.offset) / it.size).coerceIn(0f, 1f)
+                        cameraDistance = 8f * density
+                        when {
+                            right > 0f -> { transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f); rotationY = -62f * right; alpha = 1f - 0.4f * right }
+                            left > 0f -> { transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f); rotationY = 62f * left; alpha = 1f - 0.4f * left }
+                            else -> { rotationY = 0f; alpha = 1f }
+                        }
+                    }
+                }.clip(RoundedCornerShape(12.dp)).clickable { Nav.openNovel(n.sourceId, n.path, n.title, n.cover) }) {
+                    Cover(n.cover, n.title, Modifier.fillMaxWidth(), corner = 12)
+                    Text(n.title.uppercase(), Modifier.padding(top = 5.dp), style = SkType.Strap.copy(fontSize = 9.sp, letterSpacing = 1.sp),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
 }

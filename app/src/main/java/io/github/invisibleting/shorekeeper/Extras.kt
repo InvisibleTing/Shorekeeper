@@ -48,6 +48,9 @@ object Live {
     var on by mutableStateOf(Prefs.getString("liveBg", "1") == "1")
     var tilt by mutableStateOf(Prefs.getString("liveTilt", "1") == "1")
     var haptics by mutableStateOf(Prefs.getString("haptics", "1") == "1")
+    /** Cristal líquido real (Android 13+). */
+    var liquid by mutableStateOf(Prefs.getString("liquidGlass", "1") == "1")
+    fun putLiquid(v: Boolean) { liquid = v; Prefs.setString("liquidGlass", if (v) "1" else "0") }
     fun putOn(v: Boolean) { on = v; Prefs.setString("liveBg", if (v) "1" else "0") }
     fun putTilt(v: Boolean) { tilt = v; Prefs.setString("liveTilt", if (v) "1" else "0") }
     fun putHaptics(v: Boolean) { haptics = v; Prefs.setString("haptics", if (v) "1" else "0") }
