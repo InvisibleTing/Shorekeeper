@@ -184,7 +184,7 @@ fun BrowserScreen(start: String) {
                 override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) { url = u; if (!editing) typed = u }
                 override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { url = u; canBack = view.canGoBack(); if (!editing) typed = u }
                 override fun onPageFinished(view: WebView, u: String) {
-                    if (Prefs.getString("browserTr", "1") == "1") view.evaluateJavascript(PAGE_TRANSLATE_JS, null)
+                    if (Prefs.getString("browserTr", "1") == "1") { trState = L("Traduciendo con Google…", "Translating with Google…"); view.evaluateJavascript(googleJs(), null) }
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -192,6 +192,7 @@ fun BrowserScreen(start: String) {
                 override fun onReceivedTitle(view: WebView, t: String?) { title = t.orEmpty() }
             }
             addJavascriptInterface(TranslateBridge(this, scope) { trState = it }, "SK")
+            addJavascriptInterface(GoogleBridge(this) { trState = it }, "SKGT")
             loadUrl(start)
         }
     }
@@ -225,7 +226,8 @@ fun BrowserScreen(start: String) {
                 androidx.compose.material3.TextButton(onClick = {
                     translate = !translate
                     Prefs.setString("browserTr", if (translate) "1" else "0")
-                    if (translate) web.evaluateJavascript(PAGE_TRANSLATE_JS, null) else web.reload()
+                    if (translate) { trState = L("Traduciendo con Google…", "Translating with Google…"); web.evaluateJavascript(googleJs(), null) }
+                    else web.evaluateJavascript(GOOGLE_OFF_JS) { web.reload() }
                 }) {
                     Text(if (translate) "文→" + Prefs.targetLang.uppercase() else L("Traducir", "Translate"),
                         color = if (translate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -254,7 +256,76 @@ fun BrowserScreen(start: String) {
 
 
 
-/** Traduce el texto visible de la página con el mismo traductor de la app (Google, con respaldo de Microsoft). */
+/** Traductor web de Google (el mismo de Chrome y de Quetzal). Si el sitio lo bloquea, se usa el de la app. */
+class GoogleBridge(private val web: WebView, private val status: (String) -> Unit) {
+    @android.webkit.JavascriptInterface
+    fun ok() { web.post { status("") } }
+    @android.webkit.JavascriptInterface
+    fun failed() {
+        web.post {
+            ErrorLog.note("Navegador: traducir", "Google no cargó en " + (web.url ?: ""))
+            status(L("Este sitio bloquea a Google; traduzco con el traductor de la app…", "This site blocks Google; using the app translator…"))
+            web.evaluateJavascript(PAGE_TRANSLATE_JS, null)
+        }
+    }
+}
+
+private fun googleJs() = GOOGLE_TRANSLATE_JS.replace("%LANG%", Prefs.targetLang)
+
+/** Pone la cookie googtrans y carga el widget de Google, oculto; Google traduce la página y lo que se cargue después. */
+private const val GOOGLE_TRANSLATE_JS = """
+(function(){
+ var L = '%LANG%';
+ function cookie(v, exp){
+  var e = exp ? ';expires=Thu, 01 Jan 1970 00:00:00 GMT' : '';
+  document.cookie = 'googtrans=' + v + ';path=/' + e;
+  var h = location.hostname.split('.');
+  for (var i = 0; i < h.length - 1; i++) document.cookie = 'googtrans=' + v + ';path=/;domain=.' + h.slice(i).join('.') + e;
+ }
+ function apply(){
+  var s = document.querySelector('select.goog-te-combo');
+  if (!s || !s.options.length) return false;
+  if (s.value !== L) { s.value = L; s.dispatchEvent(new Event('change')); }
+  return true;
+ }
+ cookie('/auto/' + L, false);
+ if (window.__skgt) { apply(); return; }
+ window.__skgt = true;
+ var fin = false;
+ function end(good){ if (fin) return; fin = true; if (good) SKGT.ok(); else SKGT.failed(); }
+ var st = document.createElement('style');
+ st.textContent = 'iframe.skiptranslate,.skiptranslate>iframe,.goog-te-banner-frame,#goog-gt-tt,.goog-te-balloon-frame,.goog-tooltip,.goog-te-spinner-pos,'
+  + '.VIpgJd-ZVi9od-ORHb-OEVmcd,.VIpgJd-ZVi9od-aZ2wEe-wOHMyf,.VIpgJd-yAWNEb-L7lbkb,#sk_gt{display:none!important}'
+  + 'body{top:0!important}font{background:none!important;box-shadow:none!important}';
+ (document.head || document.documentElement).appendChild(st);
+ var d = document.createElement('div'); d.id = 'sk_gt'; document.body.appendChild(d);
+ window.__skgtInit = function(){
+  try { new google.translate.TranslateElement({pageLanguage: 'auto', autoDisplay: false}, 'sk_gt'); } catch (e) { end(false); return; }
+  var n = 0, iv = setInterval(function(){
+   apply();
+   if (/translated-(ltr|rtl)/.test(document.documentElement.className)) { clearInterval(iv); end(true); }
+   else if (++n > 60) { clearInterval(iv); end(false); }
+  }, 250);
+ };
+ var s = document.createElement('script');
+ s.src = 'https://translate.google.com/translate_a/element.js?cb=__skgtInit';
+ s.onerror = function(){ end(false); };
+ (document.head || document.documentElement).appendChild(s);
+ setTimeout(function(){ if (!(window.google && window.google.translate)) end(false); }, 12000);
+})();
+"""
+
+/** Quita la cookie de Google para que la página vuelva al idioma original al recargar. */
+private const val GOOGLE_OFF_JS = """
+(function(){
+ var e = ';expires=Thu, 01 Jan 1970 00:00:00 GMT';
+ document.cookie = 'googtrans=;path=/' + e;
+ var h = location.hostname.split('.');
+ for (var i = 0; i < h.length - 1; i++) document.cookie = 'googtrans=;path=/;domain=.' + h.slice(i).join('.') + e;
+})();
+"""
+
+/** Respaldo: traduce el texto visible de la página con el mismo traductor de la app (Google, con respaldo de Microsoft). */
 class TranslateBridge(private val web: WebView, private val scope: kotlinx.coroutines.CoroutineScope, private val status: (String) -> Unit) {
     @android.webkit.JavascriptInterface
     fun translate(id: Int, json: String) {
