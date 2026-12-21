@@ -400,3 +400,34 @@ fun Modifier.pressRipple(p: PressState): Modifier {
             style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx() + 2.dp.toPx() * (1f - rp)))
     }
 }
+
+// ── Lo abierto hace poco (para Explorar) ──
+
+class RecentNovel(val sourceId: String, val path: String, val title: String, val cover: String?)
+
+object Recents {
+    var novels by mutableStateOf(loadNovels()); private set
+    var sites by mutableStateOf(Prefs.getString("recentSites", "").split('\n').filter { it.isNotBlank() }); private set
+
+    private fun loadNovels(): List<RecentNovel> = try {
+        val a = org.json.JSONArray(Prefs.getString("recentNovels", "[]"))
+        List(a.length()) { i -> a.getJSONObject(i).let { RecentNovel(it.getString("s"), it.getString("p"), it.optString("t"), it.optString("c").ifBlank { null }) } }
+    } catch (_: Exception) { emptyList() }
+
+    fun addNovel(sourceId: String, path: String, title: String, cover: String?) {
+        if (title.isBlank() || sourceId == "local") return
+        val list = (listOf(RecentNovel(sourceId, path, title, cover)) + novels.filter { !(it.sourceId == sourceId && it.path == path) }).take(12)
+        novels = list
+        val a = org.json.JSONArray()
+        for (n in list) a.put(JSONObject().put("s", n.sourceId).put("p", n.path).put("t", n.title).put("c", n.cover ?: ""))
+        Prefs.setString("recentNovels", a.toString())
+    }
+
+    fun addSite(host: String) {
+        if (host.isBlank()) return
+        val list = (listOf(host) + sites.filter { it != host }).take(10)
+        if (list == sites) return
+        sites = list
+        Prefs.setString("recentSites", list.joinToString("\n"))
+    }
+}

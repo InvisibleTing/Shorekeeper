@@ -231,7 +231,7 @@ fun LibraryScreen() {
             } else {
                 if (recent.isNotEmpty() && filter == "all" && query.isBlank() && category.isEmpty())
                     item(span = { GridItemSpan(maxLineSpan) }, key = "carrusel") { RecentCarousel(recent) }
-                if (all.size >= 4 && filter == "all" && query.isBlank() && category.isEmpty())
+                if (all.size >= 8 && filter == "all" && query.isBlank() && category.isEmpty())
                     item(span = { GridItemSpan(maxLineSpan) }, key = "estante") {
                         CurvedShelf(L("Recién añadidas", "Recently added"), L("A tu colección", "To your collection"),
                             all.sortedByDescending { it.addedAt }.take(12))
@@ -403,19 +403,19 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
 private fun GlassFolder(label: String, novels: List<LibNovel>, selected: Boolean, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val lift by animateFloatAsState(if (selected) 1f else 0f, Fluid.bouncy(), label = "carpeta")
-    Box(Modifier.width(138.dp).height(124.dp).clickable(interactionSource = null, indication = null) { Haptics.tick(ctx); onClick() }) {
+    Box(Modifier.width(156.dp).height(142.dp).clickable(interactionSource = null, indication = null) { Haptics.tick(ctx); onClick() }) {
         // Portadas que asoman por arriba, abanicadas; al elegir la carpeta suben un poco.
         val shown = novels.take(3)
         val mid = (shown.size - 1) / 2f
         shown.forEachIndexed { i, n ->
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).width(54.dp)
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).width(64.dp)
                 .graphicsLayer {
                     rotationZ = (i - mid) * 10f * (1f + 0.3f * lift)
-                    translationX = (i - mid) * 30f * density
+                    translationX = (i - mid) * 36f * density
                     translationY = ((kotlin.math.abs(i - mid)) * 6f - 10f * lift) * density
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
                 }) {
-                Cover(n.cover, n.title, Modifier.fillMaxWidth(), corner = 6)
+                Cover(n.cover, n.title, Modifier.fillMaxWidth(), corner = 7, label = false)
             }
         }
         // El frente de la carpeta

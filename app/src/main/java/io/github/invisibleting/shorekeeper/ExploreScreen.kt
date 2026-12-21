@@ -1,6 +1,7 @@
 package io.github.invisibleting.shorekeeper
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -132,6 +133,8 @@ fun ExploreScreen() {
                     Nav.go(Screen.RulesManager) }
             }
         }
+        // Lo que abriste hace poco: novelas y sitios.
+        item { RecentBlock() }
         if (pinned.isNotEmpty()) {
             item { SectionTitle(L("Fijadas", "Pinned")) }
             items(pinned, key = { "p" + it.id }) { SourceRow(it) }
@@ -613,6 +616,49 @@ fun SourceListScreen() {
                 item { SectionTitle(L("Reglas incluidas (de lightnovel-crawler)", "Built-in rules (from lightnovel-crawler)") + " · ${rules.size}") }
                 items(rules, key = { it.id }) { SourceRow(it) }
 
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun RecentBlock() {
+    val novels = Recents.novels
+    val sites = Recents.sites
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        Strapline(L("Visto hace poco", "Seen lately"))
+        Text(L("Abiertas recientemente", "Recently opened"), style = MaterialTheme.typography.headlineSmall)
+        Gap(10)
+        if (novels.isEmpty() && sites.isEmpty()) {
+            Text(L("Aquí aparecerán las novelas y los sitios que abras.", "Novels and sites you open will show up here."),
+                Modifier.padding(horizontal = 16.dp).glass(18).padding(16.dp), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = Garamond),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            return@Column
+        }
+        if (novels.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.fillMaxWidth()) {
+            items(novels.size, key = { novels[it].sourceId + novels[it].path }) { i ->
+                val n = novels[i]
+                Column(Modifier.width(104.dp).clip(RoundedCornerShape(12.dp)).clickable { Nav.openNovel(n.sourceId, n.path, n.title, n.cover) }) {
+                    Cover(n.cover, n.title, Modifier.fillMaxWidth(), corner = 12)
+                    Text(n.title.uppercase(), Modifier.padding(top = 5.dp), style = SkType.Strap.copy(fontSize = 9.sp, letterSpacing = 1.sp),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (sites.isNotEmpty()) {
+            Gap(12)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (h in sites) {
+                    val ps = rememberPress()
+                    Row(Modifier.pressSwell(ps).glass(18).pressRipple(ps).clickable { Nav.go(Screen.Browser("https://$h/")) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        SourceIcon("https://$h/favicon.ico", h, 20)
+                        HGap(8)
+                        Text(h, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                }
             }
         }
     }

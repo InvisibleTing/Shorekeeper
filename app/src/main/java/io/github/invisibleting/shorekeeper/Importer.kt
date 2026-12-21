@@ -15,7 +15,22 @@ import java.util.zip.ZipInputStream
 object FolderSync {
     @Volatile private var running = false
 
+    private fun norm(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
+
+    /** ¿Ya hay en la biblioteca otra novela con el mismo título? */
+    fun hasTwin(n: LibNovel): Boolean = Library.novels.values.any { it.key != n.key && it.inLibrary && norm(it.title) == norm(n.title) && norm(n.title).isNotEmpty() }
+
+    /** Una sola vez: quita los duplicados que entraron desde la carpeta en la versión 0.3.4 a 0.9.0. */
+    fun cleanOldTwins() {
+        if (Prefs.getString("dedupe1", "") == "1") return
+        Prefs.setString("dedupe1", "1")
+        for (n in Library.novels.values.toList()) if (n.inLibrary && n.sourceId == "local" && n.path.startsWith("epub:") &&
+            Library.novels.values.any { it.key != n.key && it.inLibrary && it.sourceId != "local" && norm(it.title) == norm(n.title) })
+            Library.setInLibrary(n.key, false)
+    }
+
     fun scan(ctx: Context): Int {
+        cleanOldTwins()
         if (running || !Prefs.getString("folderSync", "1").startsWith("1")) return 0
         running = true
         var n = 0
@@ -34,8 +49,9 @@ object FolderSync {
                     val sig = "$name|$size"
                     if (sig in seen || size <= 0) continue
                     try {
-                        Importer.import(ctx, android.content.ContentUris.withAppendedId(col, id))
-                        n++
+                        val nv = Importer.import(ctx, android.content.ContentUris.withAppendedId(col, id))
+                        // Si es una novela que ya tienes (por ejemplo, un EPUB que exportaste), no se duplica.
+                        if (hasTwin(nv)) Library.setInLibrary(nv.key, false) else n++
                     } catch (e: Throwable) { ErrorLog.note("Carpeta Shorekeeper", "$name: ${e.message}") }
                     seen += sig
                 }
@@ -93,6 +109,7 @@ object Importer {
         val author = opf.selectFirst("dc|creator, creator")?.text().orEmpty()
         val summary = opf.selectFirst("dc|description, description")?.text()?.let { Jsoup.parse(it).text() }.orEmpty()
         val manifest = opf.select("manifest > item").associate { it.attr("id") to (it.attr("href") to it.attr("media-type")) }
+        val navIds = opf.select("manifest > item[properties~=nav]").map { it.attr("id") }.toSet()
 
         // Títulos desde el índice (toc.ncx o nav.xhtml) cuando existen.
         val tocTitles = HashMap<String, String>()
@@ -111,10 +128,12 @@ object Importer {
         val chapters = ArrayList<ChapterState>()
         var coverBytes: ByteArray? = null
         val coverId = opf.selectFirst("meta[name=cover]")?.attr("content")
-        (manifest[coverId] ?: manifest.values.firstOrNull { it.second.startsWith("image/") && it.first.contains("cover", true) })?.let {
+        val cover3 = opf.selectFirst("manifest > item[properties~=cover-image]")?.attr("id")
+        (manifest[coverId] ?: manifest[cover3] ?: manifest.values.firstOrNull { it.second.startsWith("image/") && it.first.contains("cover", true) })?.let {
             coverBytes = files[resolve(opfPath, it.first)]
         }
         for (ref in opf.select("spine > itemref")) {
+            if (ref.attr("idref") in navIds) continue
             val (href, type) = manifest[ref.attr("idref")] ?: continue
             if (!type.contains("html")) continue
             val p = resolve(opfPath, href)
@@ -123,6 +142,10 @@ object Importer {
             val paras = htmlToParagraphs(doc.body()?.html().orEmpty(), "").filter { !it.startsWith(IMG) }
             if (paras.isEmpty() || paras.sumOf { it.length } < 40) continue
             val chTitle = tocTitles[p] ?: doc.selectFirst("h1, h2, h3, title")?.text()?.ifBlank { null } ?: "${chapters.size + 1}"
+            // Páginas que no son capítulos: portada, índice, sinopsis o una lista de enlaces.
+            if (NOT_CHAPTER.matches(chTitle.trim())) continue
+            val links = doc.select("a[href]")
+            if (links.size >= 5 && links.sumOf { it.text().length } > 0.6 * paras.sumOf { it.length }) continue
             val path = "local:$p"
             Library.saveText(key, path, paras)
             chapters += ChapterState(chTitle, path, downloaded = true)
@@ -135,6 +158,7 @@ object Importer {
         return finish(key, "epub:" + sha(fileName + files.size), title, author, summary, cover, chapters)
     }
 
+    private val NOT_CHAPTER = Regex("(?i)(índice|indice|index|contents|table of contents|tabla de contenidos?|toc|portada|cover|title page|página de título|sinopsis|synopsis|resumen|目录|目錄)")
     private val CHAPTER_LINE = Regex("^\\s*(chapter|cap[ií]tulo|cap\\.|第.{1,8}[章回节節]|episode|parte|part)(\\s|\\d|[:.\\-–—]|$).{0,80}$", RegexOption.IGNORE_CASE)
 
     private fun importTxt(ctx: Context, uri: Uri, fileName: String): LibNovel {

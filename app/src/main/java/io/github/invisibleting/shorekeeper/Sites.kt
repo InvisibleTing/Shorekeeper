@@ -186,6 +186,7 @@ fun BrowserScreen(start: String) {
                 override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) { url = u; if (!editing) typed = u }
                 override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { url = u; canBack = view.canGoBack(); if (!editing) typed = u }
                 override fun onPageFinished(view: WebView, u: String) {
+                    try { java.net.URI(u).host?.removePrefix("www.")?.let { Recents.addSite(it) } } catch (_: Exception) { }
                     if (Prefs.getString("browserTr", "1") == "1") { trState = L("Traduciendo con Google…", "Translating with Google…"); view.evaluateJavascript(googleJs(), null) }
                 }
             }

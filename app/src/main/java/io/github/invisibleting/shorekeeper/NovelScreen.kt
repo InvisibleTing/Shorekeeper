@@ -114,6 +114,10 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
         Library.clearNew(key)
     }
 
+    LaunchedEffect(key, Library.novels[key]?.title) {
+        val nn = Library.novels[key]
+        Recents.addNovel(sourceId, path, nn?.title ?: title0, nn?.cover ?: cover0)
+    }
     val chapters = remember(key, version, Library.novels[key]) { Library.chapters(key) }
     val n = Library.novels[key]
     val title = n?.title ?: title0

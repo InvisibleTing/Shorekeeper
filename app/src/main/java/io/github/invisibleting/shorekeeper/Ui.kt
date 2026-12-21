@@ -127,13 +127,13 @@ fun langName(code: String): String = when (code.lowercase()) {
 // ── Componentes ──
 
 @Composable
-fun Cover(url: String?, title: String, modifier: Modifier = Modifier, corner: Int = 10) {
+fun Cover(url: String?, title: String, modifier: Modifier = Modifier, corner: Int = 10, label: Boolean = true) {
     val ctx = LocalContext.current
     Box(
         modifier.aspectRatio(0.7f).clip(RoundedCornerShape(corner.dp))
             .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceVariant)))
     ) {
-        Text(
+        if (label) Text(
             title, Modifier.align(Alignment.Center).padding(8.dp), maxLines = 4, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
