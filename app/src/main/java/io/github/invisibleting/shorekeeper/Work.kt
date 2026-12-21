@@ -411,6 +411,36 @@ object Exporter {
                 }.awaitAll()
             }
 
+            // Fase 1b: los que fallaron se reintentan al final, uno por uno y con calma
+            // (casi siempre fallan porque el sitio frenó por pedir muchos a la vez).
+            val failedIdx = range.indices.filter { results[it] != null && texts[it] == null }
+            if (failedIdx.isNotEmpty()) {
+                pr.phase(L("Reintentando ${failedIdx.size} capítulos que fallaron, uno por uno…", "Retrying ${failedIdx.size} failed chapters one by one…"),
+                    failedIdx.size, if (translate) 0.45f else 0.9f, if (translate) 0.48f else 0.93f)
+                withContext(Dispatchers.IO) {
+                    for (k in failedIdx) {
+                        val c = chs[range[k]]
+                        val t0 = System.currentTimeMillis()
+                        for (round in 0 until 3) {
+                            delay(4000L * (round + 1))
+                            try {
+                                val p = fetchChapter(n, c.path, true) { a2, why ->
+                                    pr.note(c.path, "↻ " + L("«${c.name}»: ", "\"${c.name}\": ") + why.take(70))
+                                }.filter { !it.startsWith(IMG) }
+                                texts[k] = p; results[k] = null
+                                synchronized(failed) { failed.remove(c.name) }
+                                break
+                            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                results[k] = Chapter(c.name, listOf(L("[No se pudo obtener este capítulo: ", "[Could not get this chapter: ") + e.message + "]"))
+                                ErrorLog.note("Exportar ${n.title}", "${c.name}: ${e.message}")
+                            }
+                        }
+                        pr.clear(c.path)
+                        pr.step(c.name, System.currentTimeMillis() - t0)
+                    }
+                }
+            }
+
             // Fase 2: traducción (usa las traducciones ya guardadas).
             if (translate) {
                 val toTranslate = texts.keys.filter { Library.loadTranslation(n.key, chs[range[it]].path, lang) == null }
@@ -474,7 +504,8 @@ object Exporter {
             }
             L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + "$name.$format" +
                 L(" · tardó ", " · took ") + fmtTime(System.currentTimeMillis() - t.startedAt) +
-                (if (failed.isNotEmpty()) "\n" + L("Capítulos con error: ", "Failed chapters: ") + failed.size + "\n" + failed.take(8).joinToString("\n") else "")
+                (if (failed.isNotEmpty()) "\n" + L("Capítulos con error: ", "Failed chapters: ") + failed.size + "\n" + failed.take(8).joinToString("\n") +
+                    "\n" + L("Vuelve a exportar: solo se intentan los que faltan.", "Export again: only the missing ones are retried.") else "")
         }
 }
 
