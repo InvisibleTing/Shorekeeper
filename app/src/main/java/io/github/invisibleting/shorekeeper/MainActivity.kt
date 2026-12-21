@@ -19,6 +19,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material3.IconButton
 import io.github.invisibleting.shorekeeper.glass.backdrop.drawBackdrop
 import io.github.invisibleting.shorekeeper.glass.backdrop.effects.blur
 import io.github.invisibleting.shorekeeper.glass.backdrop.effects.lens
@@ -348,11 +350,11 @@ fun FloatingNav(pos: Float, modifier: Modifier = Modifier, onSelect: (Int) -> Un
         val cellPx = with(androidx.compose.ui.platform.LocalDensity.current) { cell.toPx() }
         val at = (drag ?: pos).coerceIn(0f, 4f)
         val dragMod = Modifier.pointerInput(Unit) {
-            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
-                onDragStart = { o -> drag = (o.x / cellPx - 0.5f).coerceIn(0f, 4f) },
-                onHorizontalDragEnd = { drag?.let { onSelect(kotlin.math.round(it).toInt()) }; drag = null },
-                onHorizontalDragCancel = { drag = null },
-            ) { _, dx ->
+            detectHorizontalDragGestures(
+                onDragStart = { o: androidx.compose.ui.geometry.Offset -> drag = (o.x / cellPx - 0.5f).coerceIn(0f, 4f) },
+                onDragEnd = { drag?.let { onSelect(kotlin.math.round(it).toInt()) }; drag = null },
+                onDragCancel = { drag = null },
+            ) { _, dx: Float ->
                 val before = drag ?: return@detectHorizontalDragGestures
                 val now = (before + dx / cellPx).coerceIn(0f, 4f)
                 if (kotlin.math.round(now) != kotlin.math.round(before)) Haptics.tick(ctx)

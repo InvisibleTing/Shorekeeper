@@ -314,7 +314,7 @@ val LocalGlass = androidx.compose.runtime.staticCompositionLocalOf<GlassSlot?> {
 @Composable
 fun GlassScope(content: @Composable () -> Unit) {
     val b = io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.rememberLayerBackdrop()
-    val slot = remember(b) { GlassSlot(b) }
+    val slot = androidx.compose.runtime.remember(b) { GlassSlot(b) }
     androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides slot) { content() }
 }
 
