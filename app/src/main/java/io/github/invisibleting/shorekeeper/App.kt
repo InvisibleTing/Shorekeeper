@@ -20,6 +20,17 @@ class App : Application() {
         ctx = this
         Prefs.init(this)
         ErrorLog.init(this)
+        // Si el cristal líquido falla, se guarda el error y se apaga en vez de cerrar la app.
+        io.github.invisibleting.shorekeeper.glass.backdrop.BackdropErrors.handler = { e ->
+            ErrorLog.record("Cristal líquido", e)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (Live.liquid) {
+                    Live.putLiquid(false)
+                    android.widget.Toast.makeText(this, L("El cristal líquido falló en este teléfono y se apagó", "Liquid glass failed on this phone and was turned off"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         Library.init(this)
         AiTranslator.load()
         Sources.init(this)

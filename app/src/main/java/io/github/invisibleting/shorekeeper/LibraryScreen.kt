@@ -42,6 +42,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -94,30 +96,74 @@ fun LibraryScreen() {
     var menu by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LibNovel?>(null) }
     var importing by remember { mutableStateOf(false) }
+    var importMsg by remember { mutableStateOf("") }
+    var foldersOpen by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf("") }
     var pasting by remember { mutableStateOf(false) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    // Se pueden elegir varios archivos a la vez en el selector de Android.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty() && !importing) {
             importing = true
             scope.launch {
-                try {
-                    val n = withContext(Dispatchers.IO) { Importer.import(ctx, uri) }
-                    toast(ctx, L("Importado: ", "Imported: ") + n.title)
-                } catch (e: Throwable) {
-                    // Cualquier fallo (incluso de memoria) se muestra aquí en vez de cerrar la app.
-                    importError = L("No se pudo importar: ", "Couldn't import: ") + (e.message ?: e.javaClass.simpleName)
-                    ErrorLog.record("Importar", e)
+                var ok = 0; var last = ""
+                val fails = ArrayList<String>()
+                uris.forEachIndexed { i, uri ->
+                    importMsg = if (uris.size > 1) L("Importando ${i + 1} de ${uris.size}…", "Importing ${i + 1} of ${uris.size}…") else ""
+                    try {
+                        val n = withContext(Dispatchers.IO) { Importer.import(ctx, uri) }
+                        ok++; last = n.title
+                    } catch (e: Throwable) {
+                        // Cualquier fallo (incluso de memoria) se muestra aquí en vez de cerrar la app.
+                        fails += (e.message ?: e.javaClass.simpleName)
+                        ErrorLog.record("Importar", e)
+                    }
                 }
-                importing = false
+                if (ok == 1 && fails.isEmpty()) toast(ctx, L("Importado: ", "Imported: ") + last)
+                else if (ok > 0) toast(ctx, L("$ok novelas importadas", "$ok novels imported"))
+                if (fails.isNotEmpty()) importError = L("No se pudo importar: ", "Couldn't import: ") +
+                    (if (fails.size == 1) fails[0] else L("${fails.size} archivos", "${fails.size} files"))
+                importMsg = ""; importing = false
             }
         }
+    }
+
+    // Importar todos los EPUB, PDF y TXT de una carpeta (y sus subcarpetas).
+    fun importFolder(tree: android.net.Uri?) {
+        if (importing) { toast(ctx, L("Espera a que termine la importación", "Wait for the import to finish")); return }
+        importing = true
+        scope.launch {
+            importMsg = L("Buscando novelas en la carpeta…", "Looking for novels in the folder…")
+            val r = withContext(Dispatchers.IO) {
+                // Si la revisión automática de las carpetas sigue en marcha, se espera a que acabe.
+                while (FolderImport.busy) kotlinx.coroutines.delay(300)
+                FolderImport.scan(ctx, tree) { done, total, name ->
+                    importMsg = L("Importando ${done + 1} de $total: ", "Importing ${done + 1} of $total: ") + name
+                }
+            }
+            importMsg = ""; importing = false
+            toast(ctx, when {
+                r.found == 0 && r.failed > 0 -> L("No se pudo abrir la carpeta. Vuelve a elegirla.", "Couldn't open the folder. Choose it again.")
+                r.found == 0 -> L("No hay EPUB, PDF ni TXT en esa carpeta", "No EPUB, PDF or TXT files in that folder")
+                r.added == 0 && r.failed == 0 -> L("No hay novelas nuevas en la carpeta", "No new novels in the folder")
+                else -> L("${r.added} novelas añadidas", "${r.added} novels added") +
+                    (if (r.failed > 0) L(" · ${r.failed} no se pudieron leer", " · ${r.failed} couldn't be read") else "")
+            })
+        }
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) { FolderImport.add(ctx, tree); importFolder(tree) }
     }
 
     // Lo que hay en Descargas/Shorekeeper aparece solo en la biblioteca.
     LaunchedEffect(Unit) {
         val n = withContext(Dispatchers.IO) { FolderSync.scan(ctx) }
         if (n > 0) toast(ctx, L("$n archivos de la carpeta Shorekeeper añadidos", "$n files from the Shorekeeper folder added"))
+        // Lo nuevo en las carpetas de novelas que elegiste también entra solo.
+        if (FolderImport.folders().isNotEmpty() && !importing) {
+            val r = withContext(Dispatchers.IO) { FolderImport.scan(ctx) }
+            if (r.added > 0) toast(ctx, L("${r.added} novelas nuevas de tus carpetas", "${r.added} new novels from your folders"))
+        }
     }
     val all = Library.novels.values.filter { it.inLibrary }
     val list = all
@@ -186,9 +232,19 @@ fun LibraryScreen() {
                         DropdownMenuItem(text = { Text(L("Pegar texto para leer o escuchar", "Paste text to read or listen")) }, onClick = {
                             menu = false; pasting = true
                         })
-                        DropdownMenuItem(text = { Text(L("Importar EPUB, TXT o PDF", "Import EPUB, TXT or PDF")) }, onClick = {
+                        DropdownMenuItem(text = { Text(L("Importar archivos (EPUB, TXT o PDF)", "Import files (EPUB, TXT or PDF)")) }, onClick = {
                             menu = false; picker.launch(arrayOf("application/epub+zip", "text/plain", "application/pdf", "application/octet-stream"))
                         })
+                        DropdownMenuItem(text = { Text(L("Importar una carpeta de novelas", "Import a folder of novels")) }, onClick = {
+                            menu = false
+                            try { folderPicker.launch(null) } catch (e: Exception) {
+                                importError = L("Este teléfono no tiene selector de carpetas", "This phone has no folder picker")
+                                ErrorLog.record("Elegir carpeta", e)
+                            }
+                        })
+                        if (FolderImport.folders().isNotEmpty()) DropdownMenuItem(
+                            text = { Text(L("Mis carpetas de novelas (${FolderImport.folders().size})", "My novel folders (${FolderImport.folders().size})")) },
+                            onClick = { menu = false; foldersOpen = true })
                     }
                 }
                       }
@@ -216,7 +272,7 @@ fun LibraryScreen() {
                     }
                 }
             }
-            if (importing) item(span = { GridItemSpan(maxLineSpan) }) { Loading(L("Importando…", "Importing…")) }
+            if (importing) item(span = { GridItemSpan(maxLineSpan) }) { Loading(importMsg.ifBlank { L("Importando…", "Importing…") }) }
             if (importError.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) { ErrorBox(importError) { importError = "" } }
             if (list.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -264,6 +320,39 @@ fun LibraryScreen() {
     }
 
     selected?.let { n -> NovelOptionsDialog(n) { selected = null } }
+    if (foldersOpen) {
+        var folders by remember { mutableStateOf(FolderImport.folders()) }
+        AlertDialog(
+            onDismissRequest = { foldersOpen = false },
+            title = { Text(L("Carpetas de novelas", "Novel folders")) },
+            text = {
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    Text(L("Los EPUB, PDF y TXT nuevos que pongas en estas carpetas aparecen solos al abrir la Biblioteca.",
+                        "New EPUB, PDF and TXT files you put in these folders appear when you open the Library."),
+                        style = MaterialTheme.typography.bodySmall)
+                    Gap(8)
+                    if (folders.isEmpty()) Text(L("No hay carpetas.", "No folders."))
+                    for (f in folders) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(FolderImport.label(f), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                            TextButton(onClick = { foldersOpen = false; importFolder(f) }) { Text(L("Revisar", "Scan")) }
+                            TextButton(onClick = { FolderImport.remove(ctx, f); folders = FolderImport.folders() }) { Text(L("Quitar", "Remove")) }
+                        }
+                    }
+                    Gap(4)
+                    Text(L("Quitar una carpeta no borra las novelas que ya importaste.", "Removing a folder doesn't delete novels already imported."),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    foldersOpen = false
+                    try { folderPicker.launch(null) } catch (e: Exception) { ErrorLog.record("Elegir carpeta", e) }
+                }) { Text(L("Añadir carpeta", "Add folder")) }
+            },
+            dismissButton = { TextButton(onClick = { foldersOpen = false }) { Text(L("Cerrar", "Close")) } },
+        )
+    }
     if (pasting) {
         var title by remember { mutableStateOf("") }
         var text by remember { mutableStateOf("") }

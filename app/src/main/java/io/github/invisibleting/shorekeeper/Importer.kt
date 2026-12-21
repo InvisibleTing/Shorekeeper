@@ -62,6 +62,121 @@ object FolderSync {
     }
 }
 
+/**
+ * Carpetas del teléfono (o de la tarjeta SD) que el usuario eligió en el selector de Android.
+ * Se importan los EPUB, PDF y TXT que contienen (también en subcarpetas) y, cada vez que se abre
+ * la Biblioteca, se añaden solos los archivos nuevos. Cada archivo entra una sola vez; si cambia
+ * de tamaño, se vuelve a importar.
+ */
+object FolderImport {
+    private const val KEY = "importFolders"
+    private const val SEEN = "importFolderSeen"
+    @Volatile private var running = false
+    val busy: Boolean get() = running
+
+    class Result(val added: Int, val skipped: Int, val failed: Int, val found: Int)
+
+    fun folders(): List<Uri> = Prefs.getString(KEY, "").split('\n').filter { it.isNotBlank() }.map { Uri.parse(it) }
+
+    /** Nombre legible de la carpeta: «Novelas/Xianxia», o «SD · Novelas» si está en la tarjeta. */
+    fun label(uri: Uri): String {
+        val id = try { android.provider.DocumentsContract.getTreeDocumentId(uri) } catch (_: Exception) { return uri.toString() }
+        val vol = id.substringBefore(':', "")
+        val path = id.substringAfter(':', id).trim('/')
+        val name = path.ifBlank { L("Almacenamiento", "Storage") }
+        return if (vol.isEmpty() || vol == "primary" || vol == "home") name else "SD · $name"
+    }
+
+    fun add(ctx: Context, uri: Uri) {
+        try {
+            ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: Exception) { ErrorLog.record("Guardar permiso de carpeta", e) }
+        val list = folders().map { it.toString() }
+        if (uri.toString() !in list) Prefs.setString(KEY, (list + uri.toString()).joinToString("\n"))
+    }
+
+    fun remove(ctx: Context, uri: Uri) {
+        try {
+            ctx.contentResolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) { }
+        Prefs.setString(KEY, folders().map { it.toString() }.filter { it != uri.toString() }.joinToString("\n"))
+        // Se olvida lo visto de esa carpeta: si se vuelve a añadir, se revisa entera.
+        Prefs.setString(SEEN, Prefs.getString(SEEN, "").split('\n').filter { it.isNotBlank() && !it.startsWith(uri.toString() + "|") }.joinToString("\n"))
+    }
+
+    private class Doc(val uri: Uri, val name: String, val size: Long, val docId: String)
+
+    /** Busca los EPUB, PDF y TXT de la carpeta y sus subcarpetas (hasta 8 niveles). */
+    private fun list(ctx: Context, tree: Uri): List<Doc> {
+        val out = ArrayList<Doc>()
+        val proj = arrayOf(
+            android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+            android.provider.DocumentsContract.Document.COLUMN_SIZE,
+        )
+        fun walk(parentId: String, depth: Int) {
+            if (depth > 8 || out.size >= 3000) return
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+            ctx.contentResolver.query(children, proj, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    val mime = c.getString(2) ?: ""
+                    if (name.startsWith(".")) continue
+                    if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) { walk(id, depth + 1); continue }
+                    val low = name.lowercase()
+                    if (!(low.endsWith(".epub") || low.endsWith(".pdf") || low.endsWith(".txt"))) continue
+                    if (low.contains("para traducir")) continue
+                    val size = if (c.isNull(3)) 0L else c.getLong(3)
+                    out += Doc(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id), name, size, id)
+                }
+            }
+        }
+        walk(android.provider.DocumentsContract.getTreeDocumentId(tree), 0)
+        return out.sortedBy { it.name.lowercase() }
+    }
+
+    /**
+     * Importa lo nuevo de [only] (o de todas las carpetas guardadas).
+     * [progress] recibe (hechos, total, nombre del archivo).
+     */
+    fun scan(ctx: Context, only: Uri? = null, progress: (Int, Int, String) -> Unit = { _, _, _ -> }): Result {
+        if (running) return Result(0, 0, 0, 0)
+        running = true
+        var added = 0; var skipped = 0; var failed = 0; var found = 0
+        try {
+            val seen = Prefs.getString(SEEN, "").split('\n').filter { it.isNotBlank() }.toMutableSet()
+            for (tree in (if (only != null) listOf(only) else folders())) {
+                val docs = try { list(ctx, tree) } catch (e: Exception) {
+                    // Sin permiso (la carpeta se borró o se movió): se anota y se sigue con las demás.
+                    ErrorLog.note("Carpeta de novelas", "${label(tree)}: ${e.message}"); failed++; continue
+                }
+                found += docs.size
+                val todo = docs.filter { "$tree|${it.docId}|${it.size}" !in seen }
+                skipped += docs.size - todo.size
+                todo.forEachIndexed { i, d ->
+                    progress(i, todo.size, d.name)
+                    try {
+                        val nv = Importer.import(ctx, d.uri)
+                        // Si ya la tienes (por ejemplo, la descargaste desde un sitio), no se duplica.
+                        if (FolderSync.hasTwin(nv)) { Library.setInLibrary(nv.key, false); skipped++ } else added++
+                        seen += "$tree|${d.docId}|${d.size}"
+                    } catch (e: Throwable) {
+                        failed++
+                        ErrorLog.note("Carpeta de novelas", "${d.name}: ${e.message ?: e.javaClass.simpleName}")
+                        // Uno que no se pudo leer no se reintenta en cada apertura (sí si cambia de tamaño).
+                        seen += "$tree|${d.docId}|${d.size}"
+                    }
+                    Prefs.setString(SEEN, seen.joinToString("\n"))
+                }
+            }
+            Prefs.setString(SEEN, seen.joinToString("\n"))
+        } catch (e: Throwable) { ErrorLog.record("Importar carpeta", e) } finally { running = false }
+        return Result(added, skipped, failed, found)
+    }
+}
+
 /** Importa EPUB o TXT del teléfono como novelas locales (todo queda guardado para leer sin conexión). */
 object Importer {
     private fun displayName(ctx: Context, uri: Uri): String {

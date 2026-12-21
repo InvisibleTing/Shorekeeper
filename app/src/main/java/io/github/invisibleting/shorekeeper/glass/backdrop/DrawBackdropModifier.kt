@@ -16,6 +16,7 @@ import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -382,11 +383,18 @@ private class DrawBackdropNode(
 
     override fun ContentDrawScope.draw() {
         if (effectScope.update(this, backdropScale)) {
-            updateEffects()
+            // Shorekeeper: observar las lecturas también aquí; si los efectos se saltaron por
+            // no tener tamaño todavía, así se vuelven a calcular cuando cambie algo.
+            observeEffects()
         }
 
         onDrawBehind?.invoke(this)
-        drawBackdropLayer()
+        // Shorekeeper: un fallo al grabar el fondo no debe cerrar la app; se apaga el cristal.
+        try {
+            drawBackdropLayer()
+        } catch (e: Throwable) {
+            BackdropErrors.report(e)
+        }
         onDrawSurface?.invoke(this)
         drawContent()
         onDrawFront?.invoke(this)
@@ -429,7 +437,25 @@ private class DrawBackdropNode(
     private fun updateEffects() {
         if (!isRenderEffectSupported()) return
 
-        effectScope.apply(effects)
+        // Shorekeeper: al conectarse el panel todavía no tiene tamaño (Size.Unspecified) y, con
+        // Compose 1.7, leer su ancho o alto lanza «Size is unspecified» y cierra la app. Se espera
+        // al primer dibujo, que trae el tamaño real.
+        val s = effectScope.size
+        if (s == Size.Unspecified || s.width <= 0f || s.height <= 0f) {
+            graphicsLayer?.renderEffect = null
+            padding = 0f
+            return
+        }
+
+        try {
+            effectScope.apply(effects)
+        } catch (e: Throwable) {
+            // Shorekeeper: si un efecto falla (por ejemplo, un sombreador que el teléfono no
+            // acepta), el panel se queda sin efecto en vez de cerrar la app.
+            effectScope.renderEffect = null
+            effectScope.padding = 0f
+            BackdropErrors.report(e)
+        }
         graphicsLayer?.renderEffect = effectScope.renderEffect
         padding = effectScope.padding
     }
@@ -451,5 +477,17 @@ private class DrawBackdropNode(
         effectScope.reset()
         layoutCoordinates = null
         exportedBackdrop?.layerCoordinates = null
+    }
+}
+
+/**
+ * Shorekeeper: a dónde van los fallos del cristal. La app lo usa para guardar el error y
+ * apagar el cristal líquido en vez de cerrarse.
+ */
+object BackdropErrors {
+    @Volatile var handler: ((Throwable) -> Unit)? = null
+
+    fun report(e: Throwable) {
+        try { handler?.invoke(e) } catch (_: Throwable) { }
     }
 }
