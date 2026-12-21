@@ -85,7 +85,9 @@ object Notifier {
     }
 
     fun stop(ctx: Context) {
-        try { ctx.stopService(Intent(ctx, WorkService::class.java)) } catch (_: Exception) { }
+        // Si el servicio aún no arrancó, no se detiene desde aquí: Android cierra la app si un servicio
+        // en primer plano se para antes de mostrarse. El propio servicio se apaga al ver que no hay trabajo.
+        if (WorkService.started) try { ctx.stopService(Intent(ctx, WorkService::class.java)) } catch (_: Exception) { }
         try { nm(ctx).cancel(ID_PROGRESS) } catch (_: Exception) { }
     }
 
@@ -105,16 +107,36 @@ object Notifier {
 
 /** Servicio en primer plano: mantiene viva la app mientras hay tareas. */
 class WorkService : Service() {
+    companion object { @Volatile var started = false }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val n = Notifier.progressNotification(this, "Shorekeeper", L("Trabajando…", "Working…"), 0f)
+        // Primero siempre se muestra (lo exige Android); después, si ya no hay trabajo, se apaga.
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(Notifier.ID_PROGRESS, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             else startForeground(Notifier.ID_PROGRESS, n)
-        } catch (e: Exception) { ErrorLog.record("WorkService", e); stopSelf() }
+        } catch (e: Exception) {
+            // Por ejemplo, si Android ya agotó el tiempo diario de trabajo en segundo plano: la tarea sigue igual mientras la app esté abierta.
+            ErrorLog.record("WorkService", e)
+        }
+        started = true
+        if (!Work.busy()) finish()
         return START_NOT_STICKY
     }
+
+    private fun finish() {
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
+        stopSelf()
+    }
+
+    /** Android 14+: el tiempo permitido se acabó; se apaga a tiempo en vez de que el sistema cierre la app. */
+    override fun onTimeout(startId: Int) { finish() }
+    /** Android 15+ (mismo aviso, con el tipo de servicio). */
+    fun onTimeout(startId: Int, fgsType: Int) { finish() }
+
+    override fun onDestroy() { started = false; super.onDestroy() }
 }
 
 /** Una tarea larga visible en la pestaña Actividad. */
@@ -317,6 +339,8 @@ object Downloads {
     fun checkNew(keys: List<String>? = null): Task {
         return Work.launch(L("Buscando capítulos nuevos", "Checking for new chapters")) { t ->
             val list = (keys ?: Library.novels.values.filter { it.inLibrary && it.sourceId != "local" }.map { it.key })
+            if (list.isEmpty()) return@launch L("Tus novelas son archivos del teléfono: no tienen capítulos nuevos que buscar en internet.",
+                "Your novels are phone files: there are no new chapters to look for online.")
             var found = 0
             val errors = mutableListOf<String>()
             list.forEachIndexed { i, key ->
