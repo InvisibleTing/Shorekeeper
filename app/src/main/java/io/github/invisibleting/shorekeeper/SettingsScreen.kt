@@ -328,6 +328,12 @@ private fun LibrarySettings() {
     var mb by remember { mutableStateOf(Library.storageMb()) }
     var cats by remember { mutableStateOf(Prefs.categories) }
     SwitchRow(L("Buscar capítulos nuevos al abrir", "Check new chapters on open"), Prefs.checkNewOnOpen) { Prefs.setCheckNewOnOpen(it) }
+    var linkMode by remember { mutableStateOf(LinkedFiles.enabled) }
+    SwitchRow(L("Leer los EPUB desde el archivo original", "Read EPUBs from the original file"), linkMode,
+        L("Como Moon+ Reader: no copia el texto y casi no ocupa espacio. Si mueves o borras el archivo, la novela deja de abrirse. Los PDF y TXT siempre se copian.",
+          "Like Moon+ Reader: the text isn't copied, so it barely uses space. If you move or delete the file, the novel stops opening. PDF and TXT are always copied.")) {
+        linkMode = it; Prefs.setString("importMode", if (it) "link" else "copy")
+    }
     var folder by remember { mutableStateOf(Prefs.getString("folderSync", "1").startsWith("1")) }
     SwitchRow(L("Mostrar los archivos de Descargas/Shorekeeper", "Show files from Downloads/Shorekeeper"), folder,
         L("Los EPUB, PDF y TXT de esa carpeta aparecen en la biblioteca", "EPUB, PDF and TXT files there appear in the library")) {

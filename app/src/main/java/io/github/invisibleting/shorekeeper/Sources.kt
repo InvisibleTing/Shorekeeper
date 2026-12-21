@@ -115,7 +115,8 @@ object LocalSource : NovelSource {
             chapters = Library.chapters(key).map { ChapterRef(it.name, it.path) })
     }
 
-    override suspend fun chapter(path: String): List<String> = error(L("El capítulo no está guardado", "Chapter not saved"))
+    override suspend fun chapter(path: String): List<String> =
+        if (path.startsWith("ref:")) LinkedFiles.read(path) else error(L("El capítulo no está guardado", "Chapter not saved"))
 }
 
 /**

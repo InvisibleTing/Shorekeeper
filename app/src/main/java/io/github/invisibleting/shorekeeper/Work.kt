@@ -259,7 +259,8 @@ suspend fun fetchChapter(n: LibNovel, path: String, save: Boolean, onRetry: ((In
     for (attempt in 0 until 3) {
         try {
             val p = src.chapter(path)
-            if (save) {
+            // Los capítulos enlazados («ref:») se leen del archivo original: nunca se copian.
+            if (save && !path.startsWith("ref:")) {
                 Library.saveText(n.key, path, p)
                 Library.markDownloaded(n.key, path, true)
             }

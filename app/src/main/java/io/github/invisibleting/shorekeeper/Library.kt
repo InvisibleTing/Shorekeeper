@@ -274,7 +274,7 @@ object Library {
 
     private fun chFile(key: String, path: String) = File(File(dir(key), "ch"), sha(path) + ".json")
 
-    fun isDownloaded(key: String, path: String) = chFile(key, path).exists()
+    fun isDownloaded(key: String, path: String) = path.startsWith("ref:") || chFile(key, path).exists()
 
     fun loadText(key: String, path: String): List<String>? = try {
         val f = chFile(key, path)

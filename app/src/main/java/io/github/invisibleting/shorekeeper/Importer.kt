@@ -240,6 +240,9 @@ object Importer {
         }
 
         val key = novelKey("local", "epub:" + sha(fileName + files.size))
+        // Modo «leer desde el archivo original»: no se copia el texto, solo se recuerda dónde está.
+        val link = LinkedFiles.enabled
+        if (link) LinkedFiles.keep(ctx, uri)
         val chapters = ArrayList<ChapterState>()
         var coverBytes: ByteArray? = null
         val coverId = opf.selectFirst("meta[name=cover]")?.attr("content")
@@ -261,8 +264,8 @@ object Importer {
             if (NOT_CHAPTER.matches(chTitle.trim())) continue
             val links = doc.select("a[href]")
             if (links.size >= 5 && links.sumOf { it.text().length } > 0.6 * paras.sumOf { it.length }) continue
-            val path = "local:$p"
-            Library.saveText(key, path, paras)
+            val path = if (link) LinkedFiles.path(uri, p) else "local:$p"
+            if (!link) Library.saveText(key, path, paras)
             chapters += ChapterState(chTitle, path, downloaded = true)
         }
         require(chapters.isNotEmpty()) { L("No encontré capítulos en el EPUB", "No chapters found in the EPUB") }
@@ -359,5 +362,48 @@ object Importer {
         Library.saveChapters(key, chapters)
         Library.setInLibrary(key, true)
         return Library.get(key)!!
+    }
+}
+
+
+/**
+ * Lectura desde el archivo original, como Moon+ Reader: el EPUB no se copia; cada capítulo se lee
+ * del archivo cuando se abre. Ruta de cada capítulo: «ref:<uri del archivo>!<entrada dentro del EPUB>».
+ */
+object LinkedFiles {
+    val enabled: Boolean get() = Prefs.getString("importMode", "link") == "link"
+
+    fun path(uri: Uri, entry: String) = "ref:$uri!$entry"
+
+    /** Pide a Android poder volver a leer el archivo después (sin esto el permiso dura solo esta vez). */
+    fun keep(ctx: Context, uri: Uri) {
+        try { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+    }
+
+    private val cache = object : LinkedHashMap<String, List<String>>(8, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<String>>?) = size > 6
+    }
+
+    fun read(path: String): List<String> {
+        synchronized(cache) { cache[path]?.let { return it } }
+        val rest = path.removePrefix("ref:")
+        val cut = rest.lastIndexOf('!')
+        val uri = Uri.parse(rest.substring(0, cut)); val entry = rest.substring(cut + 1)
+        val bytes = try {
+            App.ctx.contentResolver.openInputStream(uri)!!.use { input ->
+                ZipInputStream(input).use { z ->
+                    var found: ByteArray? = null
+                    while (true) { val e = z.nextEntry ?: break; if (e.name == entry) { found = z.readBytes(); break } }
+                    found
+                }
+            }
+        } catch (e: Exception) {
+            throw IllegalStateException(L("No encuentro el archivo original de esta novela. ¿Lo moviste o lo borraste? Vuelve a importarlo.",
+                "Can't find this novel's original file. Was it moved or deleted? Import it again."), e)
+        } ?: error(L("El capítulo ya no está en el archivo", "Chapter no longer in the file"))
+        val doc = Jsoup.parse(bytes.toString(Charsets.UTF_8))
+        val paras = htmlToParagraphs(doc.body()?.html().orEmpty(), "").filter { !it.startsWith(IMG) }
+        synchronized(cache) { cache[path] = paras }
+        return paras
     }
 }
