@@ -140,10 +140,6 @@ fun LibraryScreen() {
     val heroH = (LocalConfiguration.current.screenHeightDp * 0.42f).dp
     val heroPx = with(density) { heroH.toPx() }
     // Al bajar, la portada se desvanece y el fondo se atenúa (efecto parallax).
-    LaunchedEffect(grid) {
-        snapshotFlow { if (grid.firstVisibleItemIndex > 0) 1f else (grid.firstVisibleItemScrollOffset / heroPx).coerceIn(0f, 1f) }
-            .collect { Hero.lib = it }
-    }
     val recent = all.sortedByDescending { maxOf(it.lastReadAt, it.addedAt) }.take(8)
     val chipColors = FilterChipDefaults.filterChipColors(containerColor = glassColor())
 
@@ -155,9 +151,14 @@ fun LibraryScreen() {
         ) {
             // ── Portada: Shorekeeper grande con el título encima ──
             item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
-                Box(Modifier.fillMaxWidth().height(heroH)) {
-                    Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 6.dp).glass(26).padding(horizontal = 2.dp),
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp)) {
+                    Row(Modifier.fillMaxWidth().glass(24).padding(start = 18.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(L("Biblioteca", "Library"), style = MaterialTheme.typography.headlineSmall)
+                            Text(L("${all.size} novelas", "${all.size} novels"), style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         DayNightButton()
                         IconButton(onClick = { searching = !searching }) { Icon(Icons.Default.Search, L("Buscar", "Search")) }
                         IconButton(onClick = { Downloads.checkNew(); toast(ctx, L("Buscando capítulos nuevos…", "Checking for new chapters…")) }) {
@@ -187,23 +188,14 @@ fun LibraryScreen() {
                     }
                 }
                     }
-                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().graphicsLayer {
-                        val p = Hero.lib
-                        alpha = (1f - p * 1.4f).coerceIn(0f, 1f)
-                        translationY = p * heroPx * 0.35f
-                    }) {
+                    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
                         if (searching) {
                             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().glass(16), singleLine = true,
                                 placeholder = { Text(L("Buscar en la biblioteca", "Search library")) },
                                 shape = RoundedCornerShape(16.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 trailingIcon = { IconButton(onClick = { query = ""; searching = false }) { Icon(Icons.Default.Clear, null) } })
-                        } else {
-                            val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = if (isDark()) 0.7f else 0.25f), Offset(0f, 3f), 14f)
-                            Text(L("Biblioteca", "Library"), style = MaterialTheme.typography.displayMedium.copy(shadow = shadow))
-                            Text(L("${all.size} novelas", "${all.size} novels"), Modifier.padding(start = 4.dp),
-                                style = MaterialTheme.typography.titleSmall.copy(shadow = shadow))
+                            Gap(4)
                         }
-                        Gap(10)
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for ((id, label) in listOf("all" to L("Todas", "All"), "unread" to L("Sin leer", "Unread"),
                                 "new" to L("Con nuevos", "With new"), "downloaded" to L("Descargadas", "Downloaded"))) {
@@ -227,16 +219,10 @@ fun LibraryScreen() {
                         if (all.isEmpty()) L("Busca novelas en Explorar, pega un enlace o importa un EPUB.", "Find novels in Browse, paste a link or import an EPUB.")
                         else L("Prueba con otro filtro.", "Try another filter."),
                     ) {
-                        if (all.isEmpty()) Button(onClick = { Nav.tab = 1 }) { Text(L("Ir a Explorar", "Go to Browse")) }
+                        if (all.isEmpty()) Button(onClick = { Nav.tab = 2 }) { Text(L("Ir a Explorar", "Go to Browse")) }
                     }
                 }
             } else {
-                if (recent.isNotEmpty() && filter == "all" && query.isBlank() && category.isEmpty())
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "carrusel") { RecentCarousel(recent) }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "todas") {
-                    Text(L("Todas tus novelas", "All your novels"), Modifier.fillMaxWidth().padding(top = 6.dp),
-                        style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-                }
                 items(list, key = { it.key }) { n ->
                     Column(Modifier.animateItem().clip(RoundedCornerShape(12.dp)).combinedClickable(
                         onClick = { Nav.openNovel(n.sourceId, n.path, n.title, n.cover) },
@@ -255,10 +241,6 @@ fun LibraryScreen() {
                     }
                 }
             }
-        }
-        SmallFloatingActionButton(onClick = { picker.launch(arrayOf("application/epub+zip", "text/plain", "application/pdf", "application/octet-stream")) },
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = 96.dp)) {
-            Icon(Icons.Default.Add, L("Importar", "Import"))
         }
     }
 

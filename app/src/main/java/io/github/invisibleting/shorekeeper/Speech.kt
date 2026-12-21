@@ -149,6 +149,7 @@ object Speech {
         fallback = false; edgeFails = 0; status = ""
         this.translated = translated
         novelKey = n.key; novelTitle = n.title
+        Prefs.setString("lastListen", n.key); Prefs.setString("lastListenAt", System.currentTimeMillis().toString())
         active = true; playing = true
         job = scope.launch {
             try {

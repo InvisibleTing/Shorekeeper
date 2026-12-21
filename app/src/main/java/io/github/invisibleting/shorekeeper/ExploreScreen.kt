@@ -111,45 +111,32 @@ fun ExploreScreen() {
                     trailingIcon = { if (text.isNotBlank()) TextButton(onClick = { submit() }) { Text(if (text.trim().startsWith("http")) L("Abrir", "Open") else L("Buscar", "Search")) } },
                 )
                 Gap(4)
-                Text(L("Al pegar un enlace funciona con ${Sources.builtinRules.size}+ sitios y la detección automática.",
-                    "Pasted links work with ${Sources.builtinRules.size}+ sites plus auto-detection."),
+                Text(L("Pega un enlace de cualquiera de ${SiteList.all.size} sitios, o de otro: se detecta solo.",
+                    "Paste a link from any of ${SiteList.all.size} sites, or another: it's auto-detected."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Gap()
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { Nav.go(Screen.PluginsManager) }) { Icon(Icons.Default.Add, null); HGap(4); Text(L("Plugins", "Plugins")) }
-                    OutlinedButton(onClick = { Nav.go(Screen.RulesManager) }) { Text(L("Mis reglas", "My rules")) }
-                    OutlinedButton(onClick = { Nav.go(Screen.LinkSites) }) { Text(L("Sitios", "Sites")) }
-                }
             }
         }
         // Cinta de géneros que pasa sola; toca uno para buscarlo en todas tus fuentes.
         item { GenreRibbon() }
+        // Tarjetas: cada lista vive en su propia pantalla.
         item {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(lang.isEmpty(), { lang = "" }, { Text(L("Todos los idiomas", "All languages")) })
-                for (l in langs) FilterChip(lang == l, { lang = if (lang == l) "" else l }, { Text(langName(l)) })
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ExploreCard(L("Plugins", "Plugins"), if (Plugins.installed.isEmpty()) L("Instala fuentes con búsqueda", "Install searchable sources")
+                        else L("${Plugins.installed.size} instalados", "${Plugins.installed.size} installed"), "✦", Modifier.weight(1f)) { Nav.go(Screen.PluginsManager) }
+                    ExploreCard(L("Sitios", "Sites"), L("${SiteList.all.size} · navegador", "${SiteList.all.size} · browser"), "◎", Modifier.weight(1f)) { Nav.go(Screen.LinkSites) }
+                }
+                ExploreCard(L("Fuentes para buscar", "Sources to search"),
+                    L("${sources.size} fuentes · plugins y reglas por idioma", "${sources.size} sources · plugins and rules by language"), "☰", Modifier.fillMaxWidth()) {
+                    Nav.go(Screen.SourceList) }
+                ExploreCard(L("Mis reglas", "My rules"), L("Añade sitios con tus propios selectores", "Add sites with your own selectors"), "✎", Modifier.fillMaxWidth()) {
+                    Nav.go(Screen.RulesManager) }
             }
         }
         if (pinned.isNotEmpty()) {
             item { SectionTitle(L("Fijadas", "Pinned")) }
             items(pinned, key = { "p" + it.id }) { SourceRow(it) }
         }
-        item { SectionTitle(L("Plugins de LNReader", "LNReader plugins") + " · ${plugins.size}") }
-        if (Plugins.installed.isEmpty()) item {
-            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(L("Instala plugins para tener cientos de fuentes con búsqueda y portadas.",
-                        "Install plugins to get hundreds of sources with search and covers."))
-                    Gap()
-                    Button(onClick = { Nav.go(Screen.PluginsManager) }) { Text(L("Ver plugins disponibles", "See available plugins")) }
-                }
-            }
-        }
-        items(plugins, key = { it.id }) { SourceRow(it) }
-        item { SectionTitle(L("Reglas incluidas (de lightnovel-crawler)", "Built-in rules (from lightnovel-crawler)") + " · ${rules.size}") }
-        items(rules, key = { it.id }) { SourceRow(it) }
     }
 }
 
@@ -565,6 +552,68 @@ private fun GenreRibbon() {
             Text(label.uppercase(), Modifier.glass(18).clickable { Haptics.tick(ctx); Nav.go(Screen.GlobalSearch(en)) }
                 .padding(horizontal = 14.dp, vertical = 7.dp),
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = androidx.compose.ui.unit.TextUnit(1.5f, androidx.compose.ui.unit.TextUnitType.Sp)))
+        }
+    }
+}
+
+
+@Composable
+private fun ExploreCard(title: String, sub: String, glyph: String, modifier: Modifier, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    Row(modifier.clip(RoundedCornerShape(22.dp)).glass(22).clickable { Haptics.tick(ctx); onClick() }.padding(16.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(glyph, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        HGap(12)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+    }
+}
+
+/** Todas las fuentes para buscar, por idioma (antes estaban en Explorar). */
+@Composable
+fun SourceListScreen() {
+    var lang by remember { mutableStateOf("") }
+    val sources = Sources.browsable()
+    val langs = sources.map { it.lang.lowercase() }.distinct().sortedBy { if (it == Lang.code) "" else it }
+    val shown = sources.filter { lang.isEmpty() || it.lang.equals(lang, true) }
+    val pinned = shown.filter { it.id in Sources.pinned }
+    val plugins = shown.filter { it.kind == "plugin" && it.id !in Sources.pinned }
+    val rules = shown.filter { it.kind == "rule" && it.id !in Sources.pinned }
+    Box(Modifier.fillMaxSize()) {
+        ArtBackground()
+        Column(Modifier.fillMaxSize()) {
+            BackBar(L("Fuentes para buscar", "Sources to search"), L("${sources.size} fuentes", "${sources.size} sources"))
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                item {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(lang.isEmpty(), { lang = "" }, { Text(L("Todos los idiomas", "All languages")) })
+                        for (l in langs) FilterChip(lang == l, { lang = if (lang == l) "" else l }, { Text(langName(l)) })
+                    }
+                }
+                if (pinned.isNotEmpty()) {
+                    item { SectionTitle(L("Fijadas", "Pinned")) }
+                    items(pinned, key = { "p" + it.id }) { SourceRow(it) }
+                }
+                item { SectionTitle(L("Plugins de LNReader", "LNReader plugins") + " · ${plugins.size}") }
+                if (Plugins.installed.isEmpty()) item {
+                    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(L("Instala plugins para tener cientos de fuentes con búsqueda y portadas.",
+                                "Install plugins to get hundreds of sources with search and covers."))
+                            Gap()
+                            Button(onClick = { Nav.go(Screen.PluginsManager) }) { Text(L("Ver plugins disponibles", "See available plugins")) }
+                        }
+                    }
+                }
+                items(plugins, key = { it.id }) { SourceRow(it) }
+                item { SectionTitle(L("Reglas incluidas (de lightnovel-crawler)", "Built-in rules (from lightnovel-crawler)") + " · ${rules.size}") }
+                items(rules, key = { it.id }) { SourceRow(it) }
+
+            }
         }
     }
 }

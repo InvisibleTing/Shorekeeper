@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -137,22 +138,20 @@ fun ArtBackground(progress: Float = 1f) {
             val base = Prefs.artStrength * (if (isDark()) 1f else 0.8f)
             // Arriba de la Biblioteca el fondo se ve casi completo; al bajar se atenúa hasta la intensidad elegida.
             val a = (1f - p) * 1f + p * base
+            // La imagen no cambia de tamaño ni de lugar entre pestañas: solo se atenúa. Se mueve un poco al inclinar.
             Image(painterResource(R.drawable.fondo), null,
                 Modifier.fillMaxSize().graphicsLayer {
                     alpha = a
-                    val sc = 1.12f - 0.04f * p
-                    scaleX = sc; scaleY = sc
-                    val tilt = with(dens) { 14.dp.toPx() }
+                    scaleX = 1.08f; scaleY = 1.08f
+                    val tilt = with(dens) { 12.dp.toPx() }
                     translationX = -Live.tx * tilt
-                    translationY = -p * with(dens) { 70.dp.toPx() } + Live.ty * tilt
+                    translationY = Live.ty * tilt
                 },
                 contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
-            val top = 0.30f * (1f - p)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to bg.copy(alpha = 0.10f * p),
-                top to bg.copy(alpha = 0.18f * p),
-                (top + 0.22f) to bg.copy(alpha = 0.42f),
-                1f to bg.copy(alpha = 0.70f),
+                0.5f to bg.copy(alpha = 0.10f + 0.25f * p),
+                1f to bg.copy(alpha = 0.55f + 0.15f * p),
             )))
             TiltListener()
             LiveLayer(isDark())
@@ -260,6 +259,7 @@ fun Main() {
             is Screen.PluginsManager -> PluginsScreen()
             is Screen.RulesManager -> RulesScreen()
             is Screen.LinkSites -> SitesScreen()
+            is Screen.SourceList -> SourceListScreen()
             is Screen.Browser -> BrowserScreen(s.url)
             is Screen.Settings -> SettingsPage(s.page)
         }
@@ -269,7 +269,7 @@ fun Main() {
 
 @Composable
 fun Home() {
-    val pager = rememberPagerState(initialPage = Nav.tab) { 4 }
+    val pager = rememberPagerState(initialPage = Nav.tab) { 5 }
     // La barra y el deslizador siempre van de acuerdo.
     LaunchedEffect(Nav.tab) {
         if (pager.currentPage != Nav.tab || pager.currentPageOffsetFraction != 0f)
@@ -284,9 +284,9 @@ fun Home() {
 
     Box(Modifier.fillMaxSize()) {
         // Fuera de la Biblioteca el fondo se atenúa poco a poco según se desliza.
-        val pos = Nav.pagerPos.coerceIn(0f, 3f)
-        val away = pos.coerceAtMost(1f)
-        ArtBackground(Hero.lib + (1f - Hero.lib) * away)
+        val pos = Nav.pagerPos.coerceIn(0f, 4f)
+        // En Inicio la imagen se ve completa; en las demás pestañas se atenúa suavemente.
+        ArtBackground(pos.coerceAtMost(1f))
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
             Box(Modifier.fillMaxSize().then(StopBringIntoView).graphicsLayer {
                 val d = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
@@ -295,9 +295,10 @@ fun Home() {
                 scaleX = sc; scaleY = sc
             }) {
                 when (page) {
-                    0 -> LibraryScreen()
+                    0 -> StartScreen()
+                    1 -> LibraryScreen()
                     else -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 92.dp)) {
-                        when (page) { 1 -> ExploreScreen(); 2 -> ActivityScreen(); else -> SettingsHome() }
+                        when (page) { 2 -> ExploreScreen(); 3 -> ActivityScreen(); else -> SettingsHome() }
                     }
                 }
             }
@@ -310,13 +311,13 @@ fun Home() {
 @Composable
 fun FloatingNav(pos: Float, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
     val items = listOf(
-        L("Biblioteca", "Library") to 0, L("Explorar", "Browse") to 1,
-        L("Actividad", "Activity") to 2, L("Ajustes", "Settings") to 3,
+        L("Inicio", "Home") to 0, L("Biblioteca", "Library") to 1, L("Explorar", "Browse") to 2,
+        L("Actividad", "Activity") to 3, L("Ajustes", "Settings") to 4,
     )
     val pill = RoundedCornerShape(34.dp)
     BoxWithConstraints(modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)
         .fillMaxWidth().height(66.dp).glass(34)) {
-        val cell = maxWidth / 4
+        val cell = maxWidth / 5
         Box(Modifier.offset(x = cell * pos).width(cell).fillMaxHeight().padding(5.dp).clip(pill)
             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)))
         Row(Modifier.fillMaxSize()) {
@@ -327,12 +328,13 @@ fun FloatingNav(pos: Float, modifier: Modifier = Modifier, onSelect: (Int) -> Un
                     horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     val ic = Modifier.size(22.dp).graphicsLayer { val s = 1f + 0.12f * near; scaleX = s; scaleY = s }
                     when (i) {
-                        0 -> Icon(painterResource(R.drawable.ic_book), label, ic, tint = tint)
-                        1 -> Icon(painterResource(R.drawable.ic_globe), label, ic, tint = tint)
-                        2 -> Icon(Icons.Default.Notifications, label, ic, tint = tint)
+                        0 -> Icon(Icons.Default.Home, label, ic, tint = tint)
+                        1 -> Icon(painterResource(R.drawable.ic_book), label, ic, tint = tint)
+                        2 -> Icon(painterResource(R.drawable.ic_globe), label, ic, tint = tint)
+                        3 -> Icon(Icons.Default.Notifications, label, ic, tint = tint)
                         else -> Icon(Icons.Default.Settings, label, ic, tint = tint)
                     }
-                    Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+                    Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)), color = tint, maxLines = 1)
                 }
             }
         }

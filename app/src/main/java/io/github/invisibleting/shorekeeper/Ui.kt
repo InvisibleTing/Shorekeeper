@@ -70,6 +70,7 @@ sealed class Screen {
     data object PluginsManager : Screen()
     data object RulesManager : Screen()
     data object LinkSites : Screen()
+    data object SourceList : Screen()
     data class Browser(val url: String) : Screen()
     data class Settings(val page: String) : Screen()
 }
