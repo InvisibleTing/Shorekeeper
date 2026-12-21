@@ -26,6 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.drawWithContent
@@ -377,11 +380,11 @@ fun Modifier.pressSwell(p: PressState): Modifier = this.then(Modifier.graphicsLa
 fun Modifier.pressRipple(p: PressState): Modifier {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     return this.pointerInput(Unit) {
-        androidx.compose.foundation.gestures.awaitEachGesture {
-            val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
             p.at = down.position
             scope.launch { p.press.animateTo(1f, Fluid.spring(0.25f, 0.7f)) }
-            androidx.compose.foundation.gestures.waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
             scope.launch { p.press.animateTo(0f, Fluid.spring(0.45f, 0.55f)) }
             scope.launch { p.ripple.snapTo(0f); p.ripple.animateTo(1f, androidx.compose.animation.core.tween(700)) }
         }
