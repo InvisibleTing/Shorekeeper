@@ -3,6 +3,8 @@ package io.github.invisibleting.shorekeeper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.border
 import androidx.compose.animation.core.animateFloatAsState
@@ -149,7 +151,7 @@ fun LibraryScreen() {
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             GridCells.Fixed(Prefs.libraryColumns), Modifier.fillMaxSize(), state = grid,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 0.dp, 12.dp, if (Speech.active) 190.dp else 120.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 0.dp, 12.dp, (if (Speech.active) 170.dp else 104.dp) + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // ── Portada: Shorekeeper grande con el título encima ──
@@ -401,21 +403,26 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
 private fun GlassFolder(label: String, novels: List<LibNovel>, selected: Boolean, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val lift by animateFloatAsState(if (selected) 1f else 0f, Fluid.bouncy(), label = "carpeta")
-    Box(Modifier.width(116.dp).height(96.dp).clip(RoundedCornerShape(16.dp)).clickable { Haptics.tick(ctx); onClick() }) {
-        // Portadas que asoman, abanicadas
+    Box(Modifier.width(138.dp).height(124.dp).clickable(interactionSource = null, indication = null) { Haptics.tick(ctx); onClick() }) {
+        // Portadas que asoman por arriba, abanicadas; al elegir la carpeta suben un poco.
         val shown = novels.take(3)
+        val mid = (shown.size - 1) / 2f
         shown.forEachIndexed { i, n ->
-            val rot = (i - (shown.size - 1) / 2f) * 9f
-            Box(Modifier.align(Alignment.TopCenter).padding(top = (6 - 4 * lift).dp).width(42.dp)
-                .graphicsLayer { rotationZ = rot * (1f + 0.4f * lift); translationX = (i - (shown.size - 1) / 2f) * 24f * density; translationY = -6f * lift * density }) {
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).width(54.dp)
+                .graphicsLayer {
+                    rotationZ = (i - mid) * 10f * (1f + 0.3f * lift)
+                    translationX = (i - mid) * 30f * density
+                    translationY = ((kotlin.math.abs(i - mid)) * 6f - 10f * lift) * density
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                }) {
                 Cover(n.cover, n.title, Modifier.fillMaxWidth(), corner = 6)
             }
         }
-        // El frente de la carpeta, con su pestaña
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(58.dp).glass(16)
-            .then(if (selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.Bottom) {
-            Text(label.uppercase(), style = SkType.Strap.copy(fontSize = 10.sp, letterSpacing = 1.4.sp), maxLines = 1,
+        // El frente de la carpeta
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(62.dp).glass(18)
+            .then(if (selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp)) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.Bottom) {
+            Text(label.uppercase(), style = SkType.Strap.copy(fontSize = 10.5.sp, letterSpacing = 1.6.sp), maxLines = 1,
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             Text(L("${novels.size} novelas", "${novels.size} novels"), style = MaterialTheme.typography.bodySmall.copy(fontFamily = Garamond),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

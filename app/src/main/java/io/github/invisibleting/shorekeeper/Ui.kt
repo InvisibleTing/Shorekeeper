@@ -278,16 +278,16 @@ fun glassColor(): Color = MaterialTheme.colorScheme.surface.copy(alpha = if (isD
 object Hero { var lib by androidx.compose.runtime.mutableFloatStateOf(0f) }
 
 @Composable
-fun Modifier.glass(corner: Int = 20): Modifier {
+fun Modifier.glass(corner: Int = 20, frost: Int = 9): Modifier {
     val shape = RoundedCornerShape(corner.dp)
     val slot = LocalGlass.current
     // Cristal líquido (Android 13+): difumina y deforma el fondo de verdad, con el borde iluminado.
     if (slot != null && slot.active && Live.liquid && corner > 10 && android.os.Build.VERSION.SDK_INT >= 33) {
         val d = androidx.compose.ui.platform.LocalDensity.current
         val dark = isDark()
-        val tint = MaterialTheme.colorScheme.surface.copy(alpha = if (dark) 0.42f else 0.5f)
+        val tint = MaterialTheme.colorScheme.surface.copy(alpha = (if (dark) 0.42f else 0.5f) + (if (frost > 9) 0.1f else 0f))
         val scale = 0.33f
-        val blurPx = with(d) { 9.dp.toPx() } * scale
+        val blurPx = with(d) { frost.dp.toPx() } * scale
         val bandPx = with(d) { 20.dp.toPx() } * scale
         val amountPx = with(d) { 24.dp.toPx() } * scale
         return this.drawBackdrop(

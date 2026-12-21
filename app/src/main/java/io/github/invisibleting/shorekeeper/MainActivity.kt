@@ -306,6 +306,11 @@ fun Home() {
         // Fuera de la Biblioteca el fondo se atenúa poco a poco según se desliza.
         val pos = Nav.pagerPos.coerceIn(0f, 4f)
         // En Inicio la imagen se ve completa; en las demás pestañas se atenúa suavemente.
+        // Todo lo de la pantalla (fondo y contenido) queda grabado para la barra flotante:
+        // así su cristal difumina también las portadas y el texto que pasan por debajo.
+        val pageGlass = io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.rememberLayerBackdrop()
+        val pageSlot = remember(pageGlass) { GlassSlot(pageGlass).also { it.active = true } }
+      Box(Modifier.fillMaxSize().layerBackdrop(pageGlass)) {
         ArtBackground(pos.coerceAtMost(1f))
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
             Box(Modifier.fillMaxSize().then(StopBringIntoView).graphicsLayer {
@@ -317,15 +322,18 @@ fun Home() {
                 when (page) {
                     0 -> StartScreen()
                     1 -> LibraryScreen()
-                    else -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = if (Speech.active) 160.dp else 92.dp)) {
+                    else -> Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = if (Speech.active) 160.dp else 92.dp)) {
                         when (page) { 2 -> ExploreScreen(); 3 -> ActivityScreen(); else -> SettingsHome() }
                     }
                 }
             }
         }
-        Column(Modifier.align(androidx.compose.ui.Alignment.BottomCenter)) {
-            MiniPlayer()
-            FloatingNav(pos) { Nav.tab = it }
+      }
+        androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides pageSlot) {
+            Column(Modifier.align(androidx.compose.ui.Alignment.BottomCenter)) {
+                MiniPlayer()
+                FloatingNav(pos) { Nav.tab = it }
+            }
         }
     }
 }
@@ -345,7 +353,7 @@ fun FloatingNav(pos: Float, modifier: Modifier = Modifier, onSelect: (Int) -> Un
     var drag by remember { mutableStateOf<Float?>(null) }
     val lift by androidx.compose.animation.core.animateFloatAsState(if (drag != null) 1f else 0f, Fluid.bouncy(), label = "lente")
     BoxWithConstraints(modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)
-        .fillMaxWidth().height(66.dp).glass(34)) {
+        .fillMaxWidth().height(66.dp).glass(34, frost = 18)) {
         val cell = maxWidth / 5
         val cellPx = with(androidx.compose.ui.platform.LocalDensity.current) { cell.toPx() }
         val at = (drag ?: pos).coerceIn(0f, 4f)
@@ -409,7 +417,7 @@ fun Modifier.lensKey(shape: androidx.compose.ui.graphics.Shape): Modifier {
 fun MiniPlayer(modifier: Modifier = Modifier) {
     if (!Speech.active) return
     val n = Library.novels[Speech.novelKey]
-    Row(modifier.padding(horizontal = 18.dp).fillMaxWidth().height(60.dp).glass(30)
+    Row(modifier.padding(horizontal = 18.dp).fillMaxWidth().height(60.dp).glass(30, frost = 18)
         .clickable { Nav.go(Screen.Player(Speech.novelKey)) }.padding(start = 8.dp, end = 6.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp))) { Cover(n?.cover, Speech.novelTitle, Modifier.fillMaxSize(), corner = 22) }
