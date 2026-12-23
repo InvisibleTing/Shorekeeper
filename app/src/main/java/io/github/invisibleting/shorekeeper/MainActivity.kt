@@ -272,7 +272,7 @@ fun Main() {
             is Screen.Home -> Home()
             is Screen.Source -> SourceScreen(s.id, s.query)
             is Screen.GlobalSearch -> GlobalSearchScreen(s.query)
-            is Screen.Novel -> NovelScreen(s.sourceId, s.path, s.title, s.cover)
+            is Screen.Novel -> NovelScreen(s.sourceId, s.path, s.title, s.cover, s.collect)
             is Screen.Reader -> ReaderScreen(s.key, s.index)
             is Screen.Player -> PlayerScreen(s.key)
             is Screen.PluginsManager -> PluginsScreen()

@@ -239,6 +239,19 @@ fun BrowserScreen(start: String) {
                 IconButton(onClick = { web.reload() }) { Icon(Icons.Default.Refresh, L("Recargar", "Reload")) }
             }
             if (progress in 1..99) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            // Como en Quetzal: en una página de novela, ofrece recopilarla.
+            var dismissedFor by remember { mutableStateOf("") }
+            if (looksNovel && dismissedFor != url) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(20)
+                .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(L("¿Recopilar esta novela?", "Collect this novel?"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                androidx.compose.material3.TextButton(onClick = { dismissedFor = url }) { Text(L("No", "No")) }
+                androidx.compose.material3.Button(onClick = {
+                    Haptics.tick(ctx)
+                    Http.importBrowserCookies(url)
+                    val (src, p) = Sources.forUrl(url)
+                    Nav.openNovel(src.id, p, collect = true)
+                }) { Text(L("Sí", "Yes")) }
+            }
             if (translate && trState.isNotBlank()) Text(trState, Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AndroidView({ web }, Modifier.weight(1f).fillMaxWidth())

@@ -1,5 +1,11 @@
 package io.github.invisibleting.shorekeeper
 
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.layerBackdrop
@@ -76,7 +82,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?) {
+fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?, collect: Boolean = false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val key = novelKey(sourceId, path)
@@ -91,6 +97,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
     var descending by remember { mutableStateOf(false) }
     var showDownload by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
+    var collectAsked by remember { mutableStateOf(false) }
     var showMp3 by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf(setOf<Int>()) }
     val list = rememberLazyListState()
@@ -166,7 +173,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
                             menu = false
                             try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src.webUrl(path)))) } catch (e: Exception) { toast(ctx, e.message ?: "") }
                         })
-                        DropdownMenuItem(text = { Text(L("Exportar EPUB / PDF / DOCX", "Export EPUB / PDF / DOCX")) }, onClick = { menu = false; showExport = true })
+                        DropdownMenuItem(text = { Text(L("Recopilar y traducir (EPUB, PDF o DOCX)", "Collect and translate (EPUB, PDF or DOCX)")) }, onClick = { menu = false; showExport = true })
                         DropdownMenuItem(text = { Text(L("Crear audiolibro (MP3/M4A)", "Create audiobook (MP3/M4A)")) }, onClick = { menu = false; showMp3 = true })
                         ManualTranslate.last[key]?.let { j ->
                             DropdownMenuItem(text = { Text(L("Importar traducción de Google", "Import Google translation")) }, onClick = {
@@ -305,72 +312,156 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?)
         )
     }
 
+    // Desde el navegador («¿Recopilar esta novela?» → Sí): la hoja se abre sola en cuanto hay capítulos.
+    if (collect && !collectAsked && n != null && chapters.isNotEmpty()) { collectAsked = true; showExport = true }
     if (showExport && n != null && chapters.isNotEmpty()) ExportDialog(n, chapters.size) { showExport = false }
     if (showMp3 && n != null && chapters.isNotEmpty()) Mp3Dialog(n, chapters.size, next) { showMp3 = false }
 }
 
+/**
+ * Recopilar y traducir, como en Quetzal: una hoja que sube desde abajo con el enlace, el título,
+ * cuántos capítulos hay, «Desde» y «Hasta» por nombre de capítulo, atajos, traducir sí/no y el formato.
+ * «Más» guarda lo menos usado: elegir capítulos a mano y traducir con Google a mano.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    var format by remember { mutableStateOf("epub") }
-    var from by remember { mutableStateOf("1") }
-    var to by remember { mutableStateOf(total.toString()) }
-    var mode by remember { mutableStateOf("none") }   // none | auto | manual
-    var choose by remember { mutableStateOf(false) }   // false = desde–hasta · true = elegir a mano
+    val chs = remember(n.key, total) { Library.chapters(n.key) }
+    val link = remember(n.key) { Sources.get(n.sourceId)?.takeIf { it.kind != "local" }?.webUrl(n.path).orEmpty() }
+    var format by remember { mutableStateOf(Prefs.getString("exportFormat", "epub")) }
+    var a by remember { mutableStateOf(0) }
+    var b by remember { mutableStateOf(minOf(total, 100) - 1) }
+    var translate by remember { mutableStateOf(Prefs.getString("exportTranslate", "0") == "1") }
+    var manual by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(setOf<Int>()) }
     var picking by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf("") }      // "from" | "to"
+    var more by remember { mutableStateOf(false) }
     if (picking) ChapterPicker(n, picked, onDone = { picked = it; picking = false }, onDismiss = { picking = false })
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(L("Exportar", "Export")) },
-        text = {
-            Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (f in listOf("epub", "pdf", "docx")) FilterChip(format == f, { format = f }, { Text(f.uppercase()) })
-                }
-                Gap()
-                Text(L("Capítulos", "Chapters"), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(!choose, { choose = false }, { Text(L("Desde – hasta", "From – to")) })
-                    FilterChip(choose, { choose = true; if (picked.isEmpty()) picking = true }, { Text(L("Elegir a mano", "Pick by hand")) })
-                }
-                Gap(4)
-                if (!choose) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(from, { from = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(L("Desde", "From")) }, singleLine = true,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(to, { to = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(L("Hasta", "To")) }, singleLine = true,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
-                } else androidx.compose.material3.OutlinedButton(onClick = { picking = true }, Modifier.fillMaxWidth()) {
-                    Text(if (picked.isEmpty()) L("Elegir capítulos", "Choose chapters") else L("${picked.size} capítulos elegidos · cambiar", "${picked.size} chapters chosen · change"))
-                }
-                Gap()
-                Text(L("Traducción a ", "Translation to ") + langName(Prefs.targetLang), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(mode == "none", { mode = "none" }, { Text(L("No", "No")) })
-                    FilterChip(mode == "auto", { mode = "auto" }, { Text(L("Automática", "Automatic")) })
-                    FilterChip(mode == "manual", { mode = "manual" }, { Text("Google (manual)") })
-                }
-                if (mode == "manual") Text(L("Se crea un DOCX para subir a Google Traductor → Documentos; luego importas el traducido y se convierte a ${format.uppercase()}.",
-                    "Creates a DOCX to upload to Google Translate → Documents; then import the translated file and it becomes ${format.uppercase()}."),
-                    style = MaterialTheme.typography.bodySmall)
-                Gap(4)
-                Text(L("Los capítulos que falten se descargan primero. Se guarda en Descargas/Shorekeeper.",
-                    "Missing chapters are downloaded first. Saved to Downloads/Shorekeeper."), style = MaterialTheme.typography.bodySmall)
+    if (choosing.isNotEmpty()) ChapterChooser(chs, if (choosing == "from") a else b,
+        if (choosing == "from") L("Desde el capítulo", "From chapter") else L("Hasta el capítulo", "To chapter"),
+        onPick = { i -> if (choosing == "from") { a = i; if (b < i) b = i } else { b = i; if (a > i) a = i }; choosing = "" },
+        onDismiss = { choosing = "" })
+    val lo = minOf(a, b); val hi = maxOf(a, b)
+    val count = if (picked.isNotEmpty()) picked.size else hi - lo + 1
+    fun start(queued: Boolean) {
+        Prefs.setString("exportFormat", format); Prefs.setString("exportTranslate", if (translate) "1" else "0")
+        Exporter.export(n, lo, hi, format, translate && !manual, manual = manual, pick = picked.takeIf { it.isNotEmpty() }?.sorted(), queued = queued)
+        toast(ctx, if (queued) L("Añadida a la cola (mira Actividad)", "Added to the queue (see Activity)") else L("Recopilación iniciada (mira Actividad)", "Started (see Activity)"))
+        onDismiss()
+    }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).navigationBarsPadding().padding(bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.Image(painterResource(R.drawable.ic_mark), null, Modifier.size(44.dp))
+                Spacer(Modifier.width(12.dp))
+                Text("SHOREKEEPER", style = SkType.Strap.copy(fontSize = 18.sp, letterSpacing = 3.sp), color = MaterialTheme.colorScheme.primary)
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                if (choose && picked.isEmpty()) { picking = true; return@TextButton }
-                val a = (from.toIntOrNull() ?: 1) - 1
-                val b = (to.toIntOrNull() ?: total) - 1
-                Exporter.export(n, minOf(a, b), maxOf(a, b), format, mode == "auto", manual = mode == "manual",
-                    pick = if (choose) picked.sorted() else null)
-                toast(ctx, L("Exportación iniciada (mira Actividad)", "Export started (see Activity)"))
-                onDismiss()
-            }) { Text(L("Exportar", "Export")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancelar", "Cancel")) } },
-    )
+            Gap(10)
+            if (link.isNotBlank()) Text(link, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            Gap(6)
+            Text(n.title, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Gap(4)
+            Text(L("$total capítulos encontrados · $count seleccionados", "$total chapters found · $count selected"), style = MaterialTheme.typography.bodyLarge)
+            Gap(12)
+            if (picked.isNotEmpty()) {
+                androidx.compose.material3.OutlinedButton(onClick = { picking = true }, Modifier.fillMaxWidth()) {
+                    Text(L("${picked.size} capítulos elegidos a mano · cambiar", "${picked.size} chapters picked by hand · change"))
+                }
+                TextButton(onClick = { picked = emptySet() }) { Text(L("Volver a desde – hasta", "Back to from – to")) }
+            } else {
+                Text(L("Desde el capítulo", "From chapter"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ChapterField(chs.getOrNull(lo)?.name ?: "${lo + 1}") { choosing = "from" }
+                Gap(10)
+                Text(L("Hasta el capítulo", "To chapter"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ChapterField(chs.getOrNull(hi)?.name ?: "${hi + 1}") { choosing = "to" }
+                Gap(12)
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(L("Atajos:", "Shortcuts:"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val next = (n.lastChapter + 1).coerceIn(0, total - 1)
+                    val opts = buildList {
+                        add(L("Todos", "All") to (0 to total - 1))
+                        for (k in listOf(20, 50, 100, 200, 500)) if (k < total) add("1-$k" to (0 to k - 1))
+                        if (n.lastChapter >= 0 && next < total - 1) add(L("Siguientes 100", "Next 100") to (next to minOf(total - 1, next + 99)))
+                    }
+                    for ((label, r) in opts) FilterChip(lo == r.first && hi == r.second, { a = r.first; b = r.second }, { Text(label) })
+                }
+            }
+            Gap(14)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (manual) L("Traducir con Google (a mano)", "Translate with Google (by hand)") else L("Traducir capítulos", "Translate chapters"),
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(L("Idioma: ", "Language: ") + langName(Prefs.targetLang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(translate || manual, { translate = it; if (!it) manual = false })
+            }
+            if (manual) Text(L("Se crea un DOCX para subir a Google Traductor → Documentos; luego importas el traducido y se convierte a ${format.uppercase()}.",
+                "Creates a DOCX to upload to Google Translate → Documents; then import the translated file and it becomes ${format.uppercase()}."),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Gap(12)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (f in listOf("docx", "pdf", "epub")) FilterChip(format == f, { format = f }, { Text(f.uppercase()) },
+                    leadingIcon = if (format == f) ({ Icon(Icons.Default.Check, null, Modifier.size(18.dp)) }) else null)
+            }
+            Gap(16)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    TextButton(onClick = { more = true }) { Text(L("Más", "More")) }
+                    DropdownMenu(more, { more = false }) {
+                        DropdownMenuItem(text = { Text(L("Elegir capítulos a mano", "Pick chapters by hand")) }, onClick = { more = false; picking = true })
+                        DropdownMenuItem(text = { Text(if (manual) L("Traducir automáticamente", "Translate automatically") else L("Traducir con Google a mano (DOCX)", "Translate with Google by hand (DOCX)")) },
+                            onClick = { more = false; manual = !manual; if (manual) translate = true })
+                    }
+                }
+                TextButton(onClick = { start(queued = true) }) { Text(L("A la cola", "Queue")) }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text(L("Cancelar", "Cancel")) }
+                androidx.compose.material3.Button(onClick = { start(queued = false) }) { Text(L("Empezar", "Start")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChapterField(text: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+        .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+        .clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Icon(Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** Lista de capítulos con buscador para elegir «desde» o «hasta» (rápida aunque haya miles). */
+@Composable
+private fun ChapterChooser(chs: List<ChapterState>, current: Int, title: String, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val shown = remember(query, chs) { chs.indices.filter { query.isBlank() || chs[it].name.contains(query, true) || (it + 1).toString() == query.trim() } }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (current - 3).coerceAtLeast(0))
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize().padding(16.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall)
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,
+                    placeholder = { Text(L("Buscar por nombre o número", "Search by name or number")) })
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), state = state) {
+                    items(shown.size, key = { shown[it] }) { k ->
+                        val i = shown[k]
+                        Text("${i + 1}. ${chs[i].name}", Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .background(if (i == current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else Color.Transparent)
+                            .clickable { onPick(i) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(L("Cancelar", "Cancel")) }
+            }
+        }
+    }
 }
 
 @Composable

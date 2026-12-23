@@ -68,7 +68,7 @@ sealed class Screen {
     data object Home : Screen()
     data class Source(val id: String, val query: String = "") : Screen()
     data class GlobalSearch(val query: String) : Screen()
-    data class Novel(val sourceId: String, val path: String, val title: String = "", val cover: String? = null) : Screen()
+    data class Novel(val sourceId: String, val path: String, val title: String = "", val cover: String? = null, val collect: Boolean = false) : Screen()
     data class Reader(val key: String, val index: Int) : Screen()
     data class Player(val key: String) : Screen()
     data object PluginsManager : Screen()
@@ -91,7 +91,7 @@ object Nav {
         stack.removeAt(stack.size - 1); return true
     }
     /** Abre una novela; si ya está en la biblioteca usa su ficha guardada. */
-    fun openNovel(sourceId: String, path: String, title: String = "", cover: String? = null) = go(Screen.Novel(sourceId, path, title, cover))
+    fun openNovel(sourceId: String, path: String, title: String = "", cover: String? = null, collect: Boolean = false) = go(Screen.Novel(sourceId, path, title, cover, collect))
 }
 
 // ── Utilidades ──

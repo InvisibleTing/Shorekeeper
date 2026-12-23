@@ -391,8 +391,19 @@ fun safeFileName(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ")
 /** Exporta capítulos a EPUB, PDF o DOCX (opcionalmente traducidos). */
 object Exporter {
     /** [manual] = crea un DOCX sin traducir para Google Traductor; luego se importa y se convierte a [format]. */
-    fun export(n: LibNovel, from: Int, to: Int, format: String, translate0: Boolean, manual: Boolean = false, pick: List<Int>? = null): Task =
+    /** Tareas de exportación (para la cola). */
+    private val exportTasks = java.util.Collections.synchronizedList(ArrayList<Task>())
+
+    fun export(n: LibNovel, from: Int, to: Int, format: String, translate0: Boolean, manual: Boolean = false, pick: List<Int>? = null,
+               queued: Boolean = false): Task =
         Work.launch((if (manual) L("Preparando para Google Traductor: ", "Preparing for Google Translate: ") else L("Exportando ", "Exporting ") + format.uppercase() + ": ") + n.title) { t ->
+            // «A la cola»: espera su turno sin descargar nada hasta que terminen las exportaciones anteriores.
+            val before = synchronized(exportTasks) { exportTasks.filter { !it.done }.toList() }
+            exportTasks += t
+            if (queued) while (before.any { !it.done }) {
+                t.text = L("En la cola: empieza cuando terminen ${before.count { !it.done }} exportaciones", "Queued: starts after ${before.count { !it.done }} exports")
+                delay(1500)
+            }
             val translate = translate0 && !manual
             val chs = Library.chapters(n.key)
             // Capítulos elegidos a mano (pueden no ser seguidos) o un rango «desde–hasta».
