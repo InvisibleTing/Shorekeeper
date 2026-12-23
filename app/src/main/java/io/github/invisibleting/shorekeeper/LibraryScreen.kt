@@ -509,8 +509,9 @@ private fun RecentCarousel(items: List<LibNovel>) {
             val card = (maxWidth * 0.62f).coerceAtMost(300.dp)
             val side = ((maxWidth - card) / 2).coerceAtLeast(0.dp)
             HorizontalPager(pager, Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side),
-                pageSpacing = 4.dp, beyondViewportPageCount = 2, key = { items[it].key }) { page ->
-                val n = items[page]
+                // La lista puede cambiar de tamaño mientras el carrusel se arma: nunca se pide una que ya no existe.
+                pageSpacing = 4.dp, beyondViewportPageCount = 2, key = { items.getOrNull(it)?.key ?: "vacía$it" }) { page ->
+                val n = items.getOrNull(page) ?: return@HorizontalPager
                 Column(Modifier.width(card).graphicsLayer {
                     val d = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-2f, 2f)
                     val ad = kotlin.math.abs(d).coerceAtMost(1f)

@@ -101,8 +101,10 @@ object FolderImport {
         if (uri.toString() !in list) Prefs.setString(KEY, (list + uri.toString()).joinToString("\n"))
     }
 
-    fun remove(ctx: Context, uri: Uri) {
-        try {
+    fun remove(ctx: Context, uri: Uri, keepPermission: Boolean = false) {
+        // Si quedan novelas de esa carpeta que se leen desde el archivo original, se conserva el permiso
+        // (sin él dejarían de abrirse).
+        if (!keepPermission) try {
             ctx.contentResolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: Exception) { }
         Prefs.setString(KEY, folders().map { it.toString() }.filter { it != uri.toString() }.joinToString("\n"))
@@ -221,7 +223,7 @@ object LibFolders {
      */
     fun remove(ctx: Context, f: Folder, withNovels: Boolean) {
         if (f.isShorekeeper) { Prefs.setString("folderSync", "0"); Prefs.setString("folderSeen", "") }
-        for (u in f.uris) FolderImport.remove(ctx, u)
+        for (u in f.uris) FolderImport.remove(ctx, u, keepPermission = !withNovels)
         for (n in Library.novels.values.toList()) if (n.origin in f.origins) {
             if (withNovels && n.sourceId == "local") Library.remove(n.key) else Library.update(n.key) { it.copy(origin = "") }
         }
@@ -578,6 +580,9 @@ object LinkedFiles {
                     found
                 }
             }
+        } catch (e: SecurityException) {
+            throw IllegalStateException(L("Shorekeeper ya no tiene permiso para leer la carpeta de esta novela. Vuelve a elegirla con ⋮ → Importar una carpeta de novelas.",
+                "Shorekeeper lost permission to read this novel's folder. Pick it again with ⋮ → Import a novel folder."), e)
         } catch (e: Exception) {
             throw IllegalStateException(L("No encuentro el archivo original de esta novela. ¿Lo moviste o lo borraste? Vuelve a importarlo.",
                 "Can't find this novel's original file. Was it moved or deleted? Import it again."), e)
