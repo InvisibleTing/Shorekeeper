@@ -1,9 +1,16 @@
 package io.github.invisibleting.shorekeeper
 
+import android.app.DownloadManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import kotlinx.coroutines.delay
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import okhttp3.Request
@@ -64,28 +71,76 @@ object Updater {
         return try { api("releases/tags/v$version")?.optString("body").orEmpty() } catch (e: Exception) { "" }
     }
 
-    fun download(ctx: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File {
-        val dir = File(ctx.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-        val file = File(dir, "Shorekeeper-${info.version}.apk")
-        val req = Request.Builder().url(info.url).header("User-Agent", Http.UA).build()
-        Http.client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-            .newCall(req).execute().use { r ->
-                if (!r.isSuccessful) error("HTTP ${r.code}")
-                val body = r.body!!
-                val total = body.contentLength().toFloat().takeIf { it > 0 } ?: info.size.toFloat()
-                var done = 0L
-                file.outputStream().use { out ->
-                    body.byteStream().use { inp ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = inp.read(buf); if (n < 0) break
-                            out.write(buf, 0, n); done += n
-                            if (total > 0) onProgress(done / total)
-                        }
-                    }
+    /**
+     * La descarga la hace Android (DownloadManager), así que sigue aunque salgas de la app.
+     * Si ya había una descarga de esa misma versión, la reutiliza en vez de empezar de cero.
+     */
+    fun startDownload(ctx: Context, info: UpdateInfo): Long {
+        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val sp = ctx.getSharedPreferences("updater", Context.MODE_PRIVATE)
+        val oldId = sp.getLong("id", -1L)
+        if (oldId >= 0 && sp.getString("ver", "") == info.version) {
+            val st = status(dm, oldId)
+            if (st == DownloadManager.STATUS_SUCCESSFUL && apkFile(ctx, info.version).length() > 0) return oldId
+            if (st == DownloadManager.STATUS_RUNNING || st == DownloadManager.STATUS_PENDING || st == DownloadManager.STATUS_PAUSED) return oldId
+        }
+        if (oldId >= 0) try { dm.remove(oldId) } catch (_: Exception) { }
+        val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        dir?.listFiles()?.filter { it.name.startsWith("Shorekeeper-") && it.name.endsWith(".apk") }?.forEach { it.delete() }
+        val req = DownloadManager.Request(Uri.parse(info.url))
+            .addRequestHeader("User-Agent", Http.UA)
+            .setTitle("Shorekeeper ${info.version}")
+            .setDescription(L("Descargando la actualización", "Downloading the update"))
+            .setMimeType("application/vnd.android.package-archive")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            .setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, "Shorekeeper-${info.version}.apk")
+        val id = dm.enqueue(req)
+        sp.edit().putLong("id", id).putString("ver", info.version).apply()
+        return id
+    }
+
+    fun apkFile(ctx: Context, version: String): File =
+        File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Shorekeeper-$version.apk")
+
+    private fun status(dm: DownloadManager, id: Long): Int = try {
+        dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
+            if (c.moveToFirst()) c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else -1
+        } ?: -1
+    } catch (_: Exception) { -1 }
+
+    /** Espera la descarga mostrando el avance. Si sales de la app, la descarga sigue igual. */
+    suspend fun download(ctx: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File {
+        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val id = startDownload(ctx, info)
+        while (true) {
+            var st = -1; var done = 0L; var total = 0L; var reason = 0
+            dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
+                if (c.moveToFirst()) {
+                    st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                    total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                    reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
                 }
             }
-        return file
+            if (total <= 0) total = info.size
+            when (st) {
+                DownloadManager.STATUS_SUCCESSFUL -> { onProgress(1f); return apkFile(ctx, info.version) }
+                DownloadManager.STATUS_FAILED -> {
+                    ctx.getSharedPreferences("updater", Context.MODE_PRIVATE).edit().remove("id").apply()
+                    error(L("La descarga falló (código $reason). Vuelve a tocar «Actualizar».", "Download failed (code $reason). Tap \"Update\" again."))
+                }
+                -1 -> error(L("La descarga se canceló. Vuelve a tocar «Actualizar».", "The download was cancelled. Tap \"Update\" again."))
+            }
+            if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 0.99f))
+            delay(500)
+        }
+    }
+
+    /** Intent que abre el instalador del APK descargado. */
+    fun installIntent(ctx: Context, file: File): Intent {
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+        return Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     /** true si se abrió el instalador; false si falta el permiso (se abren sus ajustes). */
@@ -95,9 +150,39 @@ object Updater {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return false
         }
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-        ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(installIntent(ctx, file))
         return true
+    }
+}
+
+/** Cuando Android termina de descargar la actualización (aunque la app esté cerrada), avisa con «Toca para instalar». */
+class UpdateDoneReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+        val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+        val sp = ctx.getSharedPreferences("updater", Context.MODE_PRIVATE)
+        if (id < 0 || id != sp.getLong("id", -2L)) return
+        val ver = sp.getString("ver", "") ?: return
+        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val ok = try {
+            dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
+                c.moveToFirst() && c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+            } ?: false
+        } catch (_: Exception) { false }
+        val file = Updater.apkFile(ctx, ver)
+        if (!ok || !file.exists()) return
+        try {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel("actualizacion", "Actualizaciones", NotificationManager.IMPORTANCE_HIGH))
+            val pi = PendingIntent.getActivity(ctx, 7, Updater.installIntent(ctx, file),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = androidx.core.app.NotificationCompat.Builder(ctx, "actualizacion")
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("Shorekeeper $ver descargada")
+                .setContentText("Toca para instalar la actualización")
+                .setContentIntent(pi).setAutoCancel(true)
+                .build()
+            nm.notify(7707, n)
+        } catch (_: SecurityException) { }   // sin permiso de notificaciones: se instala al volver a la app
     }
 }
