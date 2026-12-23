@@ -40,6 +40,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.size
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -159,48 +162,67 @@ private fun SiteRow(s: SiteInfo) {
 @Composable
 fun BrowserScreen(start: String) {
     val ctx = LocalContext.current
-    var url by remember { mutableStateOf(start) }
-    var title by remember { mutableStateOf("") }
-    var progress by remember { mutableIntStateOf(0) }
-    var canBack by remember { mutableStateOf(false) }
+    // El navegador sigue vivo mientras esté en el historial: al volver de una novela, sigue donde te quedaste.
+    val st = remember { BrowserKeep.states.getOrPut(start) { BrowserState(start) } }
+    var url by st.url
+    var title by st.title
+    var progress by st.progress
+    var canBack by st.canBack
+    var trState by st.trState
     var editing by remember { mutableStateOf(false) }
-    var typed by remember { mutableStateOf(start) }
+    var typed by remember { mutableStateOf(url) }
     val scope = rememberCoroutineScope()
     var translate by remember { mutableStateOf(Prefs.getString("browserTr", "1") == "1") }
-    var trState by remember { mutableStateOf("") }
-    val web = remember {
-        WebView(ctx).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.userAgentString = Http.UA
-            settings.loadWithOverviewMode = true
-            settings.useWideViewPort = true
-            settings.builtInZoomControls = true
-            settings.displayZoomControls = false
-            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
-                    val s = req.url.scheme ?: return true
-                    return s != "http" && s != "https"       // nada de abrir otras apps ni enlaces raros
-                }
-                override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) { url = u; if (!editing) typed = u }
-                override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { url = u; canBack = view.canGoBack(); if (!editing) typed = u }
-                override fun onPageFinished(view: WebView, u: String) {
-                    try { java.net.URI(u).host?.removePrefix("www.")?.let { Recents.addSite(it) } } catch (_: Exception) { }
-                    if (Prefs.getString("browserTr", "1") == "1") { trState = L("Traduciendo con Google…", "Translating with Google…"); view.evaluateJavascript(googleJs(), null) }
-                }
-            }
-            webChromeClient = object : WebChromeClient() {
-                override fun onProgressChanged(view: WebView, p: Int) { progress = p }
-                override fun onReceivedTitle(view: WebView, t: String?) { title = t.orEmpty() }
-            }
-            addJavascriptInterface(TranslateBridge(this, scope) { trState = it }, "SK")
-            addJavascriptInterface(GoogleBridge(this) { trState = it }, "SKGT")
-            loadUrl(start)
+    val web = remember { BrowserKeep.views.getOrPut(start) { newBrowser(ctx.applicationContext, st) } }
+    DisposableEffect(Unit) {
+        onDispose {
+            (web.parent as? android.view.ViewGroup)?.removeView(web)
+            // Solo se destruye si ya no está en el historial (cerraste el navegador).
+            if (Nav.stack.none { it is Screen.Browser && it.url == start }) BrowserKeep.drop(start)
         }
     }
-    DisposableEffect(Unit) { onDispose { web.stopLoading(); web.destroy() } }
     BackHandler(enabled = canBack) { web.goBack() }
+
+    // Subir un archivo (por ejemplo, el DOCX a Google Traductor → Documentos).
+    val filePicker = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        st.fileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null); st.fileCallback = null
+    }
+    LaunchedEffect(st.wantFile.value) {
+        if (st.wantFile.value) { st.wantFile.value = false; try { filePicker.launch(arrayOf("*/*")) } catch (_: Exception) { st.fileCallback?.onReceiveValue(null); st.fileCallback = null } }
+    }
+    // Importar el traducido sin salir del navegador.
+    val translatedPicker = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        val j = ManualTranslate.pending
+        if (uri != null && j != null) {
+            ManualTranslate.importTranslated(ctx, uri, j); ManualTranslate.pending = null
+            toast(ctx, L("Importando el traducido… mira Actividad", "Importing the translation… see Activity"))
+        }
+    }
+    // Recopilar desde el navegador sin salir de él.
+    var collecting by remember { mutableStateOf(false) }
+    var collectNovel by remember { mutableStateOf<LibNovel?>(null) }
+    fun collectHere() {
+        if (collecting) return
+        collecting = true
+        scope.launch {
+            try {
+                Http.importBrowserCookies(url)
+                val (src, p) = Sources.forUrl(url)
+                val key = novelKey(src.id, p)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    if (Library.chapters(key).isEmpty()) Library.upsert(src.id, p, src.details(p) { })
+                }
+                val n = Library.novels[key]
+                if (n == null || Library.chapters(key).isEmpty()) toast(ctx, L("No encontré capítulos en esta página", "No chapters found on this page"))
+                else collectNovel = n
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                toast(ctx, L("No se pudo leer la novela: ", "Couldn't read the novel: ") + (e.message ?: ""))
+                ErrorLog.record("Navegador: recopilar", e)
+            }
+            collecting = false
+        }
+    }
+    collectNovel?.let { n -> ExportDialog(n, Library.chapters(n.key).size) { collectNovel = null } }
 
     val host = try { java.net.URI(url).host?.removePrefix("www.") ?: url } catch (_: Exception) { url }
     val path = try { java.net.URI(url).path.orEmpty() } catch (_: Exception) { "" }
@@ -245,12 +267,20 @@ fun BrowserScreen(start: String) {
                 .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(L("¿Recopilar esta novela?", "Collect this novel?"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 androidx.compose.material3.TextButton(onClick = { dismissedFor = url }) { Text(L("No", "No")) }
-                androidx.compose.material3.Button(onClick = {
-                    Haptics.tick(ctx)
-                    Http.importBrowserCookies(url)
-                    val (src, p) = Sources.forUrl(url)
-                    Nav.openNovel(src.id, p, collect = true)
-                }) { Text(L("Sí", "Yes")) }
+                androidx.compose.material3.Button(onClick = { Haptics.tick(ctx); collectHere() }, enabled = !collecting) {
+                    if (collecting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(L("Sí", "Yes"))
+                }
+            }
+            ManualTranslate.pending?.let { j ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(20)
+                    .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L("Traducción a mano", "Manual translation"), style = MaterialTheme.typography.titleSmall)
+                        Text(L("Sube «${j.savedAs}», descarga el traducido y tócame", "Upload \"${j.savedAs}\", download the result and tap here"),
+                            style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    }
+                    androidx.compose.material3.Button(onClick = { translatedPicker.launch(arrayOf("*/*")) }) { Text(L("Importar", "Import")) }
+                }
             }
             if (translate && trState.isNotBlank()) Text(trState, Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -400,3 +430,79 @@ private const val PAGE_TRANSLATE_JS = """
  S.run();
 })();
 """
+
+
+/** Lo que el navegador recuerda mientras está en el historial. */
+class BrowserState(start: String) {
+    val url = mutableStateOf(start)
+    val title = mutableStateOf("")
+    val progress = mutableIntStateOf(0)
+    val canBack = mutableStateOf(false)
+    val trState = mutableStateOf("")
+    val wantFile = mutableStateOf(false)
+    var fileCallback: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
+    val scope = kotlinx.coroutines.MainScope()
+}
+
+object BrowserKeep {
+    val views = HashMap<String, WebView>()
+    val states = HashMap<String, BrowserState>()
+    fun drop(start: String) {
+        views.remove(start)?.let { try { it.stopLoading(); it.destroy() } catch (_: Exception) { } }
+        states.remove(start)?.let { try { it.scope.coroutineContext[kotlinx.coroutines.Job]?.cancel() } catch (_: Exception) { } }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView = WebView(ctx).apply {
+    settings.javaScriptEnabled = true
+    settings.domStorageEnabled = true
+    settings.userAgentString = Http.UA
+    settings.loadWithOverviewMode = true
+    settings.useWideViewPort = true
+    settings.builtInZoomControls = true
+    settings.displayZoomControls = false
+    android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+            val s = req.url.scheme ?: return true
+            return s != "http" && s != "https"       // nada de abrir otras apps ni enlaces raros
+        }
+        override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) { st.url.value = u }
+        override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { st.url.value = u; st.canBack.value = view.canGoBack() }
+        override fun onPageFinished(view: WebView, u: String) {
+            try { java.net.URI(u).host?.removePrefix("www.")?.let { Recents.addSite(it) } } catch (_: Exception) { }
+            if (Prefs.getString("browserTr", "1") == "1" && !u.contains("translate.google")) {
+                st.trState.value = L("Traduciendo con Google…", "Translating with Google…"); view.evaluateJavascript(googleJs(), null)
+            }
+        }
+    }
+    webChromeClient = object : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, p: Int) { st.progress.intValue = p }
+        override fun onReceivedTitle(view: WebView, t: String?) { st.title.value = t.orEmpty() }
+        override fun onShowFileChooser(view: WebView, cb: android.webkit.ValueCallback<Array<android.net.Uri>>, params: FileChooserParams): Boolean {
+            st.fileCallback?.onReceiveValue(null)
+            st.fileCallback = cb; st.wantFile.value = true
+            return true
+        }
+    }
+    // Descargas (por ejemplo, el documento traducido por Google) → Descargas/Shorekeeper.
+    setDownloadListener { dlUrl, ua, disposition, mime, _ ->
+        try {
+            if (!dlUrl.startsWith("http")) { toast(ctx, L("Este archivo no se puede descargar dentro de la app", "This file can't be downloaded in the app")); return@setDownloadListener }
+            val name = android.webkit.URLUtil.guessFileName(dlUrl, disposition, mime)
+            val req = android.app.DownloadManager.Request(android.net.Uri.parse(dlUrl))
+                .addRequestHeader("User-Agent", ua)
+                .setMimeType(mime)
+                .setTitle(name)
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "Shorekeeper/$name")
+            android.webkit.CookieManager.getInstance().getCookie(dlUrl)?.let { req.addRequestHeader("Cookie", it) }
+            (ctx.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager).enqueue(req)
+            toast(ctx, L("Descargando «$name» en Descargas/Shorekeeper", "Downloading \"$name\" to Downloads/Shorekeeper"))
+        } catch (e: Exception) { toast(ctx, e.message ?: "error") }
+    }
+    addJavascriptInterface(TranslateBridge(this, st.scope) { st.trState.value = it }, "SK")
+    addJavascriptInterface(GoogleBridge(this) { st.trState.value = it }, "SKGT")
+    loadUrl(st.url.value)
+}

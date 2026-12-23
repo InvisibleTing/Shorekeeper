@@ -34,6 +34,8 @@ object ManualTranslate {
     var job by mutableStateOf<ManualJob?>(null)
     /** Último trabajo por novela, para importar más tarde. */
     val last = HashMap<String, ManualJob>()
+    /** Trabajo que se está traduciendo en el navegador de la app (muestra el botón «Importar» allí). */
+    var pending by mutableStateOf<ManualJob?>(null)
 
     fun googleDocsUrl(): String = "https://translate.google.com/?sl=auto&tl=${Prefs.targetLang}&op=docs"
 
@@ -127,8 +129,13 @@ fun ManualTranslateDialog(j: ManualJob) {
                 Text(L("Google acepta archivos de hasta 10 MB; si la novela es muy larga, exporta por partes.",
                     "Google accepts files up to 10 MB; for long novels, export in parts."), style = MaterialTheme.typography.bodySmall)
                 Gap(12)
-                OutlinedButton(onClick = { ManualTranslate.open(ctx, ManualTranslate.googleDocsUrl()) }) {
-                    Text(L("Abrir Google Traductor", "Open Google Translate"))
+                // Se abre en el navegador de la app, con un botón para importar el traducido ahí mismo.
+                OutlinedButton(onClick = {
+                    ManualTranslate.last[j.key] = j; ManualTranslate.pending = j; ManualTranslate.job = null
+                    Nav.go(Screen.Browser(ManualTranslate.googleDocsUrl()))
+                }) { Text(L("Abrir Google Traductor aquí", "Open Google Translate here")) }
+                TextButton(onClick = { ManualTranslate.open(ctx, ManualTranslate.googleDocsUrl()) }) {
+                    Text(L("Abrir en Chrome", "Open in Chrome"))
                 }
             }
         },

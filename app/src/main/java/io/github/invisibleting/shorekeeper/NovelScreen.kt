@@ -325,7 +325,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
+fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val chs = remember(n.key, total) { Library.chapters(n.key) }
     val link = remember(n.key) { Sources.get(n.sourceId)?.takeIf { it.kind != "local" }?.webUrl(n.path).orEmpty() }
