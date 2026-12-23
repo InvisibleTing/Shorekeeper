@@ -167,11 +167,14 @@ object Haptics {
     fun tick(ctx: Context) = vibrate(ctx, if (Build.VERSION.SDK_INT >= 29) VibrationEffect.EFFECT_TICK else -1)
     fun done(ctx: Context) = vibrate(ctx, if (Build.VERSION.SDK_INT >= 29) VibrationEffect.EFFECT_DOUBLE_CLICK else -1)
 
+    @Volatile private var vib: Vibrator? = null
+
     private fun vibrate(ctx: Context, effect: Int) {
         if (!Live.haptics || effect < 0) return
         try {
-            val v = if (Build.VERSION.SDK_INT >= 31) (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            val v = vib ?: if (Build.VERSION.SDK_INT >= 31) (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
                     else @Suppress("DEPRECATION") (ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
+            vib = v
             v.vibrate(VibrationEffect.createPredefined(effect))
         } catch (_: Exception) { }
     }

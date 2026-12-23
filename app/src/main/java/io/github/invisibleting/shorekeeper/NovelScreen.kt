@@ -316,6 +316,10 @@ private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
     var from by remember { mutableStateOf("1") }
     var to by remember { mutableStateOf(total.toString()) }
     var mode by remember { mutableStateOf("none") }   // none | auto | manual
+    var choose by remember { mutableStateOf(false) }   // false = desde–hasta · true = elegir a mano
+    var picked by remember { mutableStateOf(setOf<Int>()) }
+    var picking by remember { mutableStateOf(false) }
+    if (picking) ChapterPicker(n, picked, onDone = { picked = it; picking = false }, onDismiss = { picking = false })
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(L("Exportar", "Export")) },
@@ -325,11 +329,19 @@ private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
                     for (f in listOf("epub", "pdf", "docx")) FilterChip(format == f, { format = f }, { Text(f.uppercase()) })
                 }
                 Gap()
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(L("Capítulos", "Chapters"), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(!choose, { choose = false }, { Text(L("Desde – hasta", "From – to")) })
+                    FilterChip(choose, { choose = true; if (picked.isEmpty()) picking = true }, { Text(L("Elegir a mano", "Pick by hand")) })
+                }
+                Gap(4)
+                if (!choose) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(from, { from = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(L("Desde", "From")) }, singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
                     OutlinedTextField(to, { to = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(L("Hasta", "To")) }, singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
+                } else androidx.compose.material3.OutlinedButton(onClick = { picking = true }, Modifier.fillMaxWidth()) {
+                    Text(if (picked.isEmpty()) L("Elegir capítulos", "Choose chapters") else L("${picked.size} capítulos elegidos · cambiar", "${picked.size} chapters chosen · change"))
                 }
                 Gap()
                 Text(L("Traducción a ", "Translation to ") + langName(Prefs.targetLang), style = MaterialTheme.typography.labelLarge)
@@ -348,9 +360,11 @@ private fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = {
+                if (choose && picked.isEmpty()) { picking = true; return@TextButton }
                 val a = (from.toIntOrNull() ?: 1) - 1
                 val b = (to.toIntOrNull() ?: total) - 1
-                Exporter.export(n, minOf(a, b), maxOf(a, b), format, mode == "auto", manual = mode == "manual")
+                Exporter.export(n, minOf(a, b), maxOf(a, b), format, mode == "auto", manual = mode == "manual",
+                    pick = if (choose) picked.sorted() else null)
                 toast(ctx, L("Exportación iniciada (mira Actividad)", "Export started (see Activity)"))
                 onDismiss()
             }) { Text(L("Exportar", "Export")) }
@@ -417,4 +431,66 @@ private fun Mp3Dialog(n: LibNovel, total: Int, next: Int, onDismiss: () -> Unit)
 @Composable
 private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected, onClick); Text(label) }
+}
+
+
+/**
+ * Elegir capítulos a mano, como en Quetzal: toca para marcar o desmarcar; mantén pulsado uno y luego
+ * otro para marcar todos los de en medio. Arriba: todos, ninguno, invertir, solo descargados y sin leer.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ChapterPicker(n: LibNovel, initial: Set<Int>, onDone: (Set<Int>) -> Unit, onDismiss: () -> Unit) {
+    val chs = remember(n.key) { Library.chapters(n.key) }
+    var sel by remember { mutableStateOf(initial) }
+    var anchor by remember { mutableStateOf(-1) }
+    var query by remember { mutableStateOf("") }
+    val shown = remember(query, chs) { chs.indices.filter { query.isBlank() || chs[it].name.contains(query, true) || (it + 1).toString() == query.trim() } }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize().padding(12.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                Strapline(L("Exportar", "Export"))
+                Text(L("Elige los capítulos", "Choose the chapters"), style = MaterialTheme.typography.headlineSmall)
+                Text(L("${sel.size} de ${chs.size} elegidos · mantén pulsado uno y luego otro para marcar los de en medio",
+                    "${sel.size} of ${chs.size} chosen · long-press one, then another, to mark everything between"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Gap(6)
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    androidx.compose.material3.AssistChip({ sel = chs.indices.toSet() }, { Text(L("Todos", "All")) })
+                    androidx.compose.material3.AssistChip({ sel = emptySet() }, { Text(L("Ninguno", "None")) })
+                    androidx.compose.material3.AssistChip({ sel = chs.indices.toSet() - sel }, { Text(L("Invertir", "Invert")) })
+                    androidx.compose.material3.AssistChip({ sel = chs.indices.filter { Library.isDownloaded(n.key, chs[it].path) }.toSet() }, { Text(L("Solo descargados", "Downloaded only")) })
+                    androidx.compose.material3.AssistChip({ sel = chs.indices.filter { !chs[it].read }.toSet() }, { Text(L("Sin leer", "Unread")) })
+                }
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp), singleLine = true,
+                    placeholder = { Text(L("Buscar capítulo o número", "Search chapter or number")) })
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
+                    items(shown.size, key = { shown[it] }) { k ->
+                        val i = shown[k]
+                        val on = i in sel
+                        Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .background(if (i == anchor) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                            .combinedClickable(
+                                onClick = { sel = if (on) sel - i else sel + i },
+                                onLongClick = {
+                                    if (anchor < 0) { anchor = i; sel = sel + i }
+                                    else { val a = minOf(anchor, i); val b = maxOf(anchor, i); sel = sel + (a..b); anchor = -1 }
+                                })
+                            .padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(on, { sel = if (it) sel + i else sel - i })
+                            Text("${i + 1}. ${chs[i].name}", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium)
+                            if (Library.isDownloaded(n.key, chs[i].path)) Text("↓", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 6.dp))
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text(L("Cancelar", "Cancel")) }
+                    androidx.compose.material3.Button(onClick = { onDone(sel) }, enabled = sel.isNotEmpty()) { Text(L("Listo (${sel.size})", "Done (${sel.size})")) }
+                }
+            }
+        }
+    }
 }

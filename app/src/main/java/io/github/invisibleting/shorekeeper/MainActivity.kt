@@ -298,7 +298,11 @@ fun Home() {
     val hctx = LocalContext.current
     LaunchedEffect(pager) {
         var first = true
-        snapshotFlow { pager.settledPage }.collect { Nav.tab = it; if (!first) Haptics.tick(hctx); first = false }
+        snapshotFlow { pager.settledPage }.collect { Nav.tab = it }
+    }
+    LaunchedEffect(pager) {
+        var first = true
+        snapshotFlow { pager.currentPage }.collect { if (!first) Haptics.tick(hctx); first = false }
     }
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { Nav.pagerPos = it } }
 

@@ -391,12 +391,13 @@ fun safeFileName(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ")
 /** Exporta capítulos a EPUB, PDF o DOCX (opcionalmente traducidos). */
 object Exporter {
     /** [manual] = crea un DOCX sin traducir para Google Traductor; luego se importa y se convierte a [format]. */
-    fun export(n: LibNovel, from: Int, to: Int, format: String, translate0: Boolean, manual: Boolean = false): Task =
+    fun export(n: LibNovel, from: Int, to: Int, format: String, translate0: Boolean, manual: Boolean = false, pick: List<Int>? = null): Task =
         Work.launch((if (manual) L("Preparando para Google Traductor: ", "Preparing for Google Translate: ") else L("Exportando ", "Exporting ") + format.uppercase() + ": ") + n.title) { t ->
             val translate = translate0 && !manual
             val chs = Library.chapters(n.key)
-            val range = (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).toList()
-            require(range.isNotEmpty()) { L("Rango vacío", "Empty range") }
+            // Capítulos elegidos a mano (pueden no ser seguidos) o un rango «desde–hasta».
+            val range = pick?.filter { it in chs.indices }?.distinct()?.sorted() ?: (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).toList()
+            require(range.isNotEmpty()) { L("No elegiste capítulos", "No chapters chosen") }
             val lang = Prefs.targetLang
             val out = ArrayList<Chapter>()
             val sem = Semaphore(Prefs.parallel.coerceIn(1, 8))
@@ -506,7 +507,12 @@ object Exporter {
                 title = try { Translator.translate(listOf(title), "auto", lang).firstOrNull() ?: title } catch (e: Exception) { title }
             }
             val link = Sources.get(n.sourceId)?.takeIf { it.kind != "local" }?.webUrl(n.path).orEmpty()
-            val suffix = if (range.size == chs.size) "" else " (${range.first() + 1}-${range.last() + 1})"
+            val contiguous = range.last() - range.first() + 1 == range.size
+            val suffix = when {
+                range.size == chs.size -> ""
+                contiguous -> " (${range.first() + 1}-${range.last() + 1})"
+                else -> L(" (${range.size} capítulos elegidos)", " (${range.size} chosen chapters)")
+            }
             val name = safeFileName(title + suffix)
             val ctx = App.ctx
             if (manual) {
