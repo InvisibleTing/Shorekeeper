@@ -163,9 +163,15 @@ object Piper {
      * Después la descomprime (.tar.bz2) sin los datos de espeak, que ya vienen en la app.
      */
     fun download(v: PiperVoice, onDone: () -> Unit): Task {
+        val label = if (v.pkg == v.id) v.name else v.group
+        Jobs.unfinished().filter { it.kind == "voice" && voice(it.args.optString("voice"))?.pkg == v.pkg }.forEach { Jobs.remove(it.id) }
+        return run(Jobs.create("voice", L("Descargando voz: ", "Downloading voice: ") + label, org.json.JSONObject().put("voice", v.id)), v, onDone)
+    }
+
+    fun run(j: SavedJob, v: PiperVoice, onDone: () -> Unit): Task {
         downloading[v.pkg] = -1f
         val label = if (v.pkg == v.id) v.name else v.group
-        return Work.launch(L("Descargando voz: ", "Downloading voice: ") + label) { t ->
+        return Work.launch(j.title, j) { t ->
             try {
                 queue.withLock { if (!installed(v.id)) downloadNow(v, t) }
                 kotlinx.coroutines.withContext(Dispatchers.Main) { changes.intValue++; onDone() }

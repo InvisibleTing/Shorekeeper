@@ -3,10 +3,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="claves.xml" />
+    <exclude domain="sharedpref" path="trabajos.xml" />
         <exclude domain="file" path="piper" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="claves.xml" />
+    <exclude domain="sharedpref" path="trabajos.xml" />
         <exclude domain="file" path="piper" />
     </device-transfer>
 </data-extraction-rules>

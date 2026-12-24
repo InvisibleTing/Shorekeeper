@@ -200,7 +200,10 @@ fun Root(showSplash: Boolean, sharedUrl: String?) {
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     LaunchedEffect(Unit) {
-        Translator.provider = if (Prefs.translator == "edge") "edge" else "google"
+        Jobs.unfinished().count { it.state == "stopped" }.let { k ->
+            if (k > 0) toast(ctx, if (k == 1) L("Quedó una tarea sin terminar: continúala en Actividad", "One task is unfinished: continue it in Activity")
+                else L("Quedaron $k tareas sin terminar: continúalas en Actividad", "$k tasks are unfinished: continue them in Activity"))
+        }
         if (Build.VERSION.SDK_INT >= 33 && !Notifier.hasPermission(ctx)) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         sharedUrl?.let { val (src, path) = Sources.forUrl(it); Nav.openNovel(src.id, path) }
         // Informe de novedades tras actualizar.

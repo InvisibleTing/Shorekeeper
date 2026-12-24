@@ -335,6 +335,7 @@ fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
     var b by remember { mutableStateOf(minOf(total, 100) - 1) }
     var translate by remember { mutableStateOf(Prefs.getString("exportTranslate", "0") == "1") }
     var manual by remember { mutableStateOf(false) }
+    var redo by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(setOf<Int>()) }
     var picking by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf("") }      // "from" | "to"
@@ -348,6 +349,8 @@ fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
     val count = if (picked.isNotEmpty()) picked.size else hi - lo + 1
     fun start(queued: Boolean) {
         Prefs.setString("exportFormat", format); Prefs.setString("exportTranslate", if (translate) "1" else "0")
+        if (redo && translate && !manual) Library.deleteTranslations(n.key,
+            (if (picked.isNotEmpty()) picked.toList() else (lo..hi).toList()).mapNotNull { chs.getOrNull(it)?.path }, Prefs.targetLang)
         Exporter.export(n, lo, hi, format, translate && !manual, manual = manual, pick = picked.takeIf { it.isNotEmpty() }?.sorted(), queued = queued)
         toast(ctx, if (queued) L("Añadida a la cola (mira Actividad)", "Added to the queue (see Activity)") else L("Recopilación iniciada (mira Actividad)", "Started (see Activity)"))
         onDismiss()
@@ -398,6 +401,12 @@ fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
                     Text(L("Idioma: ", "Language: ") + langName(Prefs.targetLang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 androidx.compose.material3.Switch(translate || manual, { translate = it; if (!it) manual = false })
+            }
+            if (translate && !manual) {
+                Gap(6)
+                TranslatorPicker()
+                SwitchRow(L("Volver a traducir lo ya traducido", "Translate again what's already translated"), redo,
+                    L("Úsalo si cambiaste de traductor y quieres rehacer esos capítulos.", "Use it if you changed translators and want those chapters redone.")) { redo = it }
             }
             if (manual) Text(L("Se crea un DOCX para subir a Google Traductor → Documentos; luego importas el traducido y se convierte a ${format.uppercase()}.",
                 "Creates a DOCX to upload to Google Translate → Documents; then import the translated file and it becomes ${format.uppercase()}."),
@@ -476,7 +485,7 @@ private fun Mp3Dialog(n: LibNovel, total: Int, next: Int, onDismiss: () -> Unit)
         onDismissRequest = onDismiss,
         title = { Text(L("Crear audiolibro", "Create audiobook")) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(L("Voz", "Voice"), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(engine == "edge", { engine = "edge" }, { Text("Edge") })
@@ -502,6 +511,7 @@ private fun Mp3Dialog(n: LibNovel, total: Int, next: Int, onDismiss: () -> Unit)
                     Text(L("Traducir a ", "Translate to ") + langName(Prefs.targetLang), Modifier.weight(1f))
                     Switch(translate, { translate = it })
                 }
+                if (translate) TranslatorPicker()
                 Text(L("Se guarda en Descargas/Shorekeeper/Audio, un archivo por capítulo.", "Saved to Downloads/Shorekeeper/Audio, one file per chapter."),
                     style = MaterialTheme.typography.bodySmall)
             }

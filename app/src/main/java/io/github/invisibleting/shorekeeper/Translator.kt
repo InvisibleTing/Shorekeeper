@@ -20,31 +20,36 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 
 /**
- * Motor principal: endpoint no oficial de Google Translate (client=gtx).
- * Respaldo: ML Kit (offline, descarga el modelo del idioma la primera vez).
+ * Motores: Google (endpoint no oficial, client=gtx), Microsoft, IA o el teléfono (ML Kit, sin internet).
+ * ML Kit solo se usa si se elige o si está encendido «Si fallan, usar el traductor del teléfono».
  */
 object Translator {
     private const val CHUNK = 5000
 
-    /** Entrada principal: con IA si está activada (con respaldo clásico), si no Google/Microsoft. */
-    suspend fun translate(paragraphs: List<String>, src: String, tgt: String): List<String> =
-        if (AiTranslator.ready()) AiTranslator.translate(paragraphs, src, tgt) { translateClassic(it, src, tgt) }
-        else translateClassic(paragraphs, src, tgt)
+    /** Entrada principal. [engine]: google · edge · ai · phone. [phone] = usar ML Kit si los demás fallan. */
+    suspend fun translate(paragraphs: List<String>, src: String, tgt: String, engine: String = Prefs.translator, phone: Boolean = Prefs.phoneBackup): List<String> =
+        if (engine == "ai" && AiTranslator.active().isNotEmpty()) AiTranslator.translate(paragraphs, src, tgt) { translateClassic(it, src, tgt, engine, phone) }
+        else translateClassic(paragraphs, src, tgt, engine, phone)
 
-    suspend fun translateClassic(paragraphs: List<String>, src: String, tgt: String): List<String> {
+    private suspend fun onPhone(chunk: List<String>, src: String, tgt: String): List<String> =
+        timed(300_000, L("El traductor del teléfono no respondió", "On-device translator didn't respond")) { translateLocal(chunk, src, tgt) }
+
+    suspend fun translateClassic(paragraphs: List<String>, src: String, tgt: String, engine: String = Prefs.translator, phone: Boolean = Prefs.phoneBackup): List<String> {
+        if (engine == "phone") return chunk(paragraphs).flatMap { onPhone(it, src, tgt) }
         val out = mutableListOf<String>()
         for (chunk in chunk(paragraphs)) {
             val text = chunk.joinToString("\n")
             val result: List<String> = try {
-                googleWithRetry(text, src, tgt).split("\n").filter { it.isNotBlank() }
+                googleWithRetry(text, src, tgt, engine).split("\n").filter { it.isNotBlank() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!phone) throw java.io.IOException(L("Google y Microsoft no respondieron: ", "Google and Microsoft didn't answer: ") + (e.message ?: ""), e)
                 // Respaldo en el teléfono. Si tampoco puede, se avisa del error: antes se devolvía el
                 // original y quedaba guardado como si estuviera traducido.
                 lastLocalAt = System.currentTimeMillis()
                 try {
-                    timed(300_000, L("El traductor del teléfono no respondió", "On-device translator didn't respond")) { translateLocal(chunk, src, tgt) }
+                    onPhone(chunk, src, tgt)
                 } catch (e2: CancellationException) { throw e2 } catch (e2: Exception) {
                     throw java.io.IOException(L("Ningún traductor respondió: ", "No translator answered: ") + (e.message ?: ""), e2)
                 }
@@ -62,7 +67,7 @@ object Translator {
         // Los trozos de un mismo capítulo se piden a la vez (antes uno tras otro).
         return coroutineScope {
             chunk(paragraphs).map { c ->
-                async { googleWithRetry(c.joinToString("\n"), src, tgt).split("\n").filter { it.isNotBlank() } }
+                async { googleWithRetry(c.joinToString("\n"), src, tgt, "google").split("\n").filter { it.isNotBlank() } }
             }.awaitAll().flatten()
         }
     }
@@ -139,8 +144,8 @@ object Translator {
     @Volatile private var backoff = 0L
     @Volatile private var useAlt = false
 
-    @Volatile var provider = "google"
-        set(v) { field = v; edgeFails = 0; edgeError = "" }
+    /** Microsoft se deja de intentar tras 3 fallos seguidos; esto le da otra oportunidad. */
+    fun resetEdge() { edgeFails = 0; edgeError = "" }
     @Volatile var lastError = ""
     /** Para explicar esperas al usuario: reintentos y uso del traductor del teléfono. */
     @Volatile var retries = 0
@@ -255,8 +260,8 @@ object Translator {
     }
 
     /** Google y Microsoft se respaldan entre sí: si el elegido falla, se prueba el otro al momento. */
-    private suspend fun provide(text: String, src: String, tgt: String): String {
-        val edgeFirst = provider == "edge"
+    private suspend fun provide(text: String, src: String, tgt: String, engine: String): String {
+        val edgeFirst = engine == "edge"
         var first: Exception? = null
         if (edgeFirst && edgeFails < 3) {
             try { return edge(text, src, tgt).also { edgeFails = 0; edgeError = "" } }
@@ -280,13 +285,13 @@ object Translator {
         return code == 429 || code >= 500
     }
 
-    private suspend fun googleWithRetry(text: String, src: String, tgt: String): String {
+    private suspend fun googleWithRetry(text: String, src: String, tgt: String, engine: String): String {
         var last: Exception? = null
         for (attempt in 0 until 4) {
             try {
                 val wait = cooldownUntil - System.currentTimeMillis()
                 if (wait > 0) delay(wait)
-                return gate.withPermit { provide(text, src, tgt) }
+                return gate.withPermit { provide(text, src, tgt, engine) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

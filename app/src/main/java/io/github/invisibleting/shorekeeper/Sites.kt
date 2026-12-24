@@ -175,6 +175,8 @@ fun BrowserScreen(start: String) {
     var typed by remember { mutableStateOf(url) }
     val scope = rememberCoroutineScope()
     var translate by remember { mutableStateOf(Prefs.getString("browserTr", "1") == "1") }
+    var trEngine by remember { mutableStateOf(browserEngine()) }
+    var trMenu by remember { mutableStateOf(false) }
     // st.gen cambia si el motor web se cayó: entonces se crea un navegador nuevo en la misma página.
     val web = remember(st.gen.intValue) { BrowserKeep.views.getOrPut(start) { newBrowser(android.content.MutableContextWrapper(ctx), st) } }
     // Los menús desplegables y avisos de las páginas necesitan la pantalla actual como contexto.
@@ -256,15 +258,30 @@ fun BrowserScreen(start: String) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                androidx.compose.material3.TextButton(onClick = {
-                    translate = !translate
+                // Elegir con qué se traduce la página, o verla en su idioma.
+                fun choose(id: String?) {
+                    trMenu = false
+                    val was = translate
+                    if (was == (id != null) && (id == null || id == trEngine)) return
+                    if (id != null) { trEngine = id; Prefs.setString("browserEngine", id) }
+                    translate = id != null
                     Prefs.setString("browserTr", if (translate) "1" else "0")
-                    if (translate) { trState = L("Traduciendo con Google…", "Translating with Google…"); web.evaluateJavascript(googleJs(), null) }
-                    else web.evaluateJavascript(GOOGLE_OFF_JS) { web.reload() }
-                }) {
+                    // Si ya estaba traducida, se vuelve al original y al recargar se aplica lo elegido.
+                    if (was) web.evaluateJavascript(GOOGLE_OFF_JS) { web.reload() } else translatePage(web, st)
+                }
+                Box {
+                androidx.compose.material3.DropdownMenu(trMenu, { trMenu = false }) {
+                    for ((id, name) in listOf(null to L("Sin traducir", "Don't translate"), "google" to "Google", "edge" to "Microsoft",
+                        "phone" to L("Teléfono (sin internet)", "Phone (offline)"))) {
+                        val on = if (id == null) !translate else translate && trEngine == id
+                        androidx.compose.material3.DropdownMenuItem(text = { Text((if (on) "✓ " else "") + name) }, onClick = { choose(id) })
+                    }
+                }
+                androidx.compose.material3.TextButton(onClick = { trMenu = true }) {
                     Text(if (translate) "文→" + Prefs.targetLang.uppercase() else L("Traducir", "Translate"),
                         color = if (translate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelLarge)
+                }
                 }
                 IconButton(onClick = { web.reload() }) { Icon(Icons.Default.Refresh, L("Recargar", "Reload")) }
             }
@@ -321,6 +338,18 @@ class GoogleBridge(private val web: WebView, private val status: (String) -> Uni
             status(L("Este sitio bloquea a Google; traduzco con el traductor de la app…", "This site blocks Google; using the app translator…"))
             web.evaluateJavascript(PAGE_TRANSLATE_JS, null)
         }
+    }
+}
+
+/** Con qué se traducen las páginas en el navegador: google (el widget de Chrome), edge o phone. */
+private fun browserEngine() = Prefs.getString("browserEngine", "google")
+
+private fun translatePage(web: WebView, st: BrowserState) {
+    if (browserEngine() == "google") {
+        st.trState.value = L("Traduciendo con Google…", "Translating with Google…"); web.evaluateJavascript(googleJs(), null)
+    } else {
+        st.trState.value = if (browserEngine() == "edge") L("Traduciendo con Microsoft…", "Translating with Microsoft…") else L("Traduciendo en el teléfono…", "Translating on the phone…")
+        web.evaluateJavascript(PAGE_TRANSLATE_JS, null)
     }
 }
 
@@ -391,9 +420,9 @@ class TranslateBridge(private val web: WebView, private val scope: kotlinx.corou
                 val out = ArrayList<String>()
                 // De 15 en 15: si el traductor junta o parte líneas, ese grupo se traduce texto por texto.
                 for (g in src.chunked(15)) {
-                    val r = Translator.translateClassic(g, "auto", Prefs.targetLang)
+                    val r = Translator.translateClassic(g, "auto", Prefs.targetLang, browserEngine())
                     if (r.size == g.size) out += r
-                    else for (t in g) out += (Translator.translateClassic(listOf(t), "auto", Prefs.targetLang).joinToString(" ").ifBlank { t })
+                    else for (t in g) out += (Translator.translateClassic(listOf(t), "auto", Prefs.targetLang, browserEngine()).joinToString(" ").ifBlank { t })
                 }
                 JSONArray(out).toString()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -495,9 +524,7 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { st.url.value = u; st.canBack.value = view.canGoBack() }
         override fun onPageFinished(view: WebView, u: String) {
             try { java.net.URI(u).host?.removePrefix("www.")?.let { Recents.addSite(it) } } catch (_: Exception) { }
-            if (Prefs.getString("browserTr", "1") == "1" && !u.contains("translate.google")) {
-                st.trState.value = L("Traduciendo con Google…", "Translating with Google…"); view.evaluateJavascript(googleJs(), null)
-            }
+            if (Prefs.getString("browserTr", "1") == "1" && !u.contains("translate.google")) translatePage(view, st)
         }
     }
     webChromeClient = object : WebChromeClient() {

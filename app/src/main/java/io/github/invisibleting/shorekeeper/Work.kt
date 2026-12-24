@@ -157,7 +157,11 @@ object Awake {
 }
 
 /** Una tarea larga visible en la pestaña Actividad. */
-class Task(val title: String) {
+class Task(val title: String, val saved: String? = null) {
+    /** "pause" o "cancel" cuando lo pides en Actividad; vacío si nadie la detuvo. */
+    var stopping by mutableStateOf("")
+    /** Terminó, pero faltó algo: queda en «Sin terminar» para reintentarlo. */
+    @Volatile var partial = false
     val startedAt = System.currentTimeMillis()
     /** Si existe, se vuelve a dibujar cada 2 s (así se ven las esperas aunque nada avance). */
     @Volatile var render: (() -> Pair<String, Float>)? = null
@@ -167,6 +171,7 @@ class Task(val title: String) {
     var failed by mutableStateOf(false)
     var result by mutableStateOf("")
     var job: Job? = null
+    fun stop(how: String) { stopping = how; job?.cancel() }
 }
 
 /**
@@ -180,8 +185,9 @@ object Work {
 
     fun busy() = tasks.any { !it.done }
 
-    fun launch(title: String, block: suspend (Task) -> String): Task {
-        val t = Task(title)
+    /** [saved]: trabajo que se puede pausar y continuar después (ver [Jobs]). */
+    fun launch(title: String, saved: SavedJob? = null, block: suspend (Task) -> String): Task {
+        val t = Task(title, saved?.id)
         tasks.add(0, t)
         while (tasks.size > 30) tasks.removeAt(tasks.size - 1)
         val ctx = App.ctx
@@ -192,6 +198,18 @@ object Work {
             t.render = null
             t.done = true
             if (active.decrementAndGet() == 0) { Awake.release("tareas"); Notifier.stop(ctx) }
+            // Si quedó pendiente, se ve en «Sin terminar» y no repetida aquí.
+            if (t.saved != null && Jobs.get(t.saved) != null) tasks.remove(t)
+        }
+        /** Detenida: pausada, cancelada o cortada por otra causa. */
+        fun stopped() {
+            t.failed = true; t.result = L("Cancelado", "Cancelled")
+            val id = t.saved ?: return
+            when (t.stopping) {
+                "cancel" -> Jobs.remove(id)
+                "pause" -> Jobs.settle(id, "paused", Jobs.short(t.text), t.progress)
+                else -> Jobs.settle(id, "stopped", Jobs.short(t.text), t.progress)
+            }
         }
         val job = scope.launch {
             val ticker = launch {
@@ -203,12 +221,16 @@ object Work {
             try {
                 t.result = block(t)
                 t.progress = 1f
+                if (t.saved != null) { if (t.partial) Jobs.settle(t.saved, "partial", t.result, 1f) else Jobs.remove(t.saved) }
                 Notifier.done(ctx, title, t.result)
                 Haptics.done(ctx)
             } catch (e: CancellationException) {
-                t.failed = true; t.result = L("Cancelado", "Cancelled")
+                stopped()
             } catch (e: Throwable) {
+                if (t.stopping.isNotEmpty()) { stopped(); return@launch }
+                val at = t.progress
                 t.failed = true; t.result = e.message ?: e.javaClass.simpleName
+                if (t.saved != null) Jobs.settle(t.saved, "failed", t.result, at)
                 ErrorLog.record("Tarea: $title", e)
                 Notifier.done(ctx, title, L("Error: ", "Error: ") + t.result)
             } finally {
@@ -218,12 +240,13 @@ object Work {
         }
         t.job = job
         // Cancelada antes de empezar: el bloque de arriba no llega a ejecutarse.
-        job.invokeOnCompletion { if (!t.done) { t.failed = true; t.result = L("Cancelado", "Cancelled"); close() } }
+        job.invokeOnCompletion { if (!t.done) { stopped(); close() } }
         return t
     }
 
     fun report(t: Task, text: String, pct: Float) {
         t.text = text; t.progress = pct
+        if (t.saved != null) Jobs.progress(t.saved, text, pct)
         Notifier.progress(App.ctx, t.title, text, pct)
     }
 
@@ -247,6 +270,7 @@ class Progress(val task: Task) {
     @Volatile var lastMs = 0L
     @Volatile var phaseStart = System.currentTimeMillis()
     @Volatile var translating = false
+    @Volatile var ai = AiTranslator.ready()
     @Volatile var weight = 0f to 1f          // parte de la barra que ocupa esta fase
     private val notes = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val retries0 = Translator.retries
@@ -280,8 +304,8 @@ class Progress(val task: Task) {
         }
         // Por qué tarda
         if (translating) {
-            if (AiTranslator.ready() && AiTranslator.status.isNotBlank()) sb.append("\n🤖 ").append(AiTranslator.status)
-            if (AiTranslator.ready() && now - AiTranslator.lastSwitchAt < 30_000) sb.append("\n⇄ ").append(L("Cambio de IA — ", "AI switched — ")).append(AiTranslator.lastSwitch)
+            if (ai && AiTranslator.status.isNotBlank()) sb.append("\n🤖 ").append(AiTranslator.status)
+            if (ai && now - AiTranslator.lastSwitchAt < 30_000) sb.append("\n⇄ ").append(L("Cambio de IA — ", "AI switched — ")).append(AiTranslator.lastSwitch)
             val w = Translator.waitSeconds()
             if (w > 0) sb.append("\n⏳ ").append(L("Google limitó las traducciones por ir muy rápido; reanuda en $w s",
                 "Google is rate-limiting translations; resuming in $w s"))
@@ -327,7 +351,16 @@ object Downloads {
         val chs = Library.chapters(n.key)
         val todo = indices.filter { it in chs.indices && !chs[it].downloaded }
         if (todo.isEmpty()) return null
-        return Work.launch(L("Descargando: ", "Downloading: ") + n.title) { t ->
+        return run(Jobs.create("download", L("Descargando: ", "Downloading: ") + n.title,
+            org.json.JSONObject().put("key", n.key).put("pick", org.json.JSONArray(todo))))
+    }
+
+    /** Empieza o continúa: solo baja los que falten. */
+    fun run(j: SavedJob): Task {
+        val n = Library.get(j.args.getString("key")) ?: error(L("La novela ya no está en la app", "The novel is no longer in the app"))
+        val chs = Library.chapters(n.key)
+        val todo = Jobs.ints(j.args.optJSONArray("pick")).filter { it in chs.indices && !Library.isDownloaded(n.key, chs[it].path) }
+        return Work.launch(j.title, j) { t ->
             val pr = Progress(t)
             t.render = { pr.render() }
             val sem = Semaphore(Prefs.parallel.coerceIn(1, 8))
@@ -353,6 +386,7 @@ object Downloads {
                 }.awaitAll()
             }
             Library.flushDirty()
+            t.partial = failed.isNotEmpty()
             val time = L(" en ", " in ") + fmtTime(System.currentTimeMillis() - t.startedAt)
             if (failed.isEmpty()) L("${todo.size} capítulos descargados", "${todo.size} chapters downloaded") + time
             else L("${todo.size - failed.size} descargados, ${failed.size} con error", "${todo.size - failed.size} downloaded, ${failed.size} failed") + time +
@@ -420,8 +454,38 @@ object Exporter {
     private val exportTasks = java.util.Collections.synchronizedList(ArrayList<Task>())
 
     fun export(n: LibNovel, from: Int, to: Int, format: String, translate0: Boolean, manual: Boolean = false, pick: List<Int>? = null,
-               queued: Boolean = false): Task =
-        Work.launch((if (manual) L("Preparando para Google Traductor: ", "Preparing for Google Translate: ") else L("Exportando ", "Exporting ") + format.uppercase() + ": ") + n.title) { t ->
+               queued: Boolean = false): Task {
+        val a = org.json.JSONObject().put("key", n.key).put("from", from).put("to", to).put("format", format).put("translate", translate0)
+            .put("manual", manual).put("queued", queued).put("lang", Prefs.targetLang).put("engine", Prefs.translator).put("phone", Prefs.phoneBackup)
+        if (pick != null) a.put("pick", org.json.JSONArray(pick))
+        return run(Jobs.create("export", (if (manual) L("Preparando para Google Traductor: ", "Preparing for Google Translate: ")
+            else L("Exportando ", "Exporting ") + format.uppercase() + ": ") + n.title, a))
+    }
+
+    /** Título traducido, guardado para no pedirlo otra vez al continuar. [net] = false: solo si ya estaba. */
+    private suspend fun titleOf(key: String, path: String, title: String, lang: String, engine: String, phone: Boolean, net: Boolean): String {
+        Library.loadTranslation(key, "titulo|$path", lang)?.let { if (it.size == 2 && it[1] == title) return it[0] }
+        if (!net) return title
+        val r = try { Translator.translate(listOf(title), "auto", lang, engine, phone).firstOrNull() }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        if (r.isNullOrBlank()) return title
+        Library.saveTranslation(key, "titulo|$path", lang, listOf(r, title))
+        return r
+    }
+
+    /** Empieza o continúa una recopilación. Lo ya bajado y traducido se toma de la biblioteca. */
+    fun run(j: SavedJob): Task {
+        val a = j.args
+        val n = Library.get(a.getString("key")) ?: error(L("La novela ya no está en la app", "The novel is no longer in the app"))
+        val from = a.optInt("from"); val to = a.optInt("to"); val format = a.getString("format")
+        val translate0 = a.optBoolean("translate"); val manual = a.optBoolean("manual"); val queued = a.optBoolean("queued")
+        val pick = a.optJSONArray("pick")?.let { Jobs.ints(it) }
+        val lang = a.optString("lang").ifBlank { Prefs.targetLang }
+        val engine = a.optString("engine").ifBlank { Prefs.translator }; val phone = a.optBoolean("phone")
+        val force = a.optBoolean("force")          // «Crear así»: el archivo sale con lo que haya
+        return Work.launch(j.title, j) { t ->
+            fun stopHere(msg: String): Nothing { Jobs.setArg(j.id, "canForce", true); throw java.io.IOException(msg) }
+            Translator.resetEdge()
             // «A la cola»: espera su turno sin descargar nada hasta que terminen las exportaciones anteriores.
             val before = synchronized(exportTasks) {
                 exportTasks.removeAll { it.done }
@@ -436,18 +500,20 @@ object Exporter {
             // Capítulos elegidos a mano (pueden no ser seguidos) o un rango «desde–hasta».
             val range = pick?.filter { it in chs.indices }?.distinct()?.sorted() ?: (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).toList()
             require(range.isNotEmpty()) { L("No elegiste capítulos", "No chapters chosen") }
-            val lang = Prefs.targetLang
             val out = ArrayList<Chapter>()
             val sem = Semaphore(Prefs.parallel.coerceIn(1, 8))
             val results = arrayOfNulls<Chapter>(range.size)
             val failed = mutableListOf<String>()
             val pr = Progress(t)
+            pr.ai = engine == "ai" && AiTranslator.active().isNotEmpty()
             t.render = { pr.render() }
             val srcName = Sources.get(n.sourceId)?.name ?: n.sourceId
 
             // Fase 1: capítulos que faltan por descargar.
             val missing = range.filter { !Library.isDownloaded(n.key, chs[it].path) }
             val texts = HashMap<Int, List<String>>()
+            val dlStreak = AtomicInteger()
+            var lastError = ""
             pr.phase(if (missing.isEmpty()) L("Todos los capítulos ya estaban guardados", "All chapters already saved")
                 else L("Descargando ${missing.size} capítulos de $srcName (${range.size - missing.size} ya guardados)",
                     "Downloading ${missing.size} chapters from $srcName (${range.size - missing.size} already saved)"),
@@ -459,13 +525,21 @@ object Exporter {
                             val c = chs[i]
                             val wasMissing = i in missing
                             val t0 = System.currentTimeMillis()
+                            // Muchos fallos seguidos (sin internet o sitio caído): no se insiste con cada capítulo.
+                            if (wasMissing && dlStreak.get() >= 8) {
+                                synchronized(failed) { failed += c.name }
+                                results[k] = Chapter(c.name, listOf(L("[No se pudo obtener este capítulo]", "[Could not get this chapter]")))
+                                return@withPermit
+                            }
                             try {
                                 val p = fetchChapter(n, c.path, true) { a, why ->
                                     pr.note(c.path, "↻ " + L("Reintento $a/3 de «${c.name}»: ", "Retry $a/3 of \"${c.name}\": ") + why.take(70))
                                 }.filter { !it.startsWith(IMG) }
                                 synchronized(texts) { texts[k] = p }
+                                if (wasMissing) dlStreak.set(0)
                             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                                 synchronized(failed) { failed += c.name }
+                                dlStreak.incrementAndGet(); lastError = e.message ?: ""
                                 results[k] = Chapter(c.name, listOf(L("[No se pudo obtener este capítulo: ", "[Could not get this chapter: ") + e.message + "]"))
                             }
                             pr.clear(c.path)
@@ -478,7 +552,7 @@ object Exporter {
             // Fase 1b: los que fallaron se reintentan al final, uno por uno y con calma
             // (casi siempre fallan porque el sitio frenó por pedir muchos a la vez).
             val failedIdx = range.indices.filter { results[it] != null && texts[it] == null }
-            if (failedIdx.isNotEmpty()) {
+            if (failedIdx.isNotEmpty() && dlStreak.get() < 8 && !force) {
                 pr.phase(L("Reintentando ${failedIdx.size} capítulos que fallaron, uno por uno…", "Retrying ${failedIdx.size} failed chapters one by one…"),
                     failedIdx.size, if (translate) 0.45f else 0.9f, if (translate) 0.48f else 0.93f)
                 withContext(Dispatchers.IO) {
@@ -505,6 +579,10 @@ object Exporter {
                 }
             }
 
+            val lost = range.indices.count { texts[it] == null }
+            if (!force && lost > maxOf(3, range.size / 10)) stopHere(L("Faltan $lost capítulos por descargar (${lastError.take(80)}). Los demás ya quedaron guardados: toca «Continuar» y solo se buscan los que faltan.",
+                "$lost chapters are still missing (${lastError.take(80)}). The rest are saved: tap \"Continue\" to fetch only the missing ones."))
+
             // Fase 2: traducción (usa las traducciones ya guardadas).
             if (translate) {
                 val toTranslate = texts.keys.filter { Library.loadTranslation(n.key, chs[range[it]].path, lang, texts[it]) == null }
@@ -512,28 +590,46 @@ object Exporter {
                     "Translating ${toTranslate.size} chapters to ${langName(lang)} (${texts.size - toTranslate.size} already translated)"),
                     toTranslate.size, 0.45f, 0.92f, translating = true)
             }
+            val untranslated = java.util.Collections.synchronizedSet(java.util.TreeSet<Int>())
+            val trStreak = AtomicInteger()
+            suspend fun translateOne(k: Int) {
+                val c = chs[range[k]]
+                val original = texts[k]!!
+                val cached = Library.loadTranslation(n.key, c.path, lang, original)
+                // Traductores caídos o «Crear así»: se deja el original sin insistir.
+                if (cached == null && (force || trStreak.get() >= 5)) { untranslated += k; results[k] = Chapter(c.name, original); return }
+                val t0 = System.currentTimeMillis()
+                try {
+                    val paras = cached ?: Translator.translate(original, "auto", lang, engine, phone).also { Library.saveTranslation(n.key, c.path, lang, it) }
+                    if (cached == null) trStreak.set(0)
+                    results[k] = Chapter(titleOf(n.key, c.path, c.name, lang, engine, phone, net = !force && trStreak.get() < 5), paras)
+                    untranslated -= k
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    trStreak.incrementAndGet(); lastError = e.message ?: ""
+                    untranslated += k; results[k] = Chapter(c.name, original)
+                }
+                if (cached == null) pr.step(c.name, System.currentTimeMillis() - t0)
+            }
             withContext(Dispatchers.IO) {
                 texts.keys.sorted().map { k ->
                     async {
                         sem.withPermit {
-                            val c = chs[range[k]]
-                            var paras = texts[k]!!
-                            var title = c.name
-                            if (translate) {
-                                val t0 = System.currentTimeMillis()
-                                val cached = Library.loadTranslation(n.key, c.path, lang, paras)
-                                try {
-                                    paras = cached ?: Translator.translate(paras, "auto", lang).also { Library.saveTranslation(n.key, c.path, lang, it) }
-                                    title = try { Translator.translate(listOf(title), "auto", lang).firstOrNull() ?: title } catch (e: Exception) { title }
-                                } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                                    synchronized(failed) { failed += c.name + L(" (sin traducir)", " (untranslated)") }
-                                }
-                                if (cached == null) pr.step(c.name, System.currentTimeMillis() - t0)
-                            }
-                            results[k] = Chapter(title, paras)
+                            if (translate) { translateOne(k); return@withPermit }
+                            results[k] = Chapter(chs[range[k]].name, texts[k]!!)
                         }
                     }
                 }.awaitAll()
+                // Los que fallaron sueltos se repiten al final, uno por uno.
+                val again = untranslated.toList()
+                if (again.isNotEmpty() && !force && trStreak.get() < 5) {
+                    pr.phase(L("Repitiendo ${again.size} capítulos que no se tradujeron…", "Retrying ${again.size} untranslated chapters…"), again.size, 0.92f, 0.94f, translating = true)
+                    for (k in again) { delay(5000); translateOne(k) }
+                }
+            }
+            if (untranslated.isNotEmpty()) {
+                if (!force) stopHere(L("Faltan ${untranslated.size} capítulos por traducir (${lastError.take(90)}). Lo demás ya quedó guardado: espera un rato y toca «Continuar».",
+                    "${untranslated.size} chapters are still untranslated (${lastError.take(90)}). The rest is saved: wait a while and tap \"Continue\"."))
+                untranslated.forEach { failed += chs[range[it]].name + L(" (sin traducir)", " (untranslated)") }
             }
             pr.phase(L("Creando el archivo ${if (manual) "DOCX" else format.uppercase()}…", "Building ${if (manual) "DOCX" else format.uppercase()} file…"), 0, 0.95f, 1f)
             results.forEach { if (it != null) out += it }
@@ -541,8 +637,9 @@ object Exporter {
             var summary = n.summary
             var title = n.title
             if (translate) {
-                summary = try { Translator.translate(summary.lines().filter { it.isNotBlank() }, "auto", lang).joinToString("\n") } catch (e: Exception) { summary }
-                title = try { Translator.translate(listOf(title), "auto", lang).firstOrNull() ?: title } catch (e: Exception) { title }
+                if (!force) summary = try { Translator.translate(summary.lines().filter { it.isNotBlank() }, "auto", lang, engine, phone).joinToString("\n") }
+                    catch (e: CancellationException) { throw e } catch (e: Exception) { summary }
+                title = titleOf(n.key, "novela", title, lang, engine, phone, net = !force)
             }
             val link = Sources.get(n.sourceId)?.takeIf { it.kind != "local" }?.webUrl(n.path).orEmpty()
             val contiguous = range.last() - range.first() + 1 == range.size
@@ -571,11 +668,13 @@ object Exporter {
                     EpubBuilder.build(it, title, n.author, if (translate) lang else "und", cover, summary, out, link)
                 }
             }
+            t.partial = failed.isNotEmpty()
             L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + "$name.$format" +
                 L(" · tardó ", " · took ") + fmtTime(System.currentTimeMillis() - t.startedAt) +
                 (if (failed.isNotEmpty()) "\n" + L("Capítulos con error: ", "Failed chapters: ") + failed.size + "\n" + failed.take(8).joinToString("\n") +
-                    "\n" + L("Vuelve a exportar: solo se intentan los que faltan.", "Export again: only the missing ones are retried.") else "")
+                    "\n" + L("Toca «Continuar» para intentar solo los que faltan y crear el archivo de nuevo.", "Tap \"Continue\" to retry only the missing ones and build the file again.") else "")
         }
+    }
 }
 
 
@@ -603,9 +702,21 @@ object AudioExport {
 
     /** engine: edge (MP3, con internet) · piper o system (M4A, sin internet). */
     fun export(n: LibNovel, from: Int, to: Int, translate: Boolean, engine: String = "edge"): Task =
-        Work.launch(L("Creando audiolibro: ", "Creating audiobook: ") + n.title) { t ->
+        run(Jobs.create("audio", L("Creando audiolibro: ", "Creating audiobook: ") + n.title, org.json.JSONObject().put("key", n.key).put("from", from).put("to", to)
+            .put("translate", translate).put("voice", engine).put("lang", Prefs.targetLang).put("engine", Prefs.translator).put("phone", Prefs.phoneBackup)))
+
+    /** Empieza o continúa: los capítulos que ya tienen su archivo no se repiten. */
+    fun run(j: SavedJob): Task {
+        val a = j.args
+        val n = Library.get(a.getString("key")) ?: error(L("La novela ya no está en la app", "The novel is no longer in the app"))
+        val from = a.optInt("from"); val to = a.optInt("to"); val translate = a.optBoolean("translate"); val engine = a.optString("voice", "edge")
+        val lang = a.optString("lang").ifBlank { Prefs.targetLang }
+        val trEngine = a.optString("engine").ifBlank { Prefs.translator }; val phone = a.optBoolean("phone")
+        val ready = Jobs.ints(a.optJSONArray("done")).toMutableSet()
+        return Work.launch(j.title, j) { t ->
             val chs = Library.chapters(n.key)
-            val range = (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).toList()
+            val range = (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).filter { it !in ready }
+            if (range.isEmpty() && ready.isNotEmpty()) return@launch L("Todos los capítulos ya estaban creados", "All chapters were already created")
             require(range.isNotEmpty()) { L("Rango vacío", "Empty range") }
             if (engine == "piper") require(Piper.installed(Prefs.piperVoice)) {
                 L("Primero descarga la voz Piper elegida (lector → audífonos → ⚙)", "Download the chosen Piper voice first (reader → headphones → ⚙)")
@@ -619,16 +730,16 @@ object AudioExport {
             val folder = safeFileName(n.title)
             val failed = ArrayList<String>()
             val sys = if (engine == "system") SystemTtsFile(App.ctx).also { it.open() } else null
-            val tmpWav = File(App.ctx.cacheDir, "mp3_parte.wav")
+            val tmpWav = File(App.ctx.cacheDir, "mp3_parte_${j.id}.wav")
             try {
                 for (i in range) {
                     val c = chs[i]
                     val t0 = System.currentTimeMillis()
-                    val tmpOut = File(App.ctx.cacheDir, "audiolibro_cap.m4a")
+                    val tmpOut = File(App.ctx.cacheDir, "audiolibro_${j.id}.m4a")
                     try {
                         var paras = fetchChapter(n, c.path, true).filter { !it.startsWith(IMG) }
-                        if (translate) paras = Library.loadTranslation(n.key, c.path, Prefs.targetLang, paras)
-                            ?: Translator.translate(paras, "auto", Prefs.targetLang).also { Library.saveTranslation(n.key, c.path, Prefs.targetLang, it) }
+                        if (translate) paras = Library.loadTranslation(n.key, c.path, lang, paras)
+                            ?: Translator.translate(paras, "auto", lang, trEngine, phone).also { Library.saveTranslation(n.key, c.path, lang, it) }
                         val parts = if (engine == "edge") chunks(c.name, paras) else chunks(c.name, paras).flatMap { splitShort(it) }
                         val audio = java.io.ByteArrayOutputStream()
                         var aac: AacWriter? = null
@@ -665,6 +776,7 @@ object AudioExport {
                         val name = "%03d - %s.%s".format(i + 1, safeFileName(c.name).take(60), ext)
                         if (engine == "edge") saveToDownloads(App.ctx, name, "audio/mpeg", "Audio/$folder") { it.write(audio.toByteArray()) }
                         else saveToDownloads(App.ctx, name, "audio/mp4", "Audio/$folder") { o -> tmpOut.inputStream().use { it.copyTo(o) } }
+                        ready += i; Jobs.setArg(j.id, "done", org.json.JSONArray(ready.toList()))
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         failed += c.name + ": " + (e.message ?: "")
                         ErrorLog.note("Audiolibro ${n.title}", "${c.name}: ${e.message}")
@@ -672,10 +784,12 @@ object AudioExport {
                     pr.step(c.name, System.currentTimeMillis() - t0)
                 }
             } finally { sys?.close(); tmpWav.delete() }
+            t.partial = failed.isNotEmpty()
             L("Guardado en Descargas/Shorekeeper/Audio/$folder", "Saved to Downloads/Shorekeeper/Audio/$folder") +
                 L(" · tardó ", " · took ") + fmtTime(System.currentTimeMillis() - t.startedAt) +
                 (if (failed.isNotEmpty()) "\n" + L("Con error: ", "Failed: ") + failed.size + "\n" + failed.take(6).joinToString("\n") else "")
         }
+    }
 
     /** Piper y la voz del teléfono van mejor con trozos cortos (por frases, ~400 letras). */
     private fun splitShort(text: String): List<String> {

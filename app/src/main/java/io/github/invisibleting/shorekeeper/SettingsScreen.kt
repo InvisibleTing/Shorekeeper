@@ -203,18 +203,7 @@ private fun TranslationSettings() {
         "In the reader, \"Translate\" switches between original and translation. Translations of library novels are saved."),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Gap(12)
-    Text(L("Motor de traducción", "Translation engine"), style = MaterialTheme.typography.labelLarge)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterChip(Prefs.translator == "google", { Prefs.setTranslator("google") }, { Text("Google") })
-        FilterChip(Prefs.translator == "edge", { Prefs.setTranslator("edge") }, { Text("Microsoft") })
-        FilterChip(Prefs.translator == "ai", { Prefs.setTranslator("ai") }, { Text(L("IA", "AI")) })
-    }
-    Text(when (Prefs.translator) {
-        "ai" -> L("Cadena: tus IA en orden → Google → traductor del teléfono. Si una IA llega a su límite, sigue la siguiente sin detenerse.",
-            "Chain: your AIs in order → Google → on-device translator. If one AI hits its limit, the next one continues.")
-        "edge" -> L("Microsoft, con respaldo de Google y del traductor del teléfono.", "Microsoft, backed by Google and the on-device translator.")
-        else -> L("Google, con respaldo del traductor del teléfono (ML Kit).", "Google, backed by the on-device translator (ML Kit).")
-    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    TranslatorPicker()
     if (Prefs.translator == "ai") AiProvidersSection()
 }
 

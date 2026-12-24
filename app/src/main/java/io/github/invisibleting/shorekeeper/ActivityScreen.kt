@@ -1,6 +1,8 @@
 package io.github.invisibleting.shorekeeper
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,13 +38,13 @@ import java.util.Date
 
 @Composable
 fun ActivityScreen() {
-    var tab by kept("act-tab") { mutableIntStateOf(if (Work.busy()) 2 else 0) }
+    var tab by kept("act-tab") { mutableIntStateOf(if (Work.busy() || Jobs.unfinished().isNotEmpty()) 2 else 0) }
     Column(Modifier.fillMaxSize()) {
         PageTitle(L("Actividad", "Activity"), Modifier.padding(start = 16.dp, top = 4.dp))
         TabRow(tab, Modifier.padding(10.dp).glass(16), containerColor = Color.Transparent) {
             Tab(tab == 0, { tab = 0 }, text = { Text(L("Novedades", "Updates")) })
             Tab(tab == 1, { tab = 1 }, text = { Text(L("Historial", "History")) })
-            Tab(tab == 2, { tab = 2 }, text = { Text(L("Tareas", "Tasks") + if (Work.busy()) " •" else "") })
+            Tab(tab == 2, { tab = 2 }, text = { Text(L("Tareas", "Tasks") + if (Work.busy() || Jobs.unfinished().isNotEmpty()) " •" else "") })
         }
         when (tab) {
             0 -> UpdatesTab()
@@ -90,6 +92,7 @@ private fun UpdatesTab() {
 private fun HistoryTab() {
     val items = Library.history.mapNotNull { Library.novels[it] }.filter { it.lastChapter >= 0 }
     LazyColumn(Modifier.fillMaxSize(), state = kept("act-historial") { androidx.compose.foundation.lazy.LazyListState() }, contentPadding = PaddingValues(bottom = 24.dp)) {
+        items(Jobs.unfinished(), key = { "tarea-" + it.id }) { j -> UnfinishedCard(j, Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
         if (items.isEmpty()) item { EmptyState(L("Sin historial", "No history"), L("Lo que leas aparecerá aquí.", "What you read shows up here.")) }
         else item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
@@ -117,9 +120,12 @@ private fun HistoryTab() {
 private fun TasksTab() {
     val ctx = LocalContext.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (Work.tasks.isEmpty()) item {
+        val pending = Jobs.unfinished()
+        if (pending.isNotEmpty()) item { Text(L("Sin terminar", "Unfinished"), style = MaterialTheme.typography.titleMedium) }
+        items(pending, key = { it.id }) { j -> UnfinishedCard(j) }
+        if (Work.tasks.isEmpty() && pending.isEmpty()) item {
             EmptyState(L("Sin tareas", "No tasks"), L("Descargas, exportaciones y búsquedas de capítulos aparecen aquí.", "Downloads, exports and chapter checks show up here."))
-        } else item {
+        } else if (Work.tasks.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { Work.clearFinished() }) { Text(L("Limpiar terminadas", "Clear finished")) }
             }
@@ -134,7 +140,11 @@ private fun TasksTab() {
                         else LinearProgressIndicator(Modifier.fillMaxWidth())
                         Gap(4)
                         Text(t.text, style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { t.job?.cancel() }) { Text(L("Cancelar", "Cancel")) }
+                        if (t.stopping.isNotEmpty()) Text(if (t.stopping == "pause") L("Pausando…", "Pausing…") else L("Cancelando…", "Cancelling…"), style = MaterialTheme.typography.labelLarge)
+                        else Row {
+                            if (t.saved != null) TextButton(onClick = { t.stop("pause") }) { Text(L("Pausar", "Pause")) }
+                            TextButton(onClick = { t.stop("cancel") }) { Text(L("Cancelar", "Cancel")) }
+                        }
                     } else {
                         Gap(4)
                         Text(t.result, style = MaterialTheme.typography.bodySmall,
@@ -143,6 +153,36 @@ private fun TasksTab() {
                             Text(L("Copiar informe de errores", "Copy error report"))
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Tarea pausada, cortada o con error: se continúa sin repetir lo que ya estaba hecho. */
+@Composable
+private fun UnfinishedCard(j: SavedJob, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Text(j.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(when (j.state) {
+                "paused" -> L("Pausada", "Paused")
+                "failed" -> L("Se detuvo", "Stopped")
+                "partial" -> L("Terminó, pero faltó algo", "Finished with something missing")
+                else -> L("Se interrumpió al cerrarse la app", "Interrupted when the app closed")
+            }, style = MaterialTheme.typography.labelLarge, color = if (j.state == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
+            if (j.info.isNotBlank()) Text(j.info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (j.progress in 0.01f..0.99f) { Gap(6); LinearProgressIndicator(progress = { j.progress }, modifier = Modifier.fillMaxWidth()) }
+            Gap(4)
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Button(onClick = { Haptics.tick(ctx); Jobs.resume(j.id)?.let { toast(ctx, it) } }) { Text(L("Continuar", "Continue")) }
+                if (j.state == "failed" && j.args.optBoolean("canForce")) TextButton(onClick = { Jobs.resume(j.id, force = true)?.let { toast(ctx, it) } }) {
+                    Text(L("Crear así", "Build as is"))
+                }
+                TextButton(onClick = { Jobs.remove(j.id) }) { Text(L("Quitar", "Remove")) }
+                if (j.state == "failed") TextButton(onClick = { copyText(ctx, "informe", ErrorLog.report(ctx, j.title + "\n" + j.info)) }) {
+                    Text(L("Copiar informe", "Copy report"))
                 }
             }
         }

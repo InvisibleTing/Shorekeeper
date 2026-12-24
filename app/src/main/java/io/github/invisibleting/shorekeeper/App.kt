@@ -33,6 +33,7 @@ class App : Application() {
             }
         }
         Library.init(this)
+        Jobs.load()
         Secrets.migrate()
         AiTranslator.load()
         Sources.init(this)
@@ -92,6 +93,7 @@ object Prefs {
         checkNewOnOpen = sp.getBoolean("checkNewOnOpen", false)
         targetLang = sp.getString("targetLang", "es")!!
         translator = sp.getString("translator", "google")!!
+        phoneBackup = sp.getBoolean("phoneBackup", false)
         parallel = sp.getInt("parallel", 3)
         libraryColumns = sp.getInt("libraryColumns", 3)
         librarySort = sp.getString("librarySort", "lastRead")!!
@@ -153,6 +155,7 @@ object Prefs {
     var checkNewOnOpen by mutableStateOf(false); private set
     var targetLang by mutableStateOf("es"); private set
     var translator by mutableStateOf("google"); private set
+    var phoneBackup by mutableStateOf(false); private set
     var parallel by mutableStateOf(3); private set
     var libraryColumns by mutableStateOf(3); private set
     var librarySort by mutableStateOf("lastRead"); private set
@@ -194,7 +197,8 @@ object Prefs {
     @JvmName("putAutoUpdate") fun setAutoUpdate(v: Boolean) { autoUpdate = v; put("autoUpdate", v) }
     @JvmName("putCheckNewOnOpen") fun setCheckNewOnOpen(v: Boolean) { checkNewOnOpen = v; put("checkNewOnOpen", v) }
     @JvmName("putTargetLang") fun setTargetLang(v: String) { targetLang = v; put("targetLang", v) }
-    @JvmName("putTranslator") fun setTranslator(v: String) { translator = v; put("translator", v); Translator.provider = if (v == "edge") "edge" else "google" }
+    @JvmName("putTranslator") fun setTranslator(v: String) { translator = v; put("translator", v); Translator.resetEdge() }
+    @JvmName("putPhoneBackup") fun setPhoneBackup(v: Boolean) { phoneBackup = v; put("phoneBackup", v) }
     @JvmName("putParallel") fun setParallel(v: Int) { parallel = v; put("parallel", v) }
     @JvmName("putLibraryColumns") fun setLibraryColumns(v: Int) { libraryColumns = v; put("libraryColumns", v) }
     @JvmName("putLibrarySort") fun setLibrarySort(v: String) { librarySort = v; put("librarySort", v) }

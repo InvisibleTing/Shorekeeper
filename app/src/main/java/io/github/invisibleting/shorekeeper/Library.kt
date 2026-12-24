@@ -418,5 +418,9 @@ object Library {
         f.writeText(JSONObject().put("v", 2).put("p", JSONArray(paragraphs)).toString())
     }
 
+    /** Olvida las traducciones guardadas de esos capítulos, para hacerlas de nuevo con otro motor. */
+    fun deleteTranslations(key: String, paths: List<String>, lang: String) =
+        paths.forEach { trFile(key, it, lang).delete(); trFile(key, "titulo|$it", lang).delete() }
+
     fun storageMb(): Double = root.walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1048576.0
 }
