@@ -3,6 +3,8 @@ name: Probar en un teléfono virtual
 # Abre la app en un emulador, la recorre y guarda capturas y errores.
 on:
   workflow_dispatch:
+    inputs:
+      guion: { description: 'Guion de tools/prueba', default: 'recorrer', type: choice, options: [recorrer, continuar] }
 
 jobs:
   probar:
@@ -34,7 +36,7 @@ jobs:
           ram-size: 4096M
           cores: 4
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: bash tools/prueba/recorrer.sh
+          script: bash tools/prueba/${{ inputs.guion }}.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: capturas, path: salida, retention-days: 5 }
