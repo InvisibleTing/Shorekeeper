@@ -1,44 +1,49 @@
 #!/usr/bin/env bash
 # Recorre la app en el teléfono virtual y guarda capturas y errores en ./salida
-P=io.github.invisibleting.shorekeeper; mkdir -p salida
+P=io.github.invisibleting.shorekeeper; D=/data/data/$P; mkdir -p salida
 shot(){ adb exec-out screencap -p > "salida/$1.png"; echo "$1 pid=$(adb shell pidof $P)"; }
-tap(){ adb shell input tap $1 $2; sleep ${3:-2}; }
-start(){ adb shell am start -W -n $P/.MainActivity >/dev/null; sleep ${1:-6}; }
+start(){ adb shell am start -W -n $P/.MainActivity >/dev/null; sleep ${1:-8}; }
+back(){ adb shell input keyevent BACK; sleep ${1:-3}; }
+# Toca un elemento por su texto (o descripción)
+t(){ python3 tools/prueba/tocar.py "$1" "${2:-0}"; sleep ${3:-3}; }
 adb wait-for-device; adb root; sleep 3; adb wait-for-device
-adb shell settings put global window_animation_scale 1
+adb shell settings put global hide_error_dialogs 1; adb shell settings put secure show_ime_with_hard_keyboard 0
+adb shell wm size 720x1600; adb shell wm density 280
 adb install -r -g app/build/outputs/apk/debug/app-x86_64-debug.apk
 python3 tools/prueba/sembrar.py semilla
 adb push semilla /data/local/tmp/semilla >/dev/null
-U=$(adb shell stat -c %U /data/data/$P)
-adb shell "cp -r /data/local/tmp/semilla/* /data/data/$P/ && chown -R $U:$U /data/data/$P/files /data/data/$P/shared_prefs && restorecon -R /data/data/$P"
-adb logcat -c; adb shell wm size; adb shell wm density
-start 8; shot 01-inicio
-Y=2190; T(){ echo $((47 + 197*$1 + 98)); }
-tap $(T 1) $Y 3; shot 02-biblioteca
-for i in 1 2 3; do adb shell input swipe 540 1700 540 700 300; sleep 1; done; shot 03-biblioteca-abajo
-tap 200 1000 4; shot 04-novela
-adb shell input swipe 540 1800 540 500 200; adb shell input swipe 540 1800 540 500 200; sleep 2; shot 05-capitulos
-tap 500 1300 4; shot 06-lector
-adb shell input keyevent BACK; sleep 3; shot 07-capitulos-al-volver
-adb shell input keyevent BACK; sleep 3; shot 08-biblioteca-al-volver
-tap $(T 2) $Y 3; shot 09-explorar
-adb shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "https://example.com/novel/x" -n $P/.MainActivity >/dev/null; sleep 8; shot 10-enlace
-adb shell input keyevent BACK; sleep 2
-tap 800 900 4; shot 11-sitios
-tap 300 900 3; shot 12-lista-sitios
-tap 500 900 15; shot 13-navegador
-echo "== matar el motor web"; adb shell "ps -A | grep -i sandboxed"; adb shell "ps -A -o PID,NAME | grep -iE 'sandboxed|webview'; for x in \$(ps -A -o PID,NAME | grep -i sandboxed | sed 's/^ *//' | cut -d' ' -f1); do kill -9 \$x; done"; sleep 8; shot 14-tras-caida-web
-adb shell input keyevent BACK; adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2; shot 15-tras-volver
-echo "== copia de claves"; adb shell "cat /data/data/$P/shared_prefs/claves.xml; grep -c aiProviders /data/data/$P/shared_prefs/shorekeeper.xml"
-adb shell am force-stop $P; start 6; tap $(T 4) $Y 3; shot 16-ajustes
-adb shell input swipe 540 1700 540 900 300; sleep 2; shot 17-ajustes-abajo
-echo "== cuadros con el teléfono quieto en Inicio"; tap $(T 0) $Y 3; adb shell dumpsys gfxinfo $P reset >/dev/null; sleep 10; adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky|50th|90th|99th" | head -6
-adb shell input tap 700 1960; sleep 4; shot 18-tras-escuchar
-echo "== biblioteca dañada"; adb shell am force-stop $P
-adb shell "ls -la /data/data/$P/files/ | grep library; echo basura > /data/data/$P/files/library.json"
-start 8; shot 19-biblioteca-recuperada; adb shell "ls /data/data/$P/files/ | grep library; head -c 400 /data/data/$P/files/errores.log"
-echo "== toques al azar"; adb shell monkey -p $P --throttle 120 --pct-syskeys 0 --pct-appswitch 0 --pct-majornav 5 -s 7 3000 2>&1 | tail -5
-shot 20-tras-monkey
-adb logcat -d > salida/logcat.txt; grep -E "FATAL EXCEPTION|ANR in|Fatal signal" -A25 salida/logcat.txt > salida/fallos.txt; adb shell "cat /data/data/$P/files/errores.log /data/data/$P/files/cierre.log" > salida/errores.txt 2>&1
-echo "== FALLOS"; head -60 salida/fallos.txt; echo "== ERRORES APP"; head -60 salida/errores.txt
+U=$(adb shell stat -c %U $D)
+adb shell "cp -r /data/local/tmp/semilla/* $D/ && chown -R $U:$U $D/files $D/shared_prefs && chmod -R u+rwX,go-rwx $D/files $D/shared_prefs && restorecon -R $D"
+adb logcat -c
+start 25; shot 01-inicio
+pref(){ adb shell am force-stop $P; adb shell "sed -i 's#<map>#<map><string name=\"$1\">$2</string>#' $D/shared_prefs/shorekeeper.xml"; }
+echo "== resto del recorrido con el fondo quieto (para poder leer la pantalla)"; pref liveBg 0; start 15
+t Biblioteca; shot 02-biblioteca
+for i in 1 2 3 4; do adb shell input swipe 360 1150 360 500 400; sleep 1; done; sleep 2; shot 03-biblioteca-abajo
+t "Novela de prueba 1" -1 5; shot 04-novela
+for i in 1 2 3 4; do adb shell input swipe 360 1150 360 400 300; sleep 1; done; sleep 2; shot 05-capitulos
+adb shell input tap 330 800; sleep 6; shot 06-lector
+back; shot 07-capitulos-al-volver; back; shot 08-biblioteca-al-volver
+t Explorar; shot 09-explorar
+t Sitios 0 5; shot 10-sitios; t Todos 0 4; for i in 1 2 3; do adb shell input swipe 360 1150 360 500 400; sleep 1; done; sleep 1; shot 11-lista-sitios
+adb shell input tap 360 800; sleep 25; shot 12-navegador
+echo "== matar el motor web"; adb shell 'for x in $(ps -A -o PID,NAME | grep sandboxed_process | sed "s/^ *//" | cut -d" " -f1); do echo mato $x; kill -9 $x; done'; sleep 15; shot 13-tras-caida-web
+adb shell 'ps -A -o PID,NAME | grep sandboxed_process'
+back; back; back; shot 14-tras-cerrar-navegador
+echo "== claves aparte"; adb shell "grep -c gemini $D/shared_prefs/claves.xml; grep -c aiProviders $D/shared_prefs/shorekeeper.xml"
+adb shell am force-stop $P; start 12
+t Ajustes; shot 15-ajustes; t "Biblioteca y descargas" 0 4; shot 16-ajustes-biblioteca
+adb shell input swipe 360 1200 360 300 300; sleep 2; t "Crear copia" 0 8; shot 17-copia; adb shell "ls -la /sdcard/Download/Shorekeeper/Copias/"
+back; adb shell am force-stop $P; start 12
+t Escuchar 0 5; adb shell input tap 360 1335; sleep 45; shot 18-escuchando
+echo "== reproductores abiertos por la app"; adb shell dumpsys media.player | grep -c "pid($(adb shell pidof $P | tr -d '\r'))" ; adb shell dumpsys media_session | grep -A14 "Shorekeeper" | grep -E "state=|description" | head -3
+adb shell input keyevent MEDIA_PAUSE; sleep 2; back
+echo "== modo día"; pref themeMode claro; start 12; shot 19-dia-inicio; t Ajustes; shot 20-dia-ajustes
+echo "== biblioteca dañada"; adb shell am force-stop $P; adb shell "ls $D/files/ | grep library; echo basura > $D/files/library.json"
+start 12; shot 21-biblioteca-recuperada; adb shell "ls $D/files/ | grep library"
+echo "== toques al azar"; adb shell settings put system accelerometer_rotation 0
+adb shell monkey -p $P --throttle 150 --pct-syskeys 0 --pct-appswitch 0 --pct-rotation 0 --pct-flip 0 --pct-majornav 5 -s 7 2500 2>&1 | grep -E "injected|CRASH|crash|NOT RESP" | head
+adb shell am start -n $P/.MainActivity >/dev/null; sleep 5; shot 22-tras-monkey
+adb logcat -d > salida/logcat.txt; grep -E "FATAL EXCEPTION|ANR in|Fatal signal" -A22 salida/logcat.txt | grep -E "AndroidRuntime|ANR in|Fatal signal|DEBUG" > salida/fallos.txt; adb shell "cat $D/files/errores.log $D/files/cierre.log" > salida/errores.txt 2>&1
+echo "== FALLOS"; head -60 salida/fallos.txt; echo "== ERRORES APP"; head -70 salida/errores.txt; echo "== FIN"
 exit 0

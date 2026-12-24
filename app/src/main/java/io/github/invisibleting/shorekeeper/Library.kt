@@ -99,6 +99,7 @@ object Library {
         for (f in listOf(libFile, bakFile)) if (f.exists()) try {
             parse(JSONObject(f.readText()))
             goodOnDisk = f == libFile      // la copia buena no se pisa con un archivo dañado
+            if (f == libFile && !bakFile.exists()) try { f.copyTo(bakFile) } catch (_: Exception) { }      // hay copia desde el primer arranque
             if (f == bakFile) ErrorLog.note("Biblioteca", "library.json dañado o ausente: se recuperó la copia anterior")
             return
         } catch (e: Exception) {

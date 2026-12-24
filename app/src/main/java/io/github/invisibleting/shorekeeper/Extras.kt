@@ -282,9 +282,9 @@ private fun profileMetal(ctx: Context, name: String, black: Boolean): Bitmap {
     })
     val ink = if (black) 0xFFD9DEE8.toInt() else 0xFF2A2E38.toInt()
     val light = if (black) 0x66000000 else 0xAAFFFFFF.toInt()
-    val serif = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.eb_garamond) } catch (_: Exception) { null }
+    val serif = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.eb_garamond_500) } catch (_: Exception) { null }
     val script = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.pinyon_script) } catch (_: Exception) { null }
-    val sans = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.montserrat) } catch (_: Exception) { null }
+    val sans = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.montserrat_500) } catch (_: Exception) { null }
     // texto grabado: un reflejo claro desplazado y la tinta encima
     fun engrave(text: String, x: Float, yy: Float, size: Float, face: android.graphics.Typeface?, spacing: Float = 0f) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = face; textAlign = Paint.Align.CENTER; letterSpacing = spacing }
@@ -336,7 +336,7 @@ private fun profileArt(ctx: Context, name: String): Bitmap {
             floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
     }
     c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), shade)
-    val serif = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.lora) } catch (_: Exception) { null }
+    val serif = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.lora_400) } catch (_: Exception) { null }
     fun p(size: Float, color: Int, font: android.graphics.Typeface? = serif, center: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = size; this.color = color; typeface = font; if (center) textAlign = Paint.Align.CENTER
         setShadowLayer(12f, 0f, 3f, 0x99000000.toInt())
