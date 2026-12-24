@@ -280,7 +280,8 @@ fun Main() {
         is Screen.Reader -> readTheme().bg.luminance() > 0.5f
         else -> !isDark()
     }
-    LaunchedEffect(lightBar) {
+    val darkNow = isDark()
+    LaunchedEffect(lightBar, darkNow, Prefs.palette) {
         (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = lightBar }
     }
     AnimatedContent(targetState = entry, transitionSpec = {
