@@ -36,7 +36,7 @@ jobs:
           ram-size: 4096M
           cores: 4
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: bash tools/prueba/recorrer.sh
+          script: bash tools/prueba/restaurar.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: capturas, path: salida, retention-days: 5 }
