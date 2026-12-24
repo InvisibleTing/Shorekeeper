@@ -118,6 +118,9 @@ object Speech {
     private var job: Job? = null
     private var fallback = false
     private var edgeFails = 0
+    private var sysFails = 0
+    /** Se pausó por una llamada u otro sonido corto: sigue sola al terminar. */
+    private var resumeOnGain = false
 
     // ── Voz del teléfono ──
     private var tts: TextToSpeech? = null
@@ -146,7 +149,7 @@ object Speech {
     fun play(n: LibNovel, ch: Int, paragraphs: List<String>?, fromPara: Int, translated: Boolean) {
         job?.cancel()
         stopAudio()
-        fallback = false; edgeFails = 0; status = ""
+        fallback = false; edgeFails = 0; sysFails = 0; status = ""
         this.translated = translated
         novelKey = n.key; novelTitle = n.title
         Prefs.setString("lastListen", n.key); Prefs.setString("lastListenAt", System.currentTimeMillis().toString())
@@ -164,9 +167,16 @@ object Speech {
     }
 
     fun pause() {
+        resumeOnGain = false
+        halt()
+        abandonFocus()          // al continuar se vuelve a pedir, para no sonar encima de otra app
+    }
+
+    private fun halt() {
         job?.cancel(); job = null
         stopAudio()
         playing = false
+        Awake.release("voz")
         SpeechService.update()
     }
 
@@ -181,7 +191,8 @@ object Speech {
         job?.cancel(); job = null
         stopAudio()
         playing = false; active = false; wordStart = -1; wordEnd = -1
-        sleepAt = 0L; sleepEndChapter = false
+        sleepAt = 0L; sleepEndChapter = false; resumeOnGain = false
+        Awake.release("voz")
         abandonFocus()
         SpeechService.stop(ctx())
     }
@@ -249,13 +260,14 @@ object Speech {
             val list = given ?: withContext(Dispatchers.IO) {
                 val raw = fetchChapter(n, c.path, save = n.inLibrary)
                 if (!translated) raw else {
-                    Library.loadTranslation(n.key, c.path, Prefs.targetLang)
+                    Library.loadTranslation(n.key, c.path, Prefs.targetLang, raw)
                         ?: Translator.translate(raw.filter { !it.startsWith(IMG) }, "auto", Prefs.targetLang).also {
                             if (n.inLibrary) Library.saveTranslation(n.key, c.path, Prefs.targetLang, it)
                         }
                 }
             }
             synchronized(edgeCache) { edgeCache.values.forEach { it.cancel() }; edgeCache.clear() }
+            synchronized(piperCache) { piperCache.values.forEach { it.cancel() }; piperCache.clear() }
             paras = list
             units = splitUnits(list)
             chapter = ch
@@ -269,6 +281,7 @@ object Speech {
 
     private suspend fun loop() {
         requestFocus()
+        Awake.hold("voz")
         SpeechService.start(ctx())
         while (currentCoroutineActive()) {
             if (idx >= units.size) {
@@ -285,6 +298,7 @@ object Speech {
             if (u.end - u.start > 0) {
                 try {
                     speak(idx, u)
+                    sysFails = 0
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     if (engineInUse != "system") {
                         edgeFails++
@@ -298,6 +312,11 @@ object Speech {
                     } else {
                         status = L("La voz del teléfono falló: ", "Phone voice failed: ") + e.message
                         ErrorLog.note("Voz del teléfono", e.message ?: "")
+                        sysFails++
+                        // Si no hay voz que funcione, se detiene aquí: antes pasaba frases en silencio y marcaba capítulos como leídos.
+                        if (sysFails >= 4) { sysFails = 0; pause(); return }
+                        delay(500)
+                        if (sysFails % 2 == 1) continue      // un reintento de la misma frase
                     }
                 }
             }
@@ -432,8 +451,12 @@ object Speech {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             mp.setDataSource(f.path)
-            mp.setOnCompletionListener { if (cont.isActive) cont.resume(Unit) }
+            // Se libera al terminar: antes quedaba un reproductor abierto por cada frase.
+            fun free() { if (player === mp) player = null; try { mp.release() } catch (_: Exception) { } }
+            mp.setWakeMode(ctx(), android.os.PowerManager.PARTIAL_WAKE_LOCK)
+            mp.setOnCompletionListener { free(); if (cont.isActive) cont.resume(Unit) }
             mp.setOnErrorListener { _, what, extra ->
+                free()
                 if (cont.isActive) cont.resumeWithException(IllegalStateException("MediaPlayer $what/$extra")); true
             }
             mp.prepare()
@@ -441,9 +464,11 @@ object Speech {
             if (pitch < 0.99f || pitch > 1.01f) try { mp.playbackParams = mp.playbackParams.setPitch(pitch.coerceIn(0.5f, 2f)) } catch (_: Exception) { }
             mp.start()
         } catch (e: Exception) {
+            if (player === mp) player = null
+            try { mp.release() } catch (_: Exception) { }
             if (cont.isActive) cont.resumeWithException(e)
         }
-        cont.invokeOnCancellation { scope.launch { stopAudio() } }
+        cont.invokeOnCancellation { scope.launch { if (player === mp) stopAudio() } }
     }
 
     private fun stopAudio() {
@@ -473,7 +498,11 @@ object Speech {
             })
         }
         val ok = withTimeoutOrNull(10_000) { ttsReady.await() } ?: false
-        if (!ok) error(L("La voz del teléfono no está disponible", "Phone voice unavailable"))
+        if (!ok) {
+            try { tts?.shutdown() } catch (_: Exception) { }
+            tts = null                  // la próxima vez se intenta arrancar de nuevo
+            error(L("La voz del teléfono no está disponible", "Phone voice unavailable"))
+        }
         return tts!!
     }
 
@@ -537,7 +566,13 @@ object Speech {
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setOnAudioFocusChangeListener { change ->
-                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) scope.launch { if (playing) pause() }
+                scope.launch {
+                    when (change) {
+                        AudioManager.AUDIOFOCUS_LOSS -> if (playing) pause() else { resumeOnGain = false; abandonFocus() }
+                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing) { halt(); resumeOnGain = true }
+                        AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) { resumeOnGain = false; if (active && !playing) resume() }
+                    }
+                }
             }.build()
         am.requestAudioFocus(req)
         focus = req
@@ -565,7 +600,9 @@ class SpeechService : Service() {
             else update()
         }
         fun update() { instance?.refresh() }
-        fun stop(c: Context) { try { c.stopService(Intent(c, SpeechService::class.java)) } catch (_: Exception) { } }
+        /** Ya se mostró en primer plano. Antes de eso no se puede detener: Android cerraría la app. */
+        @Volatile private var shown = false
+        fun stop(c: Context) { if (shown) try { c.stopService(Intent(c, SpeechService::class.java)) } catch (_: Exception) { } }
     }
 
     private lateinit var session: MediaSessionCompat
@@ -573,9 +610,16 @@ class SpeechService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** Al desconectar los audífonos se pausa, para que no siga por el altavoz. */
+    private val noisy = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && Speech.playing) Speech.pause() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
+        try { ContextCompat.registerReceiver(this, noisy, android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED) }
+        catch (e: Exception) { ErrorLog.note("Audífonos", e.message ?: "") }
         session = MediaSessionCompat(this, "Shorekeeper").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() = Speech.resume()
@@ -600,12 +644,15 @@ class SpeechService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             else startForeground(ID, build())
+            shown = true
         } catch (e: Exception) { ErrorLog.record("SpeechService.start", e); stopSelf() }
+        if (!Speech.active) stopSelf()         // se detuvo mientras el servicio arrancaba
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        instance = null
+        instance = null; shown = false
+        try { unregisterReceiver(noisy) } catch (_: Exception) { }
         session.release()
         super.onDestroy()
     }

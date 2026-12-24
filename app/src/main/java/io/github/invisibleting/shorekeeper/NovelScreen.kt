@@ -92,15 +92,15 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var version by remember { mutableStateOf(0) }      // fuerza recargar la lista de capítulos
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by kept("expanded") { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var descending by remember { mutableStateOf(false) }
+    var descending by kept("descending") { mutableStateOf(false) }
     var showDownload by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
-    var collectAsked by remember { mutableStateOf(false) }
+    var collectAsked by kept("collectAsked") { mutableStateOf(false) }
     var showMp3 by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf(setOf<Int>()) }
-    val list = rememberLazyListState()
+    val list = kept("lista") { androidx.compose.foundation.lazy.LazyListState() }
 
     suspend fun load() {
         if (src == null) { error = L("La fuente «$sourceId» no está instalada", "Source \"$sourceId\" is not installed"); return }
@@ -137,7 +137,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
         // La portada de la novela, grande y difuminada, es el fondo de su ficha; se mueve al bajar (parallax).
         val gslot = LocalGlass.current
         if (gslot != null) androidx.compose.runtime.SideEffect { gslot.active = true }
-      Box(Modifier.fillMaxSize().then(if (gslot != null) Modifier.layerBackdrop(gslot.backdrop) else Modifier).background(MaterialTheme.colorScheme.background)) {
+      Box(Modifier.fillMaxSize().then(if (gslot != null) Modifier.layerBackdrop(gslot.layer) else Modifier).background(MaterialTheme.colorScheme.background)) {
         val bgMod = Modifier.fillMaxSize().graphicsLayer {
             val off = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else 900f
             translationY = -off * 0.25f - Live.ty * 18f
@@ -215,16 +215,17 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
                                 Library.setInLibrary(key, !inLib)
                                 toast(ctx, if (!inLib) L("Añadida a la biblioteca", "Added to library") else L("Quitada de la biblioteca", "Removed from library"))
                             }
-                        }, enabled = n != null) {
+                        }, enabled = n != null, contentPadding = PaddingValues(horizontal = 14.dp)) {
                             Icon(if (inLib) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp)); HGap(6)
                             Text(if (inLib) L("En biblioteca", "In library") else L("Añadir", "Add"))
                         }
                         Button(onClick = { if (chapters.isNotEmpty()) Nav.go(Screen.Reader(key, next.coerceIn(0, chapters.size - 1))) },
-                            enabled = chapters.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                            enabled = chapters.isNotEmpty(), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 10.dp)) {
                             Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); HGap(6)
                             Text(if ((n?.lastChapter ?: -1) >= 0) L("Continuar", "Continue") else L("Empezar a leer", "Start reading"), maxLines = 1)
                         }
-                        OutlinedButton(onClick = { if (n != null && chapters.isNotEmpty()) Nav.go(Screen.Player(key)) }, enabled = chapters.isNotEmpty()) {
+                        OutlinedButton(onClick = { if (n != null && chapters.isNotEmpty()) Nav.go(Screen.Player(key)) }, enabled = chapters.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 14.dp)) {
                             Icon(painterResource(R.drawable.ic_n_headphones), L("Escuchar", "Listen"), Modifier.size(18.dp))
                         }
                     }
@@ -479,7 +480,7 @@ private fun Mp3Dialog(n: LibNovel, total: Int, next: Int, onDismiss: () -> Unit)
                 Text(L("Voz", "Voice"), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(engine == "edge", { engine = "edge" }, { Text("Edge") })
-                    FilterChip(engine == "piper", { engine = "piper" }, { Text("Piper") })
+                    FilterChip(engine == "piper", { engine = "piper" }, { Text(L("Sin internet", "Offline")) })
                     FilterChip(engine == "system", { engine = "system" }, { Text(L("Teléfono", "Phone")) })
                 }
                 Text(AudioExport.engineName(engine) + " · " + when (engine) {

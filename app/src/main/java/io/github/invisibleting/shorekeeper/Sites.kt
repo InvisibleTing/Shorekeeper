@@ -63,6 +63,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONArray
 import kotlinx.coroutines.launch
 
+private val NOT_NOVEL = Regex("(?i)/(genres?|generos?|tags?|categor(y|ies|ia|ias)|search|buscar|sort|rank(ing)?s?|top|latest|popular|completed|authors?|login|register|user|account|contact|privacy|terms|dmca|fenlei|paihang)(/|\\.|$)")
+
 /** Un sitio de novelas: con reglas propias (lightnovel-crawler) o leído con detección automática (lista de WebToEpub). */
 class SiteInfo(val host: String, val name: String, val lang: String, val hasRules: Boolean)
 
@@ -82,8 +84,8 @@ private val GLYPH = mapOf(
 
 @Composable
 fun SitesScreen() {
-    var query by remember { mutableStateOf("") }
-    var lang by remember { mutableStateOf<String?>(null) }
+    var query by kept("query") { mutableStateOf("") }
+    var lang by kept("lang") { mutableStateOf<String?>(null) }
     val all = SiteList.all
     BackHandler(enabled = lang != null && query.isBlank()) { lang = null }
     val counts = all.groupingBy { it.lang }.eachCount().entries.sortedByDescending { it.value }
@@ -105,7 +107,7 @@ fun SitesScreen() {
                     val q = query.trim()
                     if (q.startsWith("http") || (q.contains('.') && !q.contains(' '))) Nav.go(Screen.Browser(if (q.startsWith("http")) q else "https://$q"))
                 }))
-            LazyVerticalGrid(GridCells.Fixed(if (showList) 1 else 2), Modifier.fillMaxSize(),
+            LazyVerticalGrid(GridCells.Fixed(if (showList) 1 else 2), Modifier.fillMaxSize(), state = kept(if (showList) "lista" else "burbujas") { androidx.compose.foundation.lazy.grid.LazyGridState() },
                 contentPadding = PaddingValues(14.dp, 12.dp, 14.dp, 40.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (showList) 8.dp else 12.dp)) {
                 if (!showList) {
@@ -173,10 +175,14 @@ fun BrowserScreen(start: String) {
     var typed by remember { mutableStateOf(url) }
     val scope = rememberCoroutineScope()
     var translate by remember { mutableStateOf(Prefs.getString("browserTr", "1") == "1") }
-    val web = remember { BrowserKeep.views.getOrPut(start) { newBrowser(ctx.applicationContext, st) } }
-    DisposableEffect(Unit) {
+    // st.gen cambia si el motor web se cayó: entonces se crea un navegador nuevo en la misma página.
+    val web = remember(st.gen.intValue) { BrowserKeep.views.getOrPut(start) { newBrowser(android.content.MutableContextWrapper(ctx), st) } }
+    // Los menús desplegables y avisos de las páginas necesitan la pantalla actual como contexto.
+    (web.context as? android.content.MutableContextWrapper)?.baseContext = ctx
+    DisposableEffect(web) {
         onDispose {
             (web.parent as? android.view.ViewGroup)?.removeView(web)
+            (web.context as? android.content.MutableContextWrapper)?.baseContext = ctx.applicationContext
             // Solo se destruye si ya no está en el historial (cerraste el navegador).
             if (Nav.stack.none { it is Screen.Browser && it.url == start }) BrowserKeep.drop(start)
         }
@@ -226,7 +232,9 @@ fun BrowserScreen(start: String) {
 
     val host = try { java.net.URI(url).host?.removePrefix("www.") ?: url } catch (_: Exception) { url }
     val path = try { java.net.URI(url).path.orEmpty() } catch (_: Exception) { "" }
-    val looksNovel = path.trim('/').isNotEmpty()
+    val onGoogle = host.startsWith("translate.google")
+    // Géneros, listas, búsquedas y páginas de cuenta no son novelas: ahí no se ofrece recopilar.
+    val looksNovel = path.trim('/').isNotEmpty() && !onGoogle && !NOT_NOVEL.containsMatchIn(path)
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -284,9 +292,9 @@ fun BrowserScreen(start: String) {
             }
             if (translate && trState.isNotBlank()) Text(trState, Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            AndroidView({ web }, Modifier.weight(1f).fillMaxWidth())
+            androidx.compose.runtime.key(web) { AndroidView({ (web.parent as? android.view.ViewGroup)?.removeView(web); web }, Modifier.weight(1f).fillMaxWidth()) }
         }
-        ExtendedFloatingActionButton(
+        if (!onGoogle) ExtendedFloatingActionButton(
             onClick = {
                 Haptics.tick(ctx)
                 Http.importBrowserCookies(url)
@@ -440,6 +448,9 @@ class BrowserState(start: String) {
     val canBack = mutableStateOf(false)
     val trState = mutableStateOf("")
     val wantFile = mutableStateOf(false)
+    val gen = mutableIntStateOf(0)
+    /** Permiso de un solo uso para guardar la descarga que se acaba de pedir. */
+    @Volatile var saveToken = ""
     var fileCallback: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
     val scope = kotlinx.coroutines.MainScope()
 }
@@ -455,6 +466,7 @@ object BrowserKeep {
 
 @SuppressLint("SetJavaScriptEnabled")
 private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView = WebView(ctx).apply {
+    val app = App.ctx
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.userAgentString = Http.UA
@@ -464,6 +476,17 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
     settings.displayZoomControls = false
     android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
     webViewClient = object : WebViewClient() {
+        // Si el motor web de Android se cae (por ejemplo, por falta de memoria), se vuelve a abrir la página y la app sigue.
+        override fun onRenderProcessGone(view: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
+            ErrorLog.note("Navegador", "El motor web se cerró en " + st.url.value)
+            BrowserKeep.views.entries.removeAll { it.value === view }
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            st.fileCallback = null; st.canBack.value = false
+            if (st.gen.intValue >= 2) try { java.net.URI(st.url.value).let { st.url.value = "${it.scheme}://${it.host}/" } } catch (_: Exception) { }
+            if (st.gen.intValue < 4) st.gen.intValue++ else toast(app, L("Esta página cierra el navegador; prueba en Chrome", "This page crashes the browser; try Chrome"))
+            try { view.destroy() } catch (_: Exception) { }
+            return true
+        }
         override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
             val s = req.url.scheme ?: return true
             return s != "http" && s != "https"       // nada de abrir otras apps ni enlaces raros
@@ -489,7 +512,15 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
     // Descargas (por ejemplo, el documento traducido por Google) → Descargas/Shorekeeper.
     setDownloadListener { dlUrl, ua, disposition, mime, _ ->
         try {
-            if (!dlUrl.startsWith("http")) { toast(ctx, L("Este archivo no se puede descargar dentro de la app", "This file can't be downloaded in the app")); return@setDownloadListener }
+            if (dlUrl.startsWith("blob:") || dlUrl.startsWith("data:")) {
+                // Google Traductor entrega el documento como «blob»: lo lee la propia página y se guarda aquí.
+                val token = java.util.UUID.randomUUID().toString(); st.saveToken = token
+                toast(app, L("Guardando el archivo…", "Saving the file…"))
+                evaluateJavascript(BLOB_JS.replace("%URL%", org.json.JSONObject.quote(dlUrl)).replace("%TOKEN%", token)
+                    .replace("%MIME%", org.json.JSONObject.quote(mime.orEmpty())), null)
+                return@setDownloadListener
+            }
+            if (!dlUrl.startsWith("http")) { toast(app, L("Este archivo no se puede descargar dentro de la app", "This file can't be downloaded in the app")); return@setDownloadListener }
             val name = android.webkit.URLUtil.guessFileName(dlUrl, disposition, mime)
             val req = android.app.DownloadManager.Request(android.net.Uri.parse(dlUrl))
                 .addRequestHeader("User-Agent", ua)
@@ -498,11 +529,50 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
                 .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "Shorekeeper/$name")
             android.webkit.CookieManager.getInstance().getCookie(dlUrl)?.let { req.addRequestHeader("Cookie", it) }
-            (ctx.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager).enqueue(req)
-            toast(ctx, L("Descargando «$name» en Descargas/Shorekeeper", "Downloading \"$name\" to Downloads/Shorekeeper"))
-        } catch (e: Exception) { toast(ctx, e.message ?: "error") }
+            (app.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager).enqueue(req)
+            toast(app, L("Descargando «$name» en Descargas/Shorekeeper", "Downloading \"$name\" to Downloads/Shorekeeper"))
+        } catch (e: Exception) { toast(app, e.message ?: "error") }
     }
+    addJavascriptInterface(SaveBridge(this, st), "SKDL")
     addJavascriptInterface(TranslateBridge(this, st.scope) { st.trState.value = it }, "SK")
     addJavascriptInterface(GoogleBridge(this) { st.trState.value = it }, "SKGT")
     loadUrl(st.url.value)
+}
+
+/** Lee un archivo que la página creó en memoria y lo pasa a la app. */
+private const val BLOB_JS = """
+(function(){
+ fetch(%URL%).then(function(r){ return r.blob(); }).then(function(b){
+  var f = new FileReader();
+  f.onload = function(){ var s = String(f.result); SKDL.save('%TOKEN%', b.type || %MIME%, s.substring(s.indexOf(',') + 1)); };
+  f.onerror = function(){ SKDL.fail('%TOKEN%'); };
+  f.readAsDataURL(b);
+ }).catch(function(){ SKDL.fail('%TOKEN%'); });
+})();
+"""
+
+/** Guarda esa descarga en Descargas/Shorekeeper. Solo acepta la que el usuario acaba de pedir (permiso de un solo uso). */
+private class SaveBridge(private val web: WebView, private val st: BrowserState) {
+    private fun take(token: String): Boolean = synchronized(st) { (token.isNotEmpty() && token == st.saveToken).also { if (it) st.saveToken = "" } }
+
+    @android.webkit.JavascriptInterface
+    fun save(token: String, mime: String, b64: String) {
+        if (!take(token)) return
+        val msg = try {
+            val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            val type = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
+            val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
+                ?: if (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) "docx" else "bin"
+            val base = ManualTranslate.pending?.savedAs?.substringBefore(" (para traducir)")?.let { "$it (traducido)" } ?: "Descarga"
+            val name = safeFileName(base) + "." + ext
+            saveToDownloads(App.ctx, name, type) { it.write(bytes) }
+            L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + name
+        } catch (e: Exception) { ErrorLog.record("Guardar descarga", e); L("No se pudo guardar: ", "Couldn't save: ") + e.message }
+        web.post { toast(App.ctx, msg) }
+    }
+
+    @android.webkit.JavascriptInterface
+    fun fail(token: String) {
+        if (take(token)) web.post { toast(App.ctx, L("No se pudo descargar aquí; prueba con «Abrir en Chrome»", "Couldn't download here; try \"Open in Chrome\"")) }
+    }
 }

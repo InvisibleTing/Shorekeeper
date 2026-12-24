@@ -87,6 +87,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -103,10 +105,18 @@ class MainActivity : ComponentActivity() {
         // La animación solo sale al abrir desde el ícono (no al girar la pantalla ni al volver de una notificación).
         val fromLauncher = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN &&
             intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true
-        val shared = sharedLink(intent)
+        val shared = if (savedInstanceState == null) sharedLink(intent) else null
+        if (savedInstanceState == null && intent?.getBooleanExtra("openPlayer", false) == true && Speech.active && Nav.top !is Screen.Player)
+            Nav.go(Screen.Player(Speech.novelKey))
         setContent {
             AppTheme { GlassScope { Root(showSplash = fromLauncher && Prefs.splash, sharedUrl = shared) } }
         }
+    }
+
+    /** Al salir de la app se escribe ya lo pendiente (progreso de lectura, biblioteca). */
+    override fun onStop() {
+        super.onStop()
+        Work.scope.launch { Library.flushNow() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -145,7 +155,7 @@ fun ArtBackground(progress: Float = 1f) {
     Box(Modifier.fillMaxSize()) {
       // Lo que va aquí es lo que el cristal líquido difumina y deforma.
       Box(Modifier.fillMaxSize()
-          .then(if (slot != null) Modifier.layerBackdrop(slot.backdrop) else Modifier)
+          .then(if (slot != null) Modifier.layerBackdrop(slot.layer) else Modifier)
           .background(bg)) {
         if (Prefs.artBackground) {
             val p = progress.coerceIn(0f, 1f)
@@ -259,14 +269,30 @@ fun Main() {
         if (!Nav.back()) Nav.tab = 0
     }
     var lastDepth by remember { androidx.compose.runtime.mutableIntStateOf(Nav.stack.size) }
-    AnimatedContent(targetState = Nav.top, transitionSpec = {
+    // Cada entrada del historial tiene su memoria: así, al volver, la pantalla sigue donde estaba.
+    val entry = Nav.stack.size to Nav.top
+    val alive = Nav.stack.mapIndexed { i, s -> "${i + 1}|$s" }.toSet()
+    LaunchedEffect(alive) { delay(700); KeptScreens.prune(alive) }       // tras la animación de salida
+    // Íconos de la barra de estado: claros sobre el cielo de Inicio y Biblioteca, y según el tema del lector.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val lightBar = when (Nav.top) {
+        is Screen.Home -> !isDark() && !(Prefs.artBackground && Nav.tab <= 1)
+        is Screen.Reader -> readTheme().bg.luminance() > 0.5f
+        else -> !isDark()
+    }
+    val darkNow = isDark()
+    LaunchedEffect(lightBar, darkNow, Prefs.palette) {
+        (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = lightBar }
+    }
+    AnimatedContent(targetState = entry, transitionSpec = {
         val fwd = Nav.stack.size >= lastDepth
         val move = Fluid.spring<androidx.compose.ui.unit.IntOffset>(0.5f, 0.9f)
         if (fwd) (slideInHorizontally(move) { it / 3 } + fadeIn(tween(320))) togetherWith
             (slideOutHorizontally(move) { -it / 8 } + fadeOut(tween(260)))
         else (slideInHorizontally(move) { -it / 8 } + fadeIn(tween(320))) togetherWith
             (slideOutHorizontally(move) { it / 3 } + fadeOut(tween(260)))
-    }, label = "nav") { s ->
+    }, label = "nav") { (depth, s) ->
+      androidx.compose.runtime.CompositionLocalProvider(LocalKept provides KeptScreens.of("$depth|$s")) {
       GlassScope {
         when (s) {
             is Screen.Home -> Home()
@@ -282,6 +308,7 @@ fun Main() {
             is Screen.Browser -> BrowserScreen(s.url)
             is Screen.Settings -> SettingsPage(s.page)
         }
+      }
       }
     }
     androidx.compose.runtime.SideEffect { lastDepth = Nav.stack.size }
@@ -310,12 +337,14 @@ fun Home() {
         // Fuera de la Biblioteca el fondo se atenúa poco a poco según se desliza.
         val pos = Nav.pagerPos.coerceIn(0f, 4f)
         // En Inicio la imagen se ve completa; en las demás pestañas se atenúa suavemente.
-        // Todo lo de la pantalla (fondo y contenido) queda grabado para la barra flotante:
-        // así su cristal difumina también las portadas y el texto que pasan por debajo.
+        // La barra flotante difumina el fondo y, encima, el contenido (portadas y texto que pasan por debajo).
+        // Las mariposas no se graban: si se grabaran, la barra se recalcularía en cada cuadro sin parar.
+        val artGlass = LocalGlass.current
         val pageGlass = io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.rememberLayerBackdrop()
-        val pageSlot = remember(pageGlass) { GlassSlot(pageGlass).also { it.active = true } }
-      Box(Modifier.fillMaxSize().layerBackdrop(pageGlass)) {
+        val barGlass = if (artGlass != null) io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.rememberCombinedBackdrop(artGlass.layer, pageGlass) else pageGlass
+        val pageSlot = remember(barGlass) { GlassSlot(pageGlass, barGlass).also { it.active = true } }
         ArtBackground(pos.coerceAtMost(1f))
+      Box(Modifier.fillMaxSize().layerBackdrop(pageGlass)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
             Box(Modifier.fillMaxSize().then(StopBringIntoView).graphicsLayer {
                 val d = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
@@ -411,10 +440,10 @@ fun Modifier.lensKey(shape: androidx.compose.ui.graphics.Shape): Modifier {
     val band = with(d) { 16.dp.toPx() } * scale
     val amount = with(d) { 22.dp.toPx() } * scale
     val blurPx = with(d) { 2.dp.toPx() } * scale
-    return this.drawBackdrop(slot.backdrop, shape = { shape }, effects = {
+    return this.then(remember(slot, shape, fill, d) { Modifier.drawBackdrop(slot.backdrop, shape = { shape }, effects = {
         vibrancy(); blur(blurPx)
         lens(kotlin.math.min(band, kotlin.math.min(size.width, size.height) / 2f), amount, depthEffect = true, chromaticAberration = true)
-    }, onDrawSurface = { drawRect(fill.copy(alpha = 0.55f)) }, backdropScale = scale)
+    }, onDrawSurface = { drawRect(fill.copy(alpha = 0.55f)) }, backdropScale = scale) })
 }
 
 /** Mini reproductor flotante (idea de AETHER): aparece mientras hay un audiolibro activo. */

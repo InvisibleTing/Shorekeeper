@@ -153,7 +153,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
     val scope = rememberCoroutineScope()
     val n = Library.novels[key]
     val chapters = remember(key) { Library.chapters(key) }
-    var index by remember { mutableIntStateOf(startIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))) }
+    var index by kept("capitulo") { mutableIntStateOf(startIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))) }
     var paras by remember { mutableStateOf<List<String>>(emptyList()) }
     var translated by remember { mutableStateOf<List<String>?>(null) }
     var showTranslated by remember { mutableStateOf(Prefs.autoTranslate) }
@@ -181,9 +181,17 @@ fun ReaderScreen(key: String, startIndex: Int) {
     }
 
     // Tiempo de lectura para el perfil.
-    DisposableEffect(key) {
-        val t0 = System.currentTimeMillis()
-        onDispose { Stats.addRead(key, System.currentTimeMillis() - t0) }
+    // Solo cuenta con la app a la vista (antes sumaba también el tiempo en segundo plano).
+    val life = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(key, life) {
+        var t0 = 0L
+        fun stop() { if (t0 > 0) { Stats.addRead(key, System.currentTimeMillis() - t0); t0 = 0L } }
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) { if (t0 == 0L) t0 = System.currentTimeMillis() }
+            else if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) stop()
+        }
+        life.addObserver(o)
+        onDispose { life.removeObserver(o); stop() }
     }
 
     // Pantalla encendida, brillo y pantalla completa.
@@ -209,23 +217,24 @@ fun ReaderScreen(key: String, startIndex: Int) {
 
     suspend fun translateNow() {
         if (paras.isEmpty()) return
-        val path = chapters[index].path
-        Library.loadTranslation(key, path, Prefs.targetLang)?.let { translated = it; return }
+        val at = index
+        val path = chapters[at].path
+        val text = paras.filter { !it.startsWith(IMG) }
+        Library.loadTranslation(key, path, Prefs.targetLang, text)?.let { translated = it; return }
         translating = true
         try {
-            val text = paras.filter { !it.startsWith(IMG) }
             val tr = withContext(Dispatchers.IO) { Translator.translate(text, "auto", Prefs.targetLang) }
-            translated = tr
+            if (index == at) translated = tr          // si ya cambiaste de capítulo, no se muestra en el nuevo
             if (n.inLibrary) withContext(Dispatchers.IO) { Library.saveTranslation(key, path, Prefs.targetLang, tr) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            toast(ctx, L("No se pudo traducir: ", "Translation failed: ") + e.message); showTranslated = false
+            if (index == at) { toast(ctx, L("No se pudo traducir: ", "Translation failed: ") + e.message); showTranslated = false }
             ErrorLog.record("Traducir capítulo", e)
         }
-        translating = false
+        if (index == at) translating = false
     }
 
     LaunchedEffect(index, reload) {
-        loading = true; error = ""; translated = null
+        loading = true; error = ""; translated = null; translating = false
         try {
             paras = withContext(Dispatchers.IO) { fetchChapter(n, chapters[index].path, save = n.inLibrary) }
             loading = false
@@ -253,9 +262,13 @@ fun ReaderScreen(key: String, startIndex: Int) {
         val u = Speech.current ?: return@LaunchedEffect
         if (!speechHere) return@LaunchedEffect
         val item = u.para + 1
-        val visible = list.layoutInfo.visibleItemsInfo
-        val inView = visible.any { it.index == item && it.offset >= 0 && it.offset + it.size <= list.layoutInfo.viewportEndOffset }
-        if (!inView) list.animateScrollToItem(item, -list.layoutInfo.viewportSize.height / 4)
+        val h = list.layoutInfo.viewportSize.height
+        if (list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.animateScrollToItem(item, -h / 4)
+        // En párrafos largos se sigue la frase, no el inicio del párrafo.
+        val it = list.layoutInfo.visibleItemsInfo.firstOrNull { v -> v.index == item } ?: return@LaunchedEffect
+        val len = Speech.paras.getOrNull(u.para)?.length?.coerceAtLeast(1) ?: 1
+        val top = it.offset + it.size * (u.start.toFloat() / len); val bottom = it.offset + it.size * (u.end.toFloat() / len)
+        if (top < 0f || bottom > h * (if (panelOpen) 0.55f else 0.85f)) list.animateScrollBy(top - h * 0.25f)
     }
 
     // Guarda el progreso y marca como leído al llegar al final.
@@ -297,7 +310,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
       // El texto queda grabado para que las barras de cristal lo difuminen.
       val rslot = LocalGlass.current
       if (rslot != null) androidx.compose.runtime.SideEffect { rslot.active = true }
-      Box(Modifier.fillMaxSize().then(if (rslot != null) Modifier.layerBackdrop(rslot.backdrop) else Modifier).background(theme.bg)) {
+      Box(Modifier.fillMaxSize().then(if (rslot != null) Modifier.layerBackdrop(rslot.layer) else Modifier).background(theme.bg)) {
         if (Prefs.texture) Box(Modifier.fillMaxSize().background(ShaderBrush(ImageShader(paperGrain, TileMode.Repeated, TileMode.Repeated))))
 
         if (loading) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading(chapters[index].name) }
@@ -560,7 +573,7 @@ fun VoicePanel(theme: ReadTheme, onVoice: () -> Unit, onCollapse: () -> Unit, on
         TuneRow(theme, L("Volumen", "Volume"), "${vol.toInt()}", vol, 0f..100f, 5f, { vol = it; Prefs.setTtsVolume(it.toInt()) }, { Speech.settingsChanged() }, null)
         TuneRow(theme, L("Tono", "Pitch"), (if (pitch > 0) "+" else "") + pitch.toInt(), pitch, -50f..50f, 5f,
             { pitch = it; Prefs.setTtsPitch(it.toInt()) }, { Speech.settingsChanged() }) { pitch = 0f; Prefs.setTtsPitch(0) }
-        TuneRow(theme, L("Velocidad", "Speed"), String.format(Locale.US, "%.2g×", rate), rate, 0.5f..3f, 0.1f,
+        TuneRow(theme, L("Velocidad", "Speed"), fmtSpeed(rate), rate, 0.5f..3f, 0.1f,
             { rate = (it * 20).toInt() / 20f; Prefs.setTtsRate(rate) }, { Speech.settingsChanged() }) { rate = 1f; Prefs.setTtsRate(1f) }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -610,10 +623,12 @@ fun VoiceSettings() {
         else L("Funciona sin internet. Para cambiar de voz usa los ajustes de texto a voz de Android.", "Works offline. Change the voice in Android's text-to-speech settings."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Gap(12)
+        if (Prefs.ttsEngine != "piper") {       // en las voces sin internet, cada voz ya tiene su idioma
         val langs = voices.map { it.locale.substringBefore('-') }.distinct().sortedBy { if (it == "es") "" else if (it == "en") "0" else it }
         Text(L("Idioma de la voz", "Voice language"), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (l in langs.take(40)) FilterChip(langFilter == l, { langFilter = l }, { Text(langName(l)) })
+        }
         }
         if (loadingVoices) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp))
         if (Prefs.ttsEngine == "piper") {
@@ -666,6 +681,7 @@ fun PiperVoices() {
         "Offline voices. Piper: tap ▶ for a sample. Supertonic and Kokoro ship all their voices in one package: download it, pick one and tap \"Test voice\"."),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Gap(6)
+    Piper.changes.intValue          // se vuelve a dibujar al instalar o borrar una voz
     var lastGroup = ""
     Piper.VOICES.forEach { v ->
         if (v.group != lastGroup) {
@@ -705,7 +721,7 @@ fun PiperVoices() {
             when {
                 queued -> Text(L("En cola", "Queued"), style = MaterialTheme.typography.labelMedium)
                 prog != null -> Text("${(prog * 100).toInt()} %", style = MaterialTheme.typography.labelMedium)
-                have -> TextButton(onClick = { Piper.delete(v.id); Speech.settingsChanged() }) { Text(L("Borrar", "Delete"), color = MaterialTheme.colorScheme.error) }
+                have -> TextButton(onClick = { Piper.delete(v.id) { Speech.settingsChanged() } }) { Text(L("Borrar", "Delete"), color = MaterialTheme.colorScheme.error) }
                 else -> TextButton(onClick = {
                     Piper.download(v) {
                         if (Piper.installedVoices().size == 1 || !Piper.installed(Prefs.piperVoice)) { Prefs.setPiperVoice(v.id); Speech.settingsChanged() }
@@ -715,8 +731,8 @@ fun PiperVoices() {
             }
         }
     }
-    if (Piper.installedVoices().isEmpty()) Text(L("Descarga una voz para usar Piper. Mientras tanto se usa la voz del teléfono.",
-        "Download a voice to use Piper. Meanwhile the phone voice is used."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    if (Piper.installedVoices().isEmpty()) Text(L("Descarga una voz para leer sin internet. Mientras tanto se usa la voz del teléfono.",
+        "Download a voice to read offline. Meanwhile the phone voice is used."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

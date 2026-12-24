@@ -77,11 +77,15 @@ fun TiltListener() {
         val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val s = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val l = object : SensorEventListener {
+            private var sx = Live.tx
+            private var sy = Live.ty
             override fun onSensorChanged(e: SensorEvent) {
                 val x = (e.values[0] / 9.81f).coerceIn(-1f, 1f)
                 val y = ((e.values[1] / 9.81f) - 0.75f).coerceIn(-1f, 1f)
-                Live.tx += (x - Live.tx) * 0.08f
-                Live.ty += (y - Live.ty) * 0.08f
+                sx += (x - sx) * 0.08f
+                sy += (y - sy) * 0.08f
+                // Con el teléfono quieto no se mueve nada (y no se redibuja el cristal).
+                if (abs(sx - Live.tx) > 0.006f || abs(sy - Live.ty) > 0.006f) { Live.tx = sx; Live.ty = sy }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
@@ -108,10 +112,11 @@ fun LiveLayer(dark: Boolean) {
     }
     val time = produceState(0f) {
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { value = (it - start) / 1_000_000_000f }
+        // 30 cuadros por segundo bastan para mariposas lentas y gastan mucho menos que 120.
+        while (true) withFrameNanos { val t = (it - start) / 1_000_000_000f; if (t - value >= 0.031f) value = t }
     }
     val colors = listOf(Color(0xFFB9D8FF), Color(0xFFCBB8FF), Color(0xFF9FE6FF))
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer { }) {
         val t = time.value
         val k = if (dark) 1f else 0.7f
         // Destellos que brillan y se apagan.
@@ -277,9 +282,9 @@ private fun profileMetal(ctx: Context, name: String, black: Boolean): Bitmap {
     })
     val ink = if (black) 0xFFD9DEE8.toInt() else 0xFF2A2E38.toInt()
     val light = if (black) 0x66000000 else 0xAAFFFFFF.toInt()
-    val serif = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.eb_garamond) } catch (_: Exception) { null }
+    val serif = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.eb_garamond_500) } catch (_: Exception) { null }
     val script = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.pinyon_script) } catch (_: Exception) { null }
-    val sans = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.montserrat) } catch (_: Exception) { null }
+    val sans = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.montserrat_500) } catch (_: Exception) { null }
     // texto grabado: un reflejo claro desplazado y la tinta encima
     fun engrave(text: String, x: Float, yy: Float, size: Float, face: android.graphics.Typeface?, spacing: Float = 0f) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = face; textAlign = Paint.Align.CENTER; letterSpacing = spacing }
@@ -331,7 +336,7 @@ private fun profileArt(ctx: Context, name: String): Bitmap {
             floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
     }
     c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), shade)
-    val serif = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.lora) } catch (_: Exception) { null }
+    val serif = try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.lora_400) } catch (_: Exception) { null }
     fun p(size: Float, color: Int, font: android.graphics.Typeface? = serif, center: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = size; this.color = color; typeface = font; if (center) textAlign = Paint.Align.CENTER
         setShadowLayer(12f, 0f, 3f, 0x99000000.toInt())

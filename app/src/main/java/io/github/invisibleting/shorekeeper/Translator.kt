@@ -40,7 +40,14 @@ object Translator {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                chunk.map { p -> try { mlkit(p, src, tgt) } catch (e2: Exception) { p } }
+                // Respaldo en el teléfono. Si tampoco puede, se avisa del error: antes se devolvía el
+                // original y quedaba guardado como si estuviera traducido.
+                lastLocalAt = System.currentTimeMillis()
+                try {
+                    timed(300_000, L("El traductor del teléfono no respondió", "On-device translator didn't respond")) { translateLocal(chunk, src, tgt) }
+                } catch (e2: CancellationException) { throw e2 } catch (e2: Exception) {
+                    throw java.io.IOException(L("Ningún traductor respondió: ", "No translator answered: ") + (e.message ?: ""), e2)
+                }
             }
             out += result
         }
@@ -350,22 +357,4 @@ object Translator {
             backoff = 0L
             r
         }
-
-    private suspend fun mlkit(text: String, src: String, tgt: String): String {
-        lastLocalAt = System.currentTimeMillis()
-        val s = TranslateLanguage.fromLanguageTag((if (src == "auto") "en" else src).substringBefore('-'))
-            ?: TranslateLanguage.ENGLISH
-        val t = TranslateLanguage.fromLanguageTag(tgt.substringBefore('-')) ?: TranslateLanguage.SPANISH
-        val client = Translation.getClient(
-            TranslatorOptions.Builder().setSourceLanguage(s).setTargetLanguage(t).build()
-        )
-        val result: String
-        try {
-            client.downloadModelIfNeeded().await()
-            result = client.translate(text).await()
-        } finally {
-            client.close()
-        }
-        return result
-    }
 }

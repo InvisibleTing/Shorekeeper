@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: las claves de IA nunca salen del teléfono; las voces se vuelven a descargar. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="claves.xml" />
+        <exclude domain="file" path="piper" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="claves.xml" />
+        <exclude domain="file" path="piper" />
+    </device-transfer>
+</data-extraction-rules>

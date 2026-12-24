@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 o anterior: qué NO se guarda en la copia de Google. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="claves.xml" />
+    <exclude domain="file" path="piper" />
+</full-backup-content>

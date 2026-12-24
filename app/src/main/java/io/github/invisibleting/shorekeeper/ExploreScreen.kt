@@ -74,12 +74,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 @Composable
 fun ExploreScreen() {
-    var text by remember { mutableStateOf("") }
+    var text by kept("exp-text") { mutableStateOf("") }
     var lang by remember { mutableStateOf("") }
     val sources = Sources.browsable()
     val langs = sources.map { it.lang.lowercase() }.distinct().sortedBy { if (it == Lang.code) "" else it }
@@ -97,7 +96,7 @@ fun ExploreScreen() {
         } else Nav.go(Screen.GlobalSearch(t))
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = kept("exp-lista") { androidx.compose.foundation.lazy.LazyListState() }, contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             PageTitle(L("Explorar", "Browse"), Modifier.padding(start = 16.dp, top = 4.dp))
             Glass(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -166,17 +165,18 @@ private fun SourceRow(s: NovelSource) {
 fun SourceScreen(id: String, initialQuery: String) {
     val src = Sources.get(id)
     if (src == null) { Column { BackBar(L("Fuente", "Source")); ErrorBox(L("La fuente ya no está disponible", "Source is no longer available")) }; return }
-    var mode by remember { mutableStateOf(if (initialQuery.isNotBlank() || !src.canBrowse) 2 else 0) }   // 0 populares, 1 recientes, 2 búsqueda
-    var query by remember { mutableStateOf(initialQuery) }
-    var submitted by remember { mutableStateOf(initialQuery) }
-    val items = remember { mutableStateListOf<NovelItem>() }
-    var page by remember { mutableStateOf(1) }
+    var mode by kept("mode") { mutableStateOf(if (initialQuery.isNotBlank() || !src.canBrowse) 2 else 0) }   // 0 populares, 1 recientes, 2 búsqueda
+    var query by kept("query") { mutableStateOf(initialQuery) }
+    var submitted by kept("submitted") { mutableStateOf(initialQuery) }
+    val items = kept("items") { mutableStateListOf<NovelItem>() }
+    var page by kept("page") { mutableStateOf(1) }
     var loading by remember { mutableStateOf(false) }
-    var end by remember { mutableStateOf(false) }
+    var end by kept("end") { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var reload by remember { mutableStateOf(0) }
+    var reload by kept("reload") { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    val grid = rememberLazyGridState()
+    val grid = kept("cuadricula") { androidx.compose.foundation.lazy.grid.LazyGridState() }
+    val loaded = kept("cargado") { mutableStateOf("") }        // qué búsqueda ya está cargada
 
     suspend fun loadPage(p: Int) {
         if (mode == 2 && submitted.isBlank()) return
@@ -197,6 +197,9 @@ fun SourceScreen(id: String, initialQuery: String) {
     }
 
     LaunchedEffect(mode, submitted, reload) {
+        val want = "$mode|$submitted|$reload"
+        if (loaded.value == want && items.isNotEmpty()) return@LaunchedEffect     // se vuelve de una novela: todo sigue igual
+        loaded.value = want
         items.clear(); end = false; page = 1
         loadPage(1)
     }
@@ -259,28 +262,32 @@ fun NovelTile(n: NovelItem, width: Int = 0) {
 /** Búsqueda global en varias fuentes a la vez. */
 @Composable
 fun GlobalSearchScreen(initial: String) {
-    var query by remember { mutableStateOf(initial) }
-    var submitted by remember { mutableStateOf(initial) }
-    var includeRules by remember { mutableStateOf(false) }
-    val results = remember { mutableStateListOf<Pair<NovelSource, Any>>() }   // Any = List<NovelItem> | String (error)
+    var query by kept("query") { mutableStateOf(initial) }
+    var submitted by kept("submitted") { mutableStateOf(initial) }
+    var includeRules by kept("includeRules") { mutableStateOf(false) }
+    val results = kept("results") { mutableStateListOf<Pair<NovelSource, Any>>() }   // Any = List<NovelItem> | String (error)
     var running by remember { mutableStateOf(0) }
 
+    val asked = kept("buscado") { mutableStateOf("") }
+    val doneIds = kept("respondieron") { java.util.Collections.synchronizedSet(HashSet<String>()) }
     LaunchedEffect(submitted, includeRules) {
-        results.clear()
+        // Al volver de una novela se conservan los resultados y solo se consulta a las fuentes que faltaban.
+        if (asked.value != "$submitted|$includeRules") { asked.value = "$submitted|$includeRules"; results.clear(); doneIds.clear() }
         if (submitted.isBlank()) return@LaunchedEffect
         val pinnedRules = Sources.browsable().filter { it.kind == "rule" && it.canSearch && (it.id in Sources.pinned || (it as RuleSource).user) }
         val targets = (Sources.browsable().filter { it.kind == "plugin" } + pinnedRules +
             (if (includeRules) Sources.builtinRules.filter { it.canSearch && (it.lang == Lang.code || it.lang == "en") } else emptyList()))
-            .distinctBy { it.id }
+            .distinctBy { it.id }.filter { it.id !in doneIds }
         running = targets.size
         val sem = Semaphore(6)
         coroutineScope {
             targets.map { s ->
                 async(Dispatchers.IO) {
                     sem.withPermit {
-                        val r: Any = try { withTimeout(30_000) { s.search(submitted, 1) } } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "error" }
+                        val r: Any = try { timed(30_000, L("tardó demasiado", "took too long")) { s.search(submitted, 1) } } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "error" }
                         withContext(Dispatchers.Main) {
                             if (r !is List<*> || r.isNotEmpty()) results.add(s to r)
+                            doneIds += s.id
                             running--
                         }
                     }
@@ -305,7 +312,7 @@ fun GlobalSearchScreen(initial: String) {
                     L("Instala plugins, fija alguna regla con la estrella o activa «Incluir reglas incluidas».",
                         "Install plugins, pin a rule with the star or enable \"Include built-in rules\"."))
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = kept("lista") { androidx.compose.foundation.lazy.LazyListState() }, contentPadding = PaddingValues(bottom = 24.dp)) {
                 val ok = results.filter { it.second is List<*> }
                 val bad = results.filter { it.second !is List<*> }
                 items(ok, key = { it.first.id }) { (s, r) ->
@@ -337,8 +344,8 @@ fun PluginsScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
-    var filter by remember { mutableStateOf("") }
-    var lang by remember { mutableStateOf("") }
+    var filter by kept("filter") { mutableStateOf("") }
+    var lang by kept("lang") { mutableStateOf("") }
     var busy by remember { mutableStateOf(setOf<String>()) }
     var repoDialog by remember { mutableStateOf(false) }
 
@@ -367,7 +374,7 @@ fun PluginsScreen() {
                 "${Plugins.installed.size} installed · ${Plugins.available.size} available")) {
                 IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, L("Actualizar lista", "Refresh list")) }
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = kept("lista") { androidx.compose.foundation.lazy.LazyListState() }, contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
                     Column(Modifier.padding(horizontal = 16.dp)) {
                         OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp),
@@ -577,7 +584,7 @@ private fun ExploreCard(title: String, sub: String, glyph: String, modifier: Mod
 /** Todas las fuentes para buscar, por idioma (antes estaban en Explorar). */
 @Composable
 fun SourceListScreen() {
-    var lang by remember { mutableStateOf("") }
+    var lang by kept("lang") { mutableStateOf("") }
     val sources = Sources.browsable()
     val langs = sources.map { it.lang.lowercase() }.distinct().sortedBy { if (it == Lang.code) "" else it }
     val shown = sources.filter { lang.isEmpty() || it.lang.equals(lang, true) }
@@ -588,7 +595,7 @@ fun SourceListScreen() {
         ArtBackground()
         Column(Modifier.fillMaxSize()) {
             BackBar(L("Fuentes para buscar", "Sources to search"), L("${sources.size} fuentes", "${sources.size} sources"))
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = kept("lista") { androidx.compose.foundation.lazy.LazyListState() }, contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {

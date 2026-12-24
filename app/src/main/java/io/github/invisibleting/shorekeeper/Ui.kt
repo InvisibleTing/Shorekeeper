@@ -297,7 +297,8 @@ fun Modifier.glass(corner: Int = 20, frost: Int = 9, tint: Color? = null): Modif
         val blurPx = with(d) { frost.dp.toPx() } * scale
         val bandPx = with(d) { 20.dp.toPx() } * scale
         val amountPx = with(d) { 24.dp.toPx() } * scale
-        return this.drawBackdrop(
+        // Se recuerda entre redibujos: sin esto, el brillo y la sombra se volvían a grabar cada vez.
+        return this.then(androidx.compose.runtime.remember(slot, corner, frost, fill, d) { Modifier.drawBackdrop(
             backdrop = slot.backdrop, shape = { shape },
             effects = {
                 vibrancy()
@@ -306,13 +307,18 @@ fun Modifier.glass(corner: Int = 20, frost: Int = 9, tint: Color? = null): Modif
             },
             onDrawSurface = { drawRect(fill) },
             backdropScale = scale,
-        )
+        ) })
     }
     return this.clip(shape).background(tint?.copy(alpha = 0.93f) ?: glassColor()).border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
 }
 
 /** El fondo que muestrea el cristal de una pantalla. Lo graba [ArtBackground]. */
-class GlassSlot(val backdrop: io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.LayerBackdrop) {
+class GlassSlot(
+    /** Donde se graba el fondo. */
+    val layer: io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.LayerBackdrop,
+    /** Lo que lee el cristal: ese fondo, solo o combinado con otro. */
+    val backdrop: io.github.invisibleting.shorekeeper.glass.backdrop.Backdrop = layer,
+) {
     var active by androidx.compose.runtime.mutableStateOf(false)
 }
 val LocalGlass = androidx.compose.runtime.staticCompositionLocalOf<GlassSlot?> { null }

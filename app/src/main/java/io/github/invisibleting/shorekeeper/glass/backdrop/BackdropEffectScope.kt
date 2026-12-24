@@ -24,6 +24,9 @@ sealed interface BackdropEffectScope : Density, RuntimeShaderCache {
 
     val shape: Shape
 
+    /** Shorekeeper: fracción de la resolución real a la que trabajan los efectos (1 = completa). */
+    val contentScale: Float
+
     var padding: Float
 
     var renderEffect: RenderEffect?
@@ -35,6 +38,7 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
     override var fontScale: Float = 1f
     override var size: Size = Size.Unspecified
     override var layoutDirection: LayoutDirection = LayoutDirection.Ltr
+    override var contentScale: Float = 1f
     override var padding: Float = 0f
     override var renderEffect: RenderEffect? = null
 
@@ -56,13 +60,15 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
         val changed = newDensity != density ||
                 newFontScale != fontScale ||
                 newSize != size ||
-                newLayoutDirection != layoutDirection
+                newLayoutDirection != layoutDirection ||
+                contentScale != this.contentScale
 
         if (changed) {
             density = newDensity
             fontScale = newFontScale
             size = newSize
             layoutDirection = newLayoutDirection
+            this.contentScale = contentScale
         }
 
         return changed

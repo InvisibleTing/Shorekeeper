@@ -95,9 +95,21 @@ object Library {
     }
 
     private fun load() {
-        try {
-            if (!libFile.exists()) return
-            val o = JSONObject(libFile.readText())
+        // Si el archivo está dañado se usa la copia anterior; el dañado se conserva aparte.
+        for (f in listOf(libFile, bakFile)) if (f.exists()) try {
+            parse(JSONObject(f.readText()))
+            goodOnDisk = f == libFile      // la copia buena no se pisa con un archivo dañado
+            if (f == libFile && !bakFile.exists()) try { f.copyTo(bakFile) } catch (_: Exception) { }      // hay copia desde el primer arranque
+            if (f == bakFile) ErrorLog.note("Biblioteca", "library.json dañado o ausente: se recuperó la copia anterior")
+            return
+        } catch (e: Exception) {
+            novels.clear(); history.clear()
+            ErrorLog.record("Library.load ${f.name}", e)
+            try { f.copyTo(File(f.parentFile, f.name + ".danado"), true) } catch (_: Exception) { }
+        }
+    }
+
+    private fun parse(o: JSONObject) {
             val arr = o.optJSONArray("novels") ?: JSONArray()
             for (i in 0 until arr.length()) {
                 val n = fromJson(arr.getJSONObject(i))
@@ -105,19 +117,76 @@ object Library {
             }
             val h = o.optJSONArray("history") ?: JSONArray()
             for (i in 0 until h.length()) history += h.getString(i)
-        } catch (e: Exception) { ErrorLog.record("Library.load", e) }
     }
 
-    @Synchronized
-    private fun save() {
-        try {
-            val arr = JSONArray()
-            novels.values.forEach { arr.put(toJson(it)) }
-            val o = JSONObject().put("novels", arr).put("history", JSONArray(history.take(200)))
-            val tmp = File(libFile.parentFile, "library.json.tmp")
-            tmp.writeText(o.toString())
-            if (!tmp.renameTo(libFile)) { libFile.delete(); tmp.renameTo(libFile) }
-        } catch (e: Exception) { ErrorLog.record("Library.save", e) }
+    // ── Guardado ──
+    // Los cambios se ven al momento en memoria y se escriben juntos en segundo plano (antes se escribía
+    // todo el archivo en el hilo de la pantalla en cada cambio). [flushNow] los escribe ya.
+    private val bakFile: File get() = File(libFile.parentFile, "library.json.bak")
+    private var goodOnDisk = false
+    private var libDirty = false
+    private val pendingCh = HashMap<String, List<ChapterState>>()
+    private var writeScheduled = false
+    private val writeLock = Any()
+
+    private fun save() { synchronized(this) { libDirty = true; schedule() } }
+
+    private fun schedule() {
+        if (writeScheduled) return
+        writeScheduled = true
+        Work.scope.launch { delay(400); flushNow() }
+    }
+
+    /** Escribe de forma segura: archivo temporal, sincronizado con el disco, y se cambia de una vez. */
+    private fun writeSafe(f: File, text: String, keepOld: File? = null) {
+        f.parentFile?.mkdirs()
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        java.io.FileOutputStream(tmp).use { o -> o.write(text.toByteArray()); o.flush(); o.fd.sync() }
+        if (keepOld != null && f.exists()) f.renameTo(keepOld)
+        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+    }
+
+    fun flushNow() {
+        synchronized(writeLock) {
+            val chs: Map<String, List<ChapterState>>
+            val lib: Pair<List<LibNovel>, List<String>>?
+            synchronized(this) {
+                writeScheduled = false
+                chs = HashMap(pendingCh); pendingCh.clear()
+                lib = if (libDirty) novels.values.toList() to history.toList().take(200) else null
+                libDirty = false
+            }
+            for ((k, l) in chs) try { writeSafe(File(dir(k), "chapters.json"), chaptersJson(l)) }
+                catch (e: Exception) { ErrorLog.record("Guardar capítulos", e) }
+            if (lib != null) try {
+                val arr = JSONArray()
+                lib.first.forEach { arr.put(toJson(it)) }
+                writeSafe(libFile, JSONObject().put("novels", arr).put("history", JSONArray(lib.second)).toString(), if (goodOnDisk) bakFile else null)
+                goodOnDisk = true
+            } catch (e: Exception) { ErrorLog.record("Library.save", e) }
+        }
+    }
+
+    private fun chaptersJson(list: List<ChapterState>): String {
+        val arr = JSONArray()
+        list.forEach {
+            val o = JSONObject().put("n", it.name).put("p", it.path)
+            if (it.date.isNotEmpty()) o.put("d", it.date)
+            if (it.read) o.put("r", true)
+            if (it.downloaded) o.put("dl", true)
+            if (it.isNew) o.put("new", true)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    /** Vuelve a leer todo del disco (después de restaurar una copia). */
+    fun reload() {
+        synchronized(writeLock) { synchronized(this) {
+            pendingCh.clear(); libDirty = false; chapterCache.clear()
+            novels.clear(); history.clear(); goodOnDisk = false
+            load()
+        } }
     }
 
     private fun toJson(n: LibNovel) = JSONObject()
@@ -194,19 +263,25 @@ object Library {
         it.copy(inLibrary = v, addedAt = if (v && it.addedAt == 0L) System.currentTimeMillis() else it.addedAt)
     }
 
-    fun remove(key: String) {
-        novels.remove(key)
-        history.remove(key)
-        File(root, key).deleteRecursively()
-        save()
+    fun remove(key: String) = removeAll(listOf(key))
+
+    fun removeAll(keys: Collection<String>) {
+        synchronized(this) {
+            for (k in keys) { novels.remove(k); history.remove(k); chapterCache.remove(k); pendingCh.remove(k); dirty.remove(k) }
+            save()
+        }
+        Work.scope.launch { synchronized(writeLock) { for (k in keys) if (novels[k] == null) File(root, k).deleteRecursively() } }
     }
 
+    @Synchronized
     fun touchHistory(key: String) {
+        if (history.firstOrNull() == key) return
         history.remove(key); history.add(0, key)
         while (history.size > 200) history.removeAt(history.size - 1)
         save()
     }
 
+    @Synchronized
     fun clearHistory() { history.clear(); save() }
 
     // ── Capítulos ──
@@ -234,21 +309,7 @@ object Library {
     @Synchronized
     fun saveChapters(key: String, list: List<ChapterState>) {
         chapterCache[key] = list
-        try {
-            val arr = JSONArray()
-            list.forEach {
-                val o = JSONObject().put("n", it.name).put("p", it.path)
-                if (it.date.isNotEmpty()) o.put("d", it.date)
-                if (it.read) o.put("r", true)
-                if (it.downloaded) o.put("dl", true)
-                if (it.isNew) o.put("new", true)
-                arr.put(o)
-            }
-            val f = File(dir(key), "chapters.json")
-            val tmp = File(f.parentFile, "chapters.json.tmp")
-            tmp.writeText(arr.toString())
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
-        } catch (e: Exception) { ErrorLog.record("saveChapters", e) }
+        pendingCh[key] = list
         novels[key]?.let { n ->
             novels[key] = n.copy(total = list.size, readCount = list.count { it.read },
                 downloaded = list.count { it.downloaded }, newCount = list.count { it.isNew })
@@ -334,18 +395,27 @@ object Library {
 
     private fun trFile(key: String, path: String, lang: String) = File(File(dir(key), "tr"), sha("$lang|$path") + ".json")
 
-    fun loadTranslation(key: String, path: String, lang: String): List<String>? = try {
+    /**
+     * Traducción guardada. Las anteriores a la 0.10 (sin «v») podían tener el original por error: con
+     * [original] se comparan y, si coinciden, se descartan para traducirlas de verdad.
+     */
+    fun loadTranslation(key: String, path: String, lang: String, original: List<String>? = null): List<String>? = try {
         val f = trFile(key, path, lang)
         if (!f.exists()) null else {
-            val arr = JSONObject(f.readText()).getJSONArray("p")
-            List(arr.length()) { arr.getString(it) }
+            val o = JSONObject(f.readText())
+            val arr = o.getJSONArray("p")
+            val l = List(arr.length()) { arr.getString(it) }
+            if (original != null && o.optInt("v") < 2) {
+                val src = original.filterTo(HashSet()) { it.length > 25 }
+                if (l.count { it in src } >= minOf(3, maxOf(1, src.size))) null else l
+            } else l
         }
     } catch (e: Exception) { null }
 
     fun saveTranslation(key: String, path: String, lang: String, paragraphs: List<String>) {
         val f = trFile(key, path, lang)
         f.parentFile?.mkdirs()
-        f.writeText(JSONObject().put("p", JSONArray(paragraphs)).toString())
+        f.writeText(JSONObject().put("v", 2).put("p", JSONArray(paragraphs)).toString())
     }
 
     fun storageMb(): Double = root.walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1048576.0

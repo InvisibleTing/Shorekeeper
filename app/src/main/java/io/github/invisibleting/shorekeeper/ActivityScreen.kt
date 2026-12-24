@@ -36,7 +36,7 @@ import java.util.Date
 
 @Composable
 fun ActivityScreen() {
-    var tab by remember { mutableIntStateOf(if (Work.busy()) 2 else 0) }
+    var tab by kept("act-tab") { mutableIntStateOf(if (Work.busy()) 2 else 0) }
     Column(Modifier.fillMaxSize()) {
         PageTitle(L("Actividad", "Activity"), Modifier.padding(start = 16.dp, top = 4.dp))
         TabRow(tab, Modifier.padding(10.dp).glass(16), containerColor = Color.Transparent) {
@@ -89,7 +89,7 @@ private fun UpdatesTab() {
 @Composable
 private fun HistoryTab() {
     val items = Library.history.mapNotNull { Library.novels[it] }.filter { it.lastChapter >= 0 }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = kept("act-historial") { androidx.compose.foundation.lazy.LazyListState() }, contentPadding = PaddingValues(bottom = 24.dp)) {
         if (items.isEmpty()) item { EmptyState(L("Sin historial", "No history"), L("Lo que leas aparecerá aquí.", "What you read shows up here.")) }
         else item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {

@@ -67,16 +67,19 @@ fun BackdropEffectScope.lens(
     effect(effect)
 }
 
-// Shorekeeper: sin la biblioteca de formas de Kyant (pide Android 37 para compilar); esquinas normales.
+// Shorekeeper: las esquinas se miden en el tamaño real del panel y se reducen a la escala del fondo grabado;
+// antes, a un tercio de resolución, la lente doblaba siguiendo una curva tres veces más abierta que el panel.
+// Sin la biblioteca de formas de Kyant (pide Android 37 para compilar); esquinas normales.
 private val BackdropEffectScope.cornerRadii: FloatArray?
     get() = when (val shape = shape) {
         is AbsoluteRoundedCornerShape -> {
-            val size = size
+            val k = contentScale
             val maxRadius = size.minDimension / 2f
-            val topLeft = shape.topStart.toPx(size, this)
-            val topRight = shape.topEnd.toPx(size, this)
-            val bottomRight = shape.bottomEnd.toPx(size, this)
-            val bottomLeft = shape.bottomStart.toPx(size, this)
+            val full = size / k
+            val topLeft = shape.topStart.toPx(full, this) * k
+            val topRight = shape.topEnd.toPx(full, this) * k
+            val bottomRight = shape.bottomEnd.toPx(full, this) * k
+            val bottomLeft = shape.bottomStart.toPx(full, this) * k
             floatArrayOf(
                 topLeft.fastCoerceAtMost(maxRadius),
                 topRight.fastCoerceAtMost(maxRadius),
@@ -86,21 +89,22 @@ private val BackdropEffectScope.cornerRadii: FloatArray?
         }
 
         is CornerBasedShape -> {
-            val size = size
+            val k = contentScale
             val maxRadius = size.minDimension / 2f
+            val full = size / k
             val isLtr = layoutDirection == LayoutDirection.Ltr
             val topLeft =
-                if (isLtr) shape.topStart.toPx(size, this)
-                else shape.topEnd.toPx(size, this)
+                if (isLtr) shape.topStart.toPx(full, this) * k
+                else shape.topEnd.toPx(full, this) * k
             val topRight =
-                if (isLtr) shape.topEnd.toPx(size, this)
-                else shape.topStart.toPx(size, this)
+                if (isLtr) shape.topEnd.toPx(full, this) * k
+                else shape.topStart.toPx(full, this) * k
             val bottomRight =
-                if (isLtr) shape.bottomEnd.toPx(size, this)
-                else shape.bottomStart.toPx(size, this)
+                if (isLtr) shape.bottomEnd.toPx(full, this) * k
+                else shape.bottomStart.toPx(full, this) * k
             val bottomLeft =
-                if (isLtr) shape.bottomStart.toPx(size, this)
-                else shape.bottomEnd.toPx(size, this)
+                if (isLtr) shape.bottomStart.toPx(full, this) * k
+                else shape.bottomEnd.toPx(full, this) * k
             floatArrayOf(
                 topLeft.fastCoerceAtMost(maxRadius),
                 topRight.fastCoerceAtMost(maxRadius),

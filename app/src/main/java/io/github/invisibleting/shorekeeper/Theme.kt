@@ -56,26 +56,23 @@ const val DYNAMIC_ID = "dinamico"
 val dynamicAvailable: Boolean get() = Build.VERSION.SDK_INT >= 31
 
 /** Fuente serif incluida en la app (Lora, licencia OFL) para títulos y lectura. */
-val Serif = FontFamily(Font(R.font.lora, FontWeight.Normal), Font(R.font.lora, FontWeight.Medium),
-    Font(R.font.lora, FontWeight.SemiBold), Font(R.font.lora, FontWeight.Bold))
+val Serif = FontFamily(Font(R.font.lora_400, FontWeight.Normal), Font(R.font.lora_600, FontWeight.SemiBold), Font(R.font.lora_700, FontWeight.Bold))
 
 /*
  * Estilo editorial tomado de AETHER (GPL-3.0), con letras de licencia libre (SIL OFL):
  * Pinyon Script para el nombre de cada pantalla, EB Garamond para encabezados y títulos,
  * Montserrat en mayúsculas espaciadas para etiquetas. Lora queda para leer novelas.
  */
-@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private fun face(resId: Int, weight: Int, italic: Boolean = false) = Font(
-    resId = resId, weight = FontWeight(weight),
-    style = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
-    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(weight)),
-)
+// Un archivo por grosor: con las letras variables, Android usaba el grosor de fábrica del archivo, y el de
+// Montserrat es el más fino (100): las etiquetas y los botones casi no se leían.
+private fun face(resId: Int, weight: Int, italic: Boolean = false) = Font(resId, FontWeight(weight),
+    if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal)
 
 /** Letra caligráfica: solo para el nombre de la app y de cada pantalla. */
 val Script = FontFamily(Font(R.font.pinyon_script, FontWeight.Normal))
-val Garamond = FontFamily(face(R.font.eb_garamond, 400), face(R.font.eb_garamond, 500), face(R.font.eb_garamond, 600),
-    face(R.font.eb_garamond, 700), face(R.font.eb_garamond_italic, 400, true), face(R.font.eb_garamond_italic, 500, true))
-val Grotesk = FontFamily(face(R.font.montserrat, 400), face(R.font.montserrat, 500), face(R.font.montserrat, 600))
+val Garamond = FontFamily(face(R.font.eb_garamond_400, 400), face(R.font.eb_garamond_500, 500), face(R.font.eb_garamond_600, 600),
+    face(R.font.eb_garamond_700, 700), face(R.font.eb_garamond_italic_400, 400, true), face(R.font.eb_garamond_italic_500, 500, true))
+val Grotesk = FontFamily(face(R.font.montserrat_400, 400), face(R.font.montserrat_500, 500), face(R.font.montserrat_600, 600))
 
 private val BaseType = Typography()
 val AppTypography = Typography(
