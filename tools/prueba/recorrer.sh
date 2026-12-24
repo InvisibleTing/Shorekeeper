@@ -27,7 +27,7 @@ adb shell input keyevent BACK; sleep 2
 tap 800 900 4; shot 11-sitios
 tap 300 900 3; shot 12-lista-sitios
 tap 500 900 15; shot 13-navegador
-echo "== matar el motor web"; adb shell "ps -A | grep -i sandboxed"; adb shell "pkill -9 -f sandboxed_process"; sleep 8; shot 14-tras-caida-web
+echo "== matar el motor web"; adb shell "ps -A | grep -i sandboxed"; adb shell "ps -A -o PID,NAME | grep -iE 'sandboxed|webview'; for x in \$(ps -A -o PID,NAME | grep -i sandboxed | sed 's/^ *//' | cut -d' ' -f1); do kill -9 \$x; done"; sleep 8; shot 14-tras-caida-web
 adb shell input keyevent BACK; adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2; shot 15-tras-volver
 echo "== copia de claves"; adb shell "cat /data/data/$P/shared_prefs/claves.xml; grep -c aiProviders /data/data/$P/shared_prefs/shorekeeper.xml"
 adb shell am force-stop $P; start 6; tap $(T 4) $Y 3; shot 16-ajustes

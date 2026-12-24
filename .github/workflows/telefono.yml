@@ -10,6 +10,8 @@ jobs:
   probar:
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,3 +39,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: capturas, path: salida, retention-days: 5 }
+      - name: Guardar las capturas en una rama aparte
+        if: always()
+        run: |
+          cd salida && for f in *.png; do convert "$f" -resize 430x "${f%.png}.jpg" && rm "$f"; done
+          git init -q -b capturas && git add -A && git -c user.name=prueba -c user.email=prueba@users.noreply.github.com commit -qm "Capturas de prueba"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" capturas
