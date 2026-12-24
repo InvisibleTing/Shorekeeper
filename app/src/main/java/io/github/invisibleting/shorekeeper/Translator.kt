@@ -31,6 +31,8 @@ object Translator {
         if (engine == "ai" && AiTranslator.active().isNotEmpty()) AiTranslator.translate(paragraphs, src, tgt) { translateClassic(it, src, tgt, engine, phone) }
         else translateClassic(paragraphs, src, tgt, engine, phone)
 
+    private fun offline(e: Throwable) = generateSequence(e) { it.cause }.take(5).any { it is java.net.UnknownHostException }
+
     private suspend fun onPhone(chunk: List<String>, src: String, tgt: String): List<String> =
         timed(300_000, L("El traductor del teléfono no respondió", "On-device translator didn't respond")) { translateLocal(chunk, src, tgt) }
 
@@ -44,6 +46,7 @@ object Translator {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!phone && offline(e)) throw java.io.IOException(L("no hay internet", "no internet connection"), e)
                 if (!phone) throw java.io.IOException(L("Google y Microsoft no respondieron: ", "Google and Microsoft didn't answer: ") + (e.message ?: ""), e)
                 // Respaldo en el teléfono. Si tampoco puede, se avisa del error: antes se devolvía el
                 // original y quedaba guardado como si estuviera traducido.
