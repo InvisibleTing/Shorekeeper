@@ -167,7 +167,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$title\n$url"), title))
                 }) { Icon(Icons.Default.Share, L("Compartir", "Share")) }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, null) }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, L("Más opciones", "More options")) }
                     DropdownMenu(menu, { menu = false }) {
                         if (src != null && src.kind != "local") DropdownMenuItem(text = { Text(L("Abrir en el navegador", "Open in browser")) }, onClick = {
                             menu = false
