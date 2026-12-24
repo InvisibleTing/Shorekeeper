@@ -34,6 +34,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
+          cores: 4
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash tools/prueba/recorrer.sh
       - uses: actions/upload-artifact@v4

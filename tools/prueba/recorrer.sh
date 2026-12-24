@@ -7,7 +7,10 @@ back(){ adb shell input keyevent BACK; sleep ${1:-3}; }
 # Toca un elemento por su texto (o descripción)
 t(){ python3 tools/prueba/tocar.py "$1" "${2:-0}"; sleep ${3:-3}; }
 adb wait-for-device; adb root; sleep 3; adb wait-for-device
-adb shell settings put global hide_error_dialogs 1; adb shell settings put secure show_ime_with_hard_keyboard 0
+# Sin tarjeta gráfica todo va muy lento: se multiplica por 20 el tiempo que Android espera antes de decir «no responde».
+adb shell setprop ro.hw_timeout_multiplier 20; adb shell stop; sleep 3; adb shell start; sleep 5; adb wait-for-device
+for i in $(seq 1 60); do [ "$(adb shell getprop init.svc.bootanim | tr -d '\r')" = stopped ] && adb shell pm path android >/dev/null 2>&1 && break; sleep 3; done; sleep 15; adb shell input keyevent 82
+adb shell getprop ro.hw_timeout_multiplier; adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell wm size 720x1600; adb shell wm density 280
 adb install -r -g app/build/outputs/apk/debug/app-x86_64-debug.apk
 python3 tools/prueba/sembrar.py semilla
@@ -16,9 +19,10 @@ U=$(adb shell stat -c %U $D)
 adb shell "cp -r /data/local/tmp/semilla/* $D/ && chown -R $U:$U $D/files $D/shared_prefs && chmod -R u+rwX,go-rwx $D/files $D/shared_prefs && restorecon -R $D"
 adb logcat -c
 start 25; shot 01-inicio
+echo "== en qué está ocupada al abrir (hilo principal)"; adb shell am force-stop $P; adb shell am start -n $P/.MainActivity >/dev/null; for i in 1 2 3 4 5 6; do sleep 2; adb shell "debuggerd -j \$(pidof $P)" 2>/dev/null | sed -n '/"main"/,/^$/p' | grep -E "^ +(at|native)" | head -${LINEAS:-9} ; echo --; done
 pref(){ adb shell am force-stop $P; adb shell "sed -i 's#<map>#<map><string name=\"$1\">$2</string>#' $D/shared_prefs/shorekeeper.xml"; }
 echo "== resto del recorrido con el fondo quieto (para poder leer la pantalla)"; pref liveBg 0; start 15
-t Biblioteca; shot 02-biblioteca
+t Biblioteca 0 4; shot 02-biblioteca
 for i in 1 2 3 4; do adb shell input swipe 360 1150 360 500 400; sleep 1; done; sleep 2; shot 03-biblioteca-abajo
 t "Novela de prueba 1" -1 5; shot 04-novela
 for i in 1 2 3 4; do adb shell input swipe 360 1150 360 400 300; sleep 1; done; sleep 2; shot 05-capitulos
