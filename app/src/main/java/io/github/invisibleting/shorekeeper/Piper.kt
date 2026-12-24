@@ -8,6 +8,8 @@ import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,7 +24,15 @@ import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
 
 /** Una voz Piper descargable (funciona sin internet una vez descargada). */
-data class PiperVoice(val id: String, val name: String, val lang: String, val mb: Int, val gender: String = "")
+/**
+ * Una voz descargable que funciona sin internet una vez descargada.
+ * Varias voces pueden venir en el mismo paquete ([pkg]); [sid] elige la voz dentro del paquete.
+ * kind: "piper" (VITS), "supertonic" o "kokoro".
+ */
+data class PiperVoice(
+    val id: String, val name: String, val lang: String, val mb: Int, val gender: String = "",
+    val pkg: String = id, val kind: String = "piper", val sid: Int = 0, val group: String = "Piper",
+)
 
 /** Audio generado: WAV listo para reproducir y su duración. */
 class PcmAudio(val wav: ByteArray, val ms: Long)
@@ -33,6 +43,10 @@ class PcmAudio(val wav: ByteArray, val ms: Long)
  */
 object Piper {
     private const val BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"
+    /** Supertonic 3 (Supertone, licencia OpenRAIL-M): un paquete con 10 voces y 31 idiomas. */
+    const val SUPERTONIC = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
+    /** Kokoro v1.0 (hexgrad, Apache-2.0): un paquete con 53 voces; en español Dora y Alex. */
+    const val KOKORO = "kokoro-int8-multi-lang-v1_0"
 
     val VOICES = listOf(
         PiperVoice("vits-piper-es_MX-claude-high", "Claude (México)", "es", 64, "F"),
@@ -41,6 +55,18 @@ object Piper {
         PiperVoice("vits-piper-es_ES-davefx-medium", "Davefx (España)", "es", 64, "M"),
         PiperVoice("vits-piper-es_ES-sharvard-medium", "Sharvard (España, 2 voces)", "es", 64, ""),
         PiperVoice("vits-piper-es_ES-carlfm-x_low", "Carlfm (España, ligera)", "es", 28, "M"),
+        PiperVoice("supertonic-F1", "Supertonic · Mujer 1", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 0, group = "Supertonic 3"),
+        PiperVoice("supertonic-F2", "Supertonic · Mujer 2", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 1, group = "Supertonic 3"),
+        PiperVoice("supertonic-F3", "Supertonic · Mujer 3", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 2, group = "Supertonic 3"),
+        PiperVoice("supertonic-F4", "Supertonic · Mujer 4", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 3, group = "Supertonic 3"),
+        PiperVoice("supertonic-F5", "Supertonic · Mujer 5", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 4, group = "Supertonic 3"),
+        PiperVoice("supertonic-M1", "Supertonic · Hombre 1", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 5, group = "Supertonic 3"),
+        PiperVoice("supertonic-M2", "Supertonic · Hombre 2", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 6, group = "Supertonic 3"),
+        PiperVoice("supertonic-M3", "Supertonic · Hombre 3", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 7, group = "Supertonic 3"),
+        PiperVoice("supertonic-M4", "Supertonic · Hombre 4", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 8, group = "Supertonic 3"),
+        PiperVoice("supertonic-M5", "Supertonic · Hombre 5", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 9, group = "Supertonic 3"),
+        PiperVoice("kokoro-ef_dora", "Kokoro · Dora", "es", 150, "F", pkg = KOKORO, kind = "kokoro", sid = 28, group = "Kokoro"),
+        PiperVoice("kokoro-em_alex", "Kokoro · Alex", "es", 150, "M", pkg = KOKORO, kind = "kokoro", sid = 29, group = "Kokoro"),
         PiperVoice("vits-piper-en_US-lessac-medium", "Lessac (US)", "en", 64, "M"),
         PiperVoice("vits-piper-en_US-amy-low", "Amy (US, light)", "en", 64, "F"),
         PiperVoice("vits-piper-en_GB-alba-medium", "Alba (UK)", "en", 64, "F"),
@@ -58,17 +84,23 @@ object Piper {
     private var phonemizerReady = false
     private var lang = ""
 
-    fun dir(id: String) = File(root, id)
+    fun voice(id: String): PiperVoice? = VOICES.firstOrNull { it.id == id }
+    private fun pkgOf(id: String): String = voice(id)?.pkg ?: id
+    fun dir(id: String) = File(root, pkgOf(id))
     fun installed(id: String): Boolean = dir(id).listFiles()?.any { it.name.endsWith(".onnx") } == true
+    /** Avance de la descarga del paquete de esta voz (null = no se está descargando). */
+    fun progress(v: PiperVoice): Float? = downloading[v.pkg]
     fun installedVoices(): List<PiperVoice> = VOICES.filter { installed(it.id) }
 
     fun delete(id: String) {
-        if (id == loadedId) { tts?.release(); tts = null; loadedId = "" }
+        val pkg = pkgOf(id)
+        if (pkgOf(loadedId) == pkg) { tts?.release(); tts = null; loadedId = "" }
         dir(id).deleteRecursively()
     }
 
     /** Muestra oficial de la voz (de rhasspy/piper-voices), para escucharla antes de descargarla. */
-    fun sampleUrl(v: PiperVoice): String {
+    fun sampleUrl(v: PiperVoice): String? {
+        if (v.kind != "piper") return null
         val rest = v.id.removePrefix("vits-piper-")            // es_MX-claude-high
         val locale = rest.substringBefore('-')                  // es_MX
         val quality = rest.substringAfterLast('-')              // high / x_low
@@ -94,7 +126,7 @@ object Piper {
         try {
             mp.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            mp.setDataSource(sampleUrl(v))
+            mp.setDataSource(sampleUrl(v) ?: error(L("Esta voz no tiene muestra", "No sample for this voice")))
             mp.setOnPreparedListener { it.start() }
             mp.setOnCompletionListener { stopSample() }
             mp.setOnErrorListener { _, w, e -> stopSample(); onError("$w/$e"); true }
@@ -110,18 +142,19 @@ object Piper {
      * Después la descomprime (.tar.bz2) sin los datos de espeak, que ya vienen en la app.
      */
     fun download(v: PiperVoice, onDone: () -> Unit): Task {
-        downloading[v.id] = -1f
-        return Work.launch(L("Descargando voz: ", "Downloading voice: ") + v.name) { t ->
+        downloading[v.pkg] = -1f
+        val label = if (v.pkg == v.id) v.name else v.group
+        return Work.launch(L("Descargando voz: ", "Downloading voice: ") + label) { t ->
             try {
-                queue.withLock { downloadNow(v, t) }
+                queue.withLock { if (!installed(v.id)) downloadNow(v, t) }
                 kotlinx.coroutines.withContext(Dispatchers.Main) { onDone() }
-                L("Voz lista: ", "Voice ready: ") + v.name
-            } finally { downloading.remove(v.id) }
+                L("Voz lista: ", "Voice ready: ") + label
+            } finally { downloading.remove(v.pkg) }
         }
     }
 
     private suspend fun downloadNow(v: PiperVoice, t: Task) = withContext(Dispatchers.IO) {
-        val part = File(root, v.id + ".tar.bz2.part")
+        val part = File(root, v.pkg + ".tar.bz2.part")
         val client = Http.client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
         var total = -1L
         var attempt = 0
@@ -129,7 +162,7 @@ object Piper {
             val have = if (part.exists()) part.length() else 0L
             if (total > 0 && have >= total) break
             try {
-                val b = Request.Builder().url(BASE + v.id + ".tar.bz2").header("User-Agent", Http.UA)
+                val b = Request.Builder().url(BASE + v.pkg + ".tar.bz2").header("User-Agent", Http.UA)
                 if (have > 0) b.header("Range", "bytes=$have-")
                 client.newCall(b.build()).execute().use { r ->
                     if (r.code == 416) { total = have; return@use }
@@ -149,7 +182,7 @@ object Piper {
                                 if (now - last > 400) {
                                     last = now
                                     val p = if (total > 0) done.toFloat() / total else 0f
-                                    downloading[v.id] = p
+                                    downloading[v.pkg] = p
                                     Work.report(t, "${done / 1_048_576} / ${(total / 1_048_576).coerceAtLeast(1)} MB" +
                                         (if (attempt > 0) "\n↻ " + L("Reanudada tras un corte ($attempt)", "Resumed after a drop ($attempt)") else ""), p * 0.95f)
                                 }
@@ -162,19 +195,20 @@ object Piper {
                 attempt++
                 if (attempt > 8) throw e
                 Work.report(t, "↻ " + L("Se cortó la conexión; reintentando en ${attempt * 3} s (${e.message?.take(50)})",
-                    "Connection dropped; retrying in ${attempt * 3} s"), downloading[v.id]?.coerceAtLeast(0f) ?: 0f)
+                    "Connection dropped; retrying in ${attempt * 3} s"), downloading[v.pkg]?.coerceAtLeast(0f) ?: 0f)
                 kotlinx.coroutines.delay(attempt * 3000L)
             }
         }
         Work.report(t, L("Descomprimiendo…", "Extracting…"), 0.97f)
-        val tmp = File(root, v.id + ".partial").apply { deleteRecursively(); mkdirs() }
+        val tmp = File(root, v.pkg + ".partial").apply { deleteRecursively(); mkdirs() }
         try {
             TarArchiveInputStream(BZip2CompressorInputStream(part.inputStream().buffered())).use { tar ->
                 while (true) {
                     val e = tar.nextEntry ?: break
                     if (e.isDirectory) continue
                     val name = e.name.substringAfter('/')
-                    if (name.contains("espeak-ng-data") || name.isBlank() || name.contains("..")) continue
+                    // espeak ya viene en la app; los diccionarios de chino de Kokoro no hacen falta.
+                    if (name.contains("espeak-ng-data") || name.startsWith("dict/") || name.isBlank() || name.contains("..")) continue
                     val f = File(tmp, name)
                     f.parentFile?.mkdirs()
                     f.outputStream().use { out -> tar.copyTo(out) }
@@ -192,33 +226,62 @@ object Piper {
     }
 
     private fun load(id: String): OfflineTts {
-        if (id == loadedId) tts?.let { return it }
+        if (id == loadedId || (loadedId.isNotEmpty() && pkgOf(id) == pkgOf(loadedId))) tts?.let { loadedId = id; return it }
         tts?.release(); tts = null
         val d = dir(id)
-        val model = d.listFiles()?.firstOrNull { it.name.endsWith(".onnx") } ?: error(L("La voz Piper no está descargada", "Piper voice not downloaded"))
-        if (!phonemizerReady) { piperPhonemizeInitialize(App.ctx); phonemizerReady = true }
-        val cfg = OfflineTtsConfig(model = OfflineTtsModelConfig(
-            vits = OfflineTtsVitsModelConfig(model = model.absolutePath, tokens = File(d, "tokens.txt").absolutePath),
-            numThreads = 2, debug = false, provider = "cpu",
-        ))
+        val files = d.listFiles().orEmpty()
+        fun f(name: String) = File(d, name).absolutePath
+        fun find(part: String) = (files.firstOrNull { it.name.startsWith(part) && it.name.endsWith(".onnx") }
+            ?: error(L("Falta un archivo de la voz ($part). Bórrala y descárgala de nuevo.", "Voice file missing ($part). Delete and download it again."))).absolutePath
+        val model = files.firstOrNull { it.name.endsWith(".onnx") } ?: error(L("La voz no está descargada", "Voice not downloaded"))
+        val kind = voice(id)?.kind ?: "piper"
+        if (kind != "supertonic" && !phonemizerReady) { piperPhonemizeInitialize(App.ctx); phonemizerReady = true }
+        val mc = when (kind) {
+            "supertonic" -> OfflineTtsModelConfig(
+                supertonic = OfflineTtsSupertonicModelConfig(
+                    durationPredictor = find("duration_predictor"), textEncoder = find("text_encoder"),
+                    vectorEstimator = find("vector_estimator"), vocoder = find("vocoder"),
+                    ttsJson = f("tts.json"), unicodeIndexer = f("unicode_indexer.bin"), voiceStyle = f("voice.bin"),
+                ), numThreads = 4, debug = false, provider = "cpu")
+            "kokoro" -> OfflineTtsModelConfig(
+                kokoro = OfflineTtsKokoroModelConfig(model = model.absolutePath, voices = f("voices.bin"), tokens = f("tokens.txt")),
+                numThreads = 4, debug = false, provider = "cpu")
+            else -> OfflineTtsModelConfig(
+                vits = OfflineTtsVitsModelConfig(model = model.absolutePath, tokens = f("tokens.txt")),
+                numThreads = 2, debug = false, provider = "cpu")
+        }
+        val cfg = OfflineTtsConfig(model = mc)
         val t = OfflineTts(config = cfg)
         tts = t; loadedId = id
-        lang = t.lang().ifBlank { if (id.contains("-es_")) "es" else if (id.contains("-pt_")) "pt-br" else if (id.contains("-fr_")) "fr" else "en-us" }
+        lang = if (kind != "piper") "es" else t.lang().ifBlank { if (id.contains("-es_")) "es" else if (id.contains("-pt_")) "pt-br" else if (id.contains("-fr_")) "fr" else "en-us" }
         return t
     }
 
     /** Genera la voz de [text]. speed: 1 = normal. Devuelve WAV 16 bits. */
     suspend fun synth(id: String, text: String, speed: Float, speaker: Int = 0): PcmAudio = withContext(Dispatchers.Default) {
         lock.withLock {
+            val v = voice(id)
+            val pkgLoaded = loadedId.isNotEmpty() && pkgOf(loadedId) == pkgOf(id)
+            if (pkgLoaded) loadedId = id      // misma voz cargada: solo cambia el hablante
             val t = load(id)
-            val ph = piperPhonemizeText(text, lang) ?: error(L("No se pudo convertir el texto", "Could not phonemize text"))
-            val codes = try { Array(ph.numSentences) { ph.getPhonemes(it) } } finally { ph.close() }
-            val audio = t.generateWithConfig("", GenerationConfig(speed = speed.coerceIn(0.5f, 3f), sid = speaker, phonemeCodepoints = codes))
+            val sid = if (v != null && v.kind != "piper") v.sid else speaker
+            val sp = speed.coerceIn(0.5f, 3f)
+            val audio = if (v?.kind == "supertonic") {
+                val tl = Prefs.targetLang.substringBefore('-').lowercase()
+                val lg = if (tl in SUPERTONIC_LANGS) tl else "es"
+                t.generateWithConfig(text, GenerationConfig(speed = sp, sid = sid, numSteps = 8, extra = mapOf("lang" to lg)))
+            } else {
+                val ph = piperPhonemizeText(text, lang) ?: error(L("No se pudo convertir el texto", "Could not phonemize text"))
+                val codes = try { Array(ph.numSentences) { ph.getPhonemes(it) } } finally { ph.close() }
+                t.generateWithConfig("", GenerationConfig(speed = sp, sid = sid, phonemeCodepoints = codes))
+            }
             val rate = audio.sampleRate
             val samples = audio.samples
             PcmAudio(wav(samples, rate), samples.size * 1000L / rate.coerceAtLeast(1))
         }
     }
+
+    private val SUPERTONIC_LANGS = setOf("es", "en", "pt", "fr", "ko", "ja", "zh", "de", "it", "ru", "pl", "tr", "vi", "uk", "nl")
 
     private fun wav(samples: FloatArray, rate: Int): ByteArray {
         val data = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)

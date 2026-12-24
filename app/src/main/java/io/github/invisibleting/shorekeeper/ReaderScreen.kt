@@ -542,7 +542,7 @@ fun VoicePanel(theme: ReadTheme, onVoice: () -> Unit, onCollapse: () -> Unit, on
             Text(
                 (when (Speech.engineInUse) {
                     "edge" -> "Edge · " + Prefs.ttsVoice.substringAfterLast('-').removeSuffix("Neural")
-                    "piper" -> "Piper · " + (Piper.VOICES.firstOrNull { it.id == Prefs.piperVoice }?.name ?: "")
+                    "piper" -> (Piper.voice(Prefs.piperVoice)?.group ?: "Piper") + " · " + (Piper.VOICES.firstOrNull { it.id == Prefs.piperVoice }?.name ?: "")
                     else -> L("Voz del teléfono", "Phone voice")
                 }) +
                     "  ·  " + L("frase ", "sentence ") + "${(Speech.idx + 1).coerceAtMost(Speech.units.size)}/${Speech.units.size}" +
@@ -598,7 +598,7 @@ fun VoiceSettings() {
         Gap()
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(Prefs.ttsEngine == "edge", { Prefs.setTtsEngine("edge"); Speech.settingsChanged() }, { Text(L("Edge neural (internet)", "Edge neural (online)")) })
-            FilterChip(Prefs.ttsEngine == "piper", { Prefs.setTtsEngine("piper"); Speech.settingsChanged() }, { Text(L("Piper (sin internet)", "Piper (offline)")) })
+            FilterChip(Prefs.ttsEngine == "piper", { Prefs.setTtsEngine("piper"); Speech.settingsChanged() }, { Text(L("Sin internet", "Offline")) })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(Prefs.ttsEngine == "system", { Prefs.setTtsEngine("system"); Speech.settingsChanged() }, { Text(L("Voz del teléfono", "Phone voice")) })
@@ -662,26 +662,40 @@ fun VoiceSettings() {
 fun PiperVoices() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    Text(L("Voces naturales que funcionan sin internet. Toca ▶ para escuchar una muestra; luego descarga la que te guste (unos 60 MB, una sola vez).",
-        "Natural voices that work offline. Tap ▶ to hear a sample, then download the one you like (about 60 MB, once)."),
+    Text(L("Voces que funcionan sin internet. Piper: toca ▶ para oír una muestra. Supertonic y Kokoro traen todas sus voces en un solo paquete: descárgalo, elige una y toca «Probar voz».",
+        "Offline voices. Piper: tap ▶ for a sample. Supertonic and Kokoro ship all their voices in one package: download it, pick one and tap \"Test voice\"."),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Gap(6)
+    var lastGroup = ""
     Piper.VOICES.forEach { v ->
+        if (v.group != lastGroup) {
+            lastGroup = v.group
+            Gap(8)
+            Text(v.group + when (v.kind) {
+                "supertonic" -> L(" · muy natural y rápida, 10 voces en un paquete", " · very natural and fast, 10 voices in one package")
+                "kokoro" -> L(" · natural, 2 voces en español en un paquete", " · natural, 2 Spanish voices in one package")
+                else -> L(" · una descarga por voz", " · one download per voice")
+            }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
         val have = Piper.installed(v.id)
-        val prog = Piper.downloading[v.id]
+        val prog = Piper.progress(v)
         val queued = prog != null && prog < 0f
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(if (v.id == Prefs.piperVoice && have) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
             .clickable(enabled = have) { Prefs.setPiperVoice(v.id); Speech.settingsChanged() }
             .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // Escuchar la muestra antes de descargar
-            IconButton(onClick = { Piper.playSample(v) { toast(ctx, L("No se pudo reproducir la muestra", "Couldn't play the sample")) } }) {
+            if (v.kind == "piper") IconButton(onClick = { Piper.playSample(v) { toast(ctx, L("No se pudo reproducir la muestra", "Couldn't play the sample")) } }) {
                 Icon(painterResource(if (Piper.playingSample.value == v.id) R.drawable.ic_n_stop else R.drawable.ic_n_play),
                     L("Escuchar muestra", "Play sample"), tint = MaterialTheme.colorScheme.primary)
-            }
+            } else if (have) IconButton(onClick = {
+                Prefs.setPiperVoice(v.id); Speech.settingsChanged()
+                Speech.preview("Hola, soy la voz de Shorekeeper. Así sonará tu novela.")
+            }) { Icon(painterResource(R.drawable.ic_n_play), L("Probar voz", "Test voice"), tint = MaterialTheme.colorScheme.primary) }
+            else Spacer(Modifier.size(48.dp))
             Column(Modifier.weight(1f)) {
                 Text((if (v.gender == "F") "♀ " else if (v.gender == "M") "♂ " else "") + v.name)
-                Text(langName(v.lang) + " · ~${v.mb} MB" + when {
+                Text(langName(v.lang) + " · ~${v.mb} MB" + (if (v.pkg != v.id) L(" (paquete compartido)", " (shared package)") else "") + when {
                     have -> L(" · descargada", " · downloaded")
                     queued -> L(" · en cola", " · queued")
                     else -> ""

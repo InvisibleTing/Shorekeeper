@@ -444,6 +444,8 @@ private fun Credits() {
         "cheerio, htmlparser2, dayjs, @noble/ciphers (MIT)" to L("Bibliotecas del motor de plugins.", "Plugin engine libraries."),
         "OkHttp, Jsoup, Coil, ML Kit, Jetpack Compose" to "Apache-2.0 / MIT",
         "sherpa-onnx (Apache-2.0), piper-phonemize, voces Piper" to L("Voces sin internet. Cada voz tiene su propia licencia (ver su carpeta).", "Offline voices. Each voice has its own license (see its folder)."),
+        "Supertonic 3 de Supertone (OpenRAIL-M)" to L("Voces sin internet Supertonic (se descargan solo si las eliges).", "Supertonic offline voices (downloaded only if you choose them)."),
+        "Kokoro-82M de hexgrad (Apache-2.0)" to L("Voces sin internet Kokoro (se descargan solo si las eliges).", "Kokoro offline voices (downloaded only if you choose them)."),
         "pdfbox-android (Apache-2.0)" to L("Lectura de PDF.", "PDF reading."),
         "edge-tts (LGPL-3.0)" to L("Referencia para conectar con las voces de Microsoft Edge (token Sec-MS-GEC).", "Reference for Microsoft Edge voices (Sec-MS-GEC token)."),
         "Lora (SIL OFL 1.1)" to L("Fuente serif para leer las novelas.", "Serif font for reading novels."),
