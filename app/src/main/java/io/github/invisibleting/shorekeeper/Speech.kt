@@ -51,6 +51,22 @@ import kotlin.coroutines.resumeWithException
 /** Una frase dentro de un párrafo: [start, end) en el texto del párrafo. */
 data class Utt(val para: Int, val start: Int, val end: Int)
 
+private val ABBR = setOf("sr", "sra", "srta", "sres", "dr", "dra", "prof", "profa", "lic", "ing", "gral", "mr", "mrs", "ms", "st")
+private val ABBR_NUM = setOf("no", "nro", "núm", "num", "nº", "n°", "vol", "cap", "pág", "pag", "art", "fig", "ep", "lv", "nv")
+
+/** ¿El punto en [i] es de una abreviatura («Sr. Luo», «No. 4») y no el final de la frase? */
+private fun isAbbr(t: String, i: Int): Boolean {
+    if (t[i] != '.') return false
+    var a = i
+    while (a > 0 && (t[a - 1].isLetter() || t[a - 1] == 'º' || t[a - 1] == '°')) a--
+    if (a == i) return false
+    var n = i + 1
+    while (n < t.length && t[n].isWhitespace()) n++
+    if (n == i + 1 || n >= t.length) return false
+    val w = t.substring(a, i).lowercase()
+    return (w in ABBR && t[n].isLetter()) || (w in ABBR_NUM && t[n].isDigit())
+}
+
 /** Divide los párrafos en frases (para leer y resaltar frase por frase). */
 fun splitUnits(paras: List<String>): List<Utt> {
     val ends = ".!?。！？…"
@@ -68,7 +84,7 @@ fun splitUnits(paras: List<String>): List<Utt> {
         var i = 0
         while (i < text.length) {
             val c = text[i]
-            if (c in ends) {
+            if (c in ends && !isAbbr(text, i)) {
                 var j = i + 1
                 while (j < text.length && text[j] in closers) j++
                 if (j >= text.length || text[j].isWhitespace() || c in "。！？") { add(start, j); start = j; i = j; continue }
@@ -419,7 +435,7 @@ object Speech {
             synchronized(piperCache) { piperCache.remove(i) }; throw e
         }
         edgeFails = 0
-        piperFor(i + 1)
+        piperFor(i + 1); piperFor(i + 2)           // al generar a 1×, conviene ir más adelantado
         val f = File(ctx().cacheDir, "voz_${i % 4}.wav")
         withContext(Dispatchers.IO) { f.writeBytes(audio.wav) }
         // Piper no indica las palabras: se reparten en el tiempo según su posición en la frase.
@@ -523,25 +539,27 @@ object Speech {
         }
     }
 
-    /** Escuchar una voz de Edge concreta (botón ▶ de la lista). */
+    /** Escuchar una voz de Edge concreta (botón ▶ de la lista): tono y velocidad normales, para compararlas bien. */
     fun previewVoice(voiceId: String, text: String) {
         scope.launch {
             try {
-                val a = EdgeTts.synth(text, voiceId, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume, words = false)
+                val a = EdgeTts.synth(text, voiceId, 1f, 0, Prefs.ttsVolume, words = false)
                 val f = File(ctx().cacheDir, "voz_prueba.mp3"); withContext(Dispatchers.IO) { f.writeBytes(a.mp3) }
                 if (!playing) playFile(f)
             } catch (e: Exception) { toast(ctx(), L("No se pudo probar la voz: ", "Voice test failed: ") + e.message) }
         }
     }
 
-    /** Frase de prueba en Ajustes. */
-    fun preview(text: String) {
+    /** Frase de prueba. plain = tono y velocidad normales, para oír la voz tal como es (▶ de la lista). */
+    fun preview(text: String, plain: Boolean = false) {
+        val rate = if (plain) 1f else Prefs.ttsRate
+        val pitch = if (plain) 0 else Prefs.ttsPitch
         scope.launch {
             try {
                 if (Prefs.ttsEngine == "piper" && Piper.installed(Prefs.piperVoice)) {
-                    val a = Piper.synth(Prefs.piperVoice, text, Prefs.ttsRate)
+                    val a = Piper.synth(Prefs.piperVoice, text, rate)
                     val f = File(ctx().cacheDir, "voz_prueba.wav"); withContext(Dispatchers.IO) { f.writeBytes(a.wav) }
-                    if (!playing) playFile(f, 1f + Prefs.ttsPitch / 100f, Prefs.ttsVolume / 100f)
+                    if (!playing) playFile(f, 1f + pitch / 100f, Prefs.ttsVolume / 100f)
                 } else if (Prefs.ttsEngine == "edge") {
                     val a = EdgeTts.synth(text, Prefs.ttsVoice, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume, words = false)
                     val f = File(ctx().cacheDir, "voz_prueba.mp3"); withContext(Dispatchers.IO) { f.writeBytes(a.mp3) }

@@ -677,8 +677,8 @@ fun VoiceSettings() {
 fun PiperVoices() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    Text(L("Voces que funcionan sin internet. Piper: toca ▶ para oír una muestra. Supertonic y Kokoro traen todas sus voces en un solo paquete: descárgalo, elige una y toca «Probar voz».",
-        "Offline voices. Piper: tap ▶ for a sample. Supertonic and Kokoro ship all their voices in one package: download it, pick one and tap \"Test voice\"."),
+    Text(L("Voces que funcionan sin internet. Piper: toca ▶ para oír una muestra. Supertonic y Kokoro traen todas sus voces en un solo paquete: descárgalo, toca ▶ para oír cada una tal como es; «Probar voz» usa tu tono y velocidad.",
+        "Offline voices. Piper: tap ▶ for a sample. Supertonic and Kokoro ship all their voices in one package: download it, tap ▶ to hear each as it is; \"Test voice\" uses your pitch and speed."),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Gap(6)
     Piper.changes.intValue          // se vuelve a dibujar al instalar o borrar una voz
@@ -706,7 +706,7 @@ fun PiperVoices() {
                     L("Escuchar muestra", "Play sample"), tint = MaterialTheme.colorScheme.primary)
             } else if (have) IconButton(onClick = {
                 Prefs.setPiperVoice(v.id); Speech.settingsChanged()
-                Speech.preview("Hola, soy la voz de Shorekeeper. Así sonará tu novela.")
+                Speech.preview("Hola, soy la voz de Shorekeeper. Así sonará tu novela.", plain = true)
             }) { Icon(painterResource(R.drawable.ic_n_play), L("Probar voz", "Test voice"), tint = MaterialTheme.colorScheme.primary) }
             else Spacer(Modifier.size(48.dp))
             Column(Modifier.weight(1f)) {

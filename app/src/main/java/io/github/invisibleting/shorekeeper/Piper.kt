@@ -45,8 +45,9 @@ object Piper {
     private const val BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"
     /** Supertonic 3 (Supertone, licencia OpenRAIL-M): un paquete con 10 voces y 31 idiomas. */
     const val SUPERTONIC = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
-    /** Kokoro v1.0 (hexgrad, Apache-2.0): un paquete con 53 voces; en español Dora y Alex. */
-    const val KOKORO = "kokoro-int8-multi-lang-v1_0"
+    /** Kokoro v1.0 (hexgrad, Apache-2.0): un paquete con 53 voces; en español Dora y Alex. Modelo completo: el comprimido (int8) sonaba con un pitido. */
+    const val KOKORO = "kokoro-multi-lang-v1_0"
+    private const val KOKORO_OLD = "kokoro-int8-multi-lang-v1_0"
 
     val VOICES = listOf(
         PiperVoice("vits-piper-es_MX-claude-high", "Claude (México)", "es", 64, "F"),
@@ -70,8 +71,8 @@ object Piper {
         PiperVoice("supertonic-M3", "Supertonic · Hombre 3", "es", 123, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 7, group = "Supertonic 3"),
         PiperVoice("supertonic-M4", "Supertonic · Hombre 4", "es", 123, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 8, group = "Supertonic 3"),
         PiperVoice("supertonic-M5", "Supertonic · Hombre 5", "es", 123, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 9, group = "Supertonic 3"),
-        PiperVoice("kokoro-ef_dora", "Kokoro · Dora", "es", 126, "F", pkg = KOKORO, kind = "kokoro", sid = 28, group = "Kokoro"),
-        PiperVoice("kokoro-em_alex", "Kokoro · Alex", "es", 126, "M", pkg = KOKORO, kind = "kokoro", sid = 29, group = "Kokoro"),
+        PiperVoice("kokoro-ef_dora", "Kokoro · Dora", "es", 334, "F", pkg = KOKORO, kind = "kokoro", sid = 28, group = "Kokoro"),
+        PiperVoice("kokoro-em_alex", "Kokoro · Alex", "es", 334, "M", pkg = KOKORO, kind = "kokoro", sid = 29, group = "Kokoro"),
     )
 
     /** Avance de las descargas (id → 0..1). */
@@ -79,6 +80,18 @@ object Piper {
 
     private val root: File get() = File(App.ctx.filesDir, "piper").apply { mkdirs() }
     private val lock = Mutex()
+
+    /** Borra el Kokoro comprimido de versiones anteriores, que ya no se usa (libera unos 130 MB). */
+    fun cleanOld() {
+        Work.scope.launch(Dispatchers.IO) {
+            try {
+                File(root, KOKORO_OLD).deleteRecursively()
+                File(root, "$KOKORO_OLD.partial").deleteRecursively()
+                File(root, "$KOKORO_OLD.tar.bz2.part").delete()
+            } catch (_: Exception) { }
+        }
+    }
+
     private var loadedId = ""
     private var tts: OfflineTts? = null
     private var phonemizerReady = false
@@ -163,6 +176,10 @@ object Piper {
 
     private suspend fun downloadNow(v: PiperVoice, t: Task) = withContext(Dispatchers.IO) {
         val part = File(root, v.pkg + ".tar.bz2.part")
+        // Hace falta sitio para la descarga y para el modelo ya descomprimido.
+        val need = v.mb * 22L / 10 + 50 - (if (part.exists()) part.length() / 1_048_576 else 0L)
+        val free = root.usableSpace / 1_048_576
+        require(free >= need) { L("Falta espacio: se necesitan unos $need MB libres y hay $free MB", "Not enough space: about $need MB needed, $free MB free") }
         val client = Http.client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
         var total = -1L
         var attempt = 0
@@ -216,7 +233,7 @@ object Piper {
                     if (e.isDirectory) continue
                     val name = e.name.substringAfter('/')
                     // espeak ya viene en la app; los diccionarios de chino de Kokoro no hacen falta.
-                    if (name.contains("espeak-ng-data") || name.startsWith("dict/") || name.isBlank() || name.contains("..")) continue
+                    if (name.contains("espeak-ng-data") || name.startsWith("dict/") || name.startsWith("lexicon-") || name.endsWith(".fst") || name.isBlank() || name.contains("..")) continue
                     val f = File(tmp, name)
                     f.parentFile?.mkdirs()
                     f.outputStream().use { out -> tar.copyTo(out) }
@@ -276,14 +293,17 @@ object Piper {
             val sp = speed.coerceIn(0.5f, 3f)
             val audio = if (v?.kind == "supertonic") {
                 val lg = textLang(text)
-                t.generateWithConfig(text, GenerationConfig(speed = sp, sid = sid, numSteps = 8, extra = mapOf("lang" to lg)))
+                t.generateWithConfig(text, GenerationConfig(speed = sp.coerceAtMost(1f), sid = sid, numSteps = 8, extra = mapOf("lang" to lg)))
             } else {
                 val ph = piperPhonemizeText(text, lang) ?: error(L("No se pudo convertir el texto", "Could not phonemize text"))
                 val codes = try { Array(ph.numSentences) { ph.getPhonemes(it) } } finally { ph.close() }
                 t.generateWithConfig("", GenerationConfig(speed = sp, sid = sid, phonemeCodepoints = codes))
             }
             val rate = audio.sampleRate
-            val samples = audio.samples
+            // Supertonic se come las frases cortas si se le pide ir rápido: se genera a 1× y se acelera aquí.
+            val clean = VoiceAudio.trim(audio.samples, rate)
+            val samples = if (clean.isEmpty()) audio.samples
+                else if (v?.kind == "supertonic" && sp > 1f) VoiceAudio.stretch(clean, rate, sp) else clean
             PcmAudio(wav(samples, rate), samples.size * 1000L / rate.coerceAtLeast(1))
         }
     }

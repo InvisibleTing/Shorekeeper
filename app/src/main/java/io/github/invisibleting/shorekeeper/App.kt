@@ -20,6 +20,7 @@ class App : Application() {
         ctx = this
         Prefs.init(this)
         ErrorLog.init(this)
+        Piper.cleanOld()
         // Si el cristal líquido falla, se guarda el error y se apaga en vez de cerrar la app.
         io.github.invisibleting.shorekeeper.glass.backdrop.BackdropErrors.handler = { e ->
             ErrorLog.record("Cristal líquido", e)
