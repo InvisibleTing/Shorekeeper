@@ -137,7 +137,7 @@ fun PlayerScreen(key: String) {
                         val steps = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f)
                         val next = steps.firstOrNull { it > Prefs.ttsRate + 0.01f } ?: steps.first()
                         Prefs.setTtsRate(next); Speech.settingsChanged()
-                    }) { Text(String.format(Locale.US, "%.2g×", Prefs.ttsRate), fontWeight = FontWeight.Bold) }
+                    }) { Text(fmtSpeed(Prefs.ttsRate), fontWeight = FontWeight.Bold) }
                     IconButton(onClick = { Speech.chapterSkip(-1) }, enabled = here) { Icon(painterResource(R.drawable.ic_n_prev), L("Capítulo anterior", "Previous chapter")) }
                     IconButton(onClick = { Speech.skip(-1) }, enabled = here) { Icon(painterResource(R.drawable.ic_n_rew), L("Frase anterior", "Previous sentence")) }
                     Box(Modifier.size(66.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)

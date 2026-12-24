@@ -77,7 +77,7 @@ private fun SettingsLink(title: String, sub: String, onClick: () -> Unit) {
 @Composable
 fun SettingsHome() {
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(kept("aju-inicio") { androidx.compose.foundation.ScrollState(0) })) {
         PageTitle(L("Ajustes", "Settings"), Modifier.padding(start = 16.dp, top = 4.dp, bottom = 6.dp))
       ProfileSummary()
       Gap(10)
@@ -126,7 +126,7 @@ fun SettingsPage(page: String) {
         ArtBackground()
         Column(Modifier.fillMaxSize()) {
             BackBar(title)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp).padding(bottom = 32.dp).glass().padding(16.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(kept("pagina") { androidx.compose.foundation.ScrollState(0) }).padding(horizontal = 10.dp).padding(bottom = 32.dp).glass().padding(16.dp)) {
                 when (page) {
                     "apariencia" -> Appearance()
                     "lector" -> ReaderSettings()
@@ -325,7 +325,15 @@ private fun AiProvidersSection() {
 
 @Composable
 private fun LibrarySettings() {
-    var mb by remember { mutableStateOf(Library.storageMb()) }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var mb by remember { mutableStateOf(-1.0) }              // se calcula en segundo plano: con miles de capítulos congelaba la pantalla
+    var again by remember { mutableIntStateOf(0) }
+    LaunchedEffect(again) { mb = withContext(Dispatchers.IO) { Library.storageMb() } }
+    var confirmClean by remember { mutableStateOf(false) }
+    var restoreFrom by remember { mutableStateOf<Uri?>(null) }
+    var busy by remember { mutableStateOf("") }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { restoreFrom = it }
     var cats by remember { mutableStateOf(Prefs.categories) }
     SwitchRow(L("Buscar capítulos nuevos al abrir", "Check new chapters on open"), Prefs.checkNewOnOpen) { Prefs.setCheckNewOnOpen(it) }
     var linkMode by remember { mutableStateOf(LinkedFiles.enabled) }
@@ -348,11 +356,54 @@ private fun LibrarySettings() {
         Text(L("Descargas simultáneas: ", "Parallel downloads: ") + Prefs.parallel, style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.parallel.toFloat(), { Prefs.setParallel(it.toInt()) }, valueRange = 1f..8f, steps = 6)
     }
-    Text(L("Espacio usado por capítulos: ", "Space used by chapters: ") + String.format(Locale.US, "%.1f MB", mb), style = MaterialTheme.typography.bodyMedium)
-    TextButton(onClick = {
-        Library.novels.values.filter { !it.inLibrary && it.sourceId != "local" }.forEach { Library.remove(it.key) }
-        mb = Library.storageMb()
-    }) { Text(L("Borrar datos de novelas que no están en la biblioteca", "Clear data of novels not in library")) }
+    Text(L("Espacio usado por capítulos: ", "Space used by chapters: ") + (if (mb < 0) "…" else String.format(Locale.US, "%.1f MB", mb)), style = MaterialTheme.typography.bodyMedium)
+    TextButton(onClick = { confirmClean = true }) { Text(L("Borrar datos de novelas que no están en la biblioteca", "Clear data of novels not in library")) }
+    Gap(16)
+    Text(L("Copia de seguridad", "Backup"), style = MaterialTheme.typography.titleMedium)
+    Text(L("Guarda en un archivo tu biblioteca, el progreso, los capítulos leídos, las portadas y los ajustes. No incluye las claves de IA ni los capítulos que se pueden volver a descargar.",
+        "Saves your library, progress, read chapters, covers and settings to one file. AI keys and re-downloadable chapters are not included."),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Gap(6)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(enabled = busy.isEmpty(), onClick = {
+            busy = L("Creando la copia…", "Creating backup…")
+            scope.launch {
+                val msg = try { L("Guardada en Descargas/Shorekeeper/Copias: ", "Saved to Downloads/Shorekeeper/Copias: ") + withContext(Dispatchers.IO) { Backup.create(ctx.applicationContext) } }
+                    catch (e: Exception) { ErrorLog.record("Copia de seguridad", e); L("No se pudo crear: ", "Couldn't create it: ") + e.message }
+                busy = ""; toast(ctx, msg)
+            }
+        }) { Text(L("Crear copia", "Create backup")) }
+        OutlinedButton(enabled = busy.isEmpty(), onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }) { Text(L("Restaurar", "Restore")) }
+    }
+    if (busy.isNotEmpty()) Text(busy, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    if (confirmClean) AlertDialog(onDismissRequest = { confirmClean = false },
+        title = { Text(L("¿Borrar esos datos?", "Clear that data?")) },
+        text = { Text(L("Se borran los capítulos guardados y el progreso de las novelas de internet que abriste pero no añadiste a tu biblioteca. No se puede deshacer.",
+            "Saved chapters and progress of online novels you opened but didn't add to your library are deleted. This can't be undone.")) },
+        confirmButton = { TextButton(onClick = {
+            confirmClean = false
+            Library.removeAll(Library.novels.values.filter { !it.inLibrary && it.sourceId != "local" }.map { it.key })
+            scope.launch { kotlinx.coroutines.delay(800); again++ }
+        }) { Text(L("Borrar", "Clear"), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmClean = false }) { Text(L("Cancelar", "Cancel")) } })
+    restoreFrom?.let { uri ->
+        AlertDialog(onDismissRequest = { restoreFrom = null },
+            title = { Text(L("¿Restaurar esta copia?", "Restore this backup?")) },
+            text = { Text(L("Tu biblioteca y tus ajustes actuales se reemplazan por los de la copia. Al terminar, la app se reinicia.",
+                "Your current library and settings are replaced by the backup's. The app restarts when done.")) },
+            confirmButton = { TextButton(onClick = {
+                restoreFrom = null; busy = L("Restaurando…", "Restoring…")
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { Backup.restore(ctx.applicationContext, uri) }
+                        // Se reinicia para que todas las pantallas lean lo restaurado.
+                        ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.component?.let { ctx.startActivity(Intent.makeRestartActivityTask(it)) }
+                        Runtime.getRuntime().exit(0)
+                    } catch (e: Exception) { ErrorLog.record("Restaurar copia", e); busy = ""; toast(ctx, L("No se pudo restaurar: ", "Couldn't restore: ") + e.message) }
+                }
+            }) { Text(L("Restaurar", "Restore")) } },
+            dismissButton = { TextButton(onClick = { restoreFrom = null }) { Text(L("Cancelar", "Cancel")) } })
+    }
 }
 
 @Composable

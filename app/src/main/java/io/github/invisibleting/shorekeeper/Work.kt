@@ -139,6 +139,23 @@ class WorkService : Service() {
     override fun onDestroy() { started = false; super.onDestroy() }
 }
 
+/** Mantiene despierto el procesador con la pantalla apagada mientras hay tareas o lectura en voz alta. */
+object Awake {
+    private val locks = HashMap<String, android.os.PowerManager.WakeLock>()
+
+    @Synchronized fun hold(who: String) {
+        try {
+            val l = locks.getOrPut(who) {
+                (App.ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+                    .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "Shorekeeper:$who").apply { setReferenceCounted(false) }
+            }
+            l.acquire(6 * 3600_000L)      // tope de seguridad: 6 horas
+        } catch (e: Exception) { ErrorLog.note("Mantener despierto", e.message ?: "") }
+    }
+
+    @Synchronized fun release(who: String) { try { locks[who]?.let { if (it.isHeld) it.release() } } catch (_: Exception) { } }
+}
+
 /** Una tarea larga visible en la pestaña Actividad. */
 class Task(val title: String) {
     val startedAt = System.currentTimeMillis()
@@ -168,8 +185,15 @@ object Work {
         tasks.add(0, t)
         while (tasks.size > 30) tasks.removeAt(tasks.size - 1)
         val ctx = App.ctx
-        if (active.getAndIncrement() == 0) Notifier.start(ctx)
-        t.job = scope.launch {
+        if (active.getAndIncrement() == 0) { Notifier.start(ctx); Awake.hold("tareas") }
+        val closed = java.util.concurrent.atomic.AtomicBoolean()
+        fun close() {
+            if (!closed.compareAndSet(false, true)) return
+            t.render = null
+            t.done = true
+            if (active.decrementAndGet() == 0) { Awake.release("tareas"); Notifier.stop(ctx) }
+        }
+        val job = scope.launch {
             val ticker = launch {
                 while (true) {
                     delay(2000)
@@ -189,11 +213,12 @@ object Work {
                 Notifier.done(ctx, title, L("Error: ", "Error: ") + t.result)
             } finally {
                 ticker.cancel()
-                t.render = null
-                t.done = true
-                if (active.decrementAndGet() == 0) Notifier.stop(ctx)
+                close()
             }
         }
+        t.job = job
+        // Cancelada antes de empezar: el bloque de arriba no llega a ejecutarse.
+        job.invokeOnCompletion { if (!t.done) { t.failed = true; t.result = L("Cancelado", "Cancelled"); close() } }
         return t
     }
 
@@ -398,8 +423,10 @@ object Exporter {
                queued: Boolean = false): Task =
         Work.launch((if (manual) L("Preparando para Google Traductor: ", "Preparing for Google Translate: ") else L("Exportando ", "Exporting ") + format.uppercase() + ": ") + n.title) { t ->
             // «A la cola»: espera su turno sin descargar nada hasta que terminen las exportaciones anteriores.
-            val before = synchronized(exportTasks) { exportTasks.filter { !it.done }.toList() }
-            exportTasks += t
+            val before = synchronized(exportTasks) {
+                exportTasks.removeAll { it.done }
+                exportTasks.toList().also { exportTasks += t }
+            }
             if (queued) while (before.any { !it.done }) {
                 t.text = L("En la cola: empieza cuando terminen ${before.count { !it.done }} exportaciones", "Queued: starts after ${before.count { !it.done }} exports")
                 delay(1500)
@@ -480,7 +507,7 @@ object Exporter {
 
             // Fase 2: traducción (usa las traducciones ya guardadas).
             if (translate) {
-                val toTranslate = texts.keys.filter { Library.loadTranslation(n.key, chs[range[it]].path, lang) == null }
+                val toTranslate = texts.keys.filter { Library.loadTranslation(n.key, chs[range[it]].path, lang, texts[it]) == null }
                 pr.phase(L("Traduciendo ${toTranslate.size} capítulos a ${langName(lang)} (${texts.size - toTranslate.size} ya traducidos)",
                     "Translating ${toTranslate.size} chapters to ${langName(lang)} (${texts.size - toTranslate.size} already translated)"),
                     toTranslate.size, 0.45f, 0.92f, translating = true)
@@ -494,7 +521,7 @@ object Exporter {
                             var title = c.name
                             if (translate) {
                                 val t0 = System.currentTimeMillis()
-                                val cached = Library.loadTranslation(n.key, c.path, lang)
+                                val cached = Library.loadTranslation(n.key, c.path, lang, paras)
                                 try {
                                     paras = cached ?: Translator.translate(paras, "auto", lang).also { Library.saveTranslation(n.key, c.path, lang, it) }
                                     title = try { Translator.translate(listOf(title), "auto", lang).firstOrNull() ?: title } catch (e: Exception) { title }
@@ -600,7 +627,7 @@ object AudioExport {
                     val tmpOut = File(App.ctx.cacheDir, "audiolibro_cap.m4a")
                     try {
                         var paras = fetchChapter(n, c.path, true).filter { !it.startsWith(IMG) }
-                        if (translate) paras = Library.loadTranslation(n.key, c.path, Prefs.targetLang)
+                        if (translate) paras = Library.loadTranslation(n.key, c.path, Prefs.targetLang, paras)
                             ?: Translator.translate(paras, "auto", Prefs.targetLang).also { Library.saveTranslation(n.key, c.path, Prefs.targetLang, it) }
                         val parts = if (engine == "edge") chunks(c.name, paras) else chunks(c.name, paras).flatMap { splitShort(it) }
                         val audio = java.io.ByteArrayOutputStream()

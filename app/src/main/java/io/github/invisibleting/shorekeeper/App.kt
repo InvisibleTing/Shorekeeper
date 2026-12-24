@@ -32,6 +32,7 @@ class App : Application() {
             }
         }
         Library.init(this)
+        Secrets.migrate()
         AiTranslator.load()
         Sources.init(this)
     }
@@ -39,6 +40,21 @@ class App : Application() {
     companion object {
         lateinit var ctx: Context
             private set
+    }
+}
+
+/** Claves de IA: en su propio archivo, excluido de la copia de seguridad de Android (res/xml/backup_rules.xml). */
+object Secrets {
+    private val sp by lazy { App.ctx.getSharedPreferences("claves", Context.MODE_PRIVATE) }
+    fun get(k: String, d: String): String = sp.getString(k, d) ?: d
+    fun set(k: String, v: String) = sp.edit().putString(k, v).apply()
+
+    /** Hasta la 0.9.14 las claves estaban con los demás ajustes. */
+    fun migrate() {
+        val old = App.ctx.getSharedPreferences("shorekeeper", Context.MODE_PRIVATE)
+        val v = old.getString("aiProviders", null) ?: return
+        if (!sp.contains("aiProviders")) sp.edit().putString("aiProviders", v).commit()
+        old.edit().remove("aiProviders").apply()
     }
 }
 

@@ -91,10 +91,10 @@ import kotlinx.coroutines.withContext
 fun LibraryScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    var category by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("all") }    // all | unread | downloaded | new
+    var query by kept("bib-query") { mutableStateOf("") }
+    var searching by kept("bib-searching") { mutableStateOf(false) }
+    var category by kept("bib-category") { mutableStateOf("") }
+    var filter by kept("bib-filter") { mutableStateOf("all") }    // all | unread | downloaded | new
     var menu by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LibNovel?>(null) }
     var importing by remember { mutableStateOf(false) }
@@ -102,7 +102,7 @@ fun LibraryScreen() {
     var foldersOpen by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf("") }
     var pasting by remember { mutableStateOf(false) }
-    var folderSel by remember { mutableStateOf("") }               // carpeta elegida ("" = ninguna)
+    var folderSel by kept("bib-folderSel") { mutableStateOf("") }               // carpeta elegida ("" = ninguna)
     var foldersVer by remember { mutableStateOf(0) }               // sube cuando cambian las carpetas
     var removingFolder by remember { mutableStateOf<LibFolders.Folder?>(null) }
     val libFolders = remember(foldersVer, Library.novels.size) { LibFolders.all() }
@@ -201,6 +201,10 @@ fun LibraryScreen() {
 
     // Lo que hay en Descargas/Shorekeeper aparece solo en la biblioteca.
     LaunchedEffect(Unit) {
+        // Como mucho una vez por minuto: antes se revisaban las carpetas cada vez que se volvía a esta pantalla.
+        val now = System.currentTimeMillis()
+        if (now - LibFolders.lastAuto < 60_000L) return@LaunchedEffect
+        LibFolders.lastAuto = now
         withContext(Dispatchers.IO) { LibFolders.backfill(ctx) }
         val n = withContext(Dispatchers.IO) { FolderSync.scan(ctx) }
         if (n > 0) toast(ctx, L("$n archivos de la carpeta Shorekeeper añadidos", "$n files from the Shorekeeper folder added"))
@@ -236,7 +240,7 @@ fun LibraryScreen() {
             }
         }
 
-    val grid = rememberLazyGridState()
+    val grid = kept("biblioteca") { androidx.compose.foundation.lazy.grid.LazyGridState() }
     val density = LocalDensity.current
     val heroH = (LocalConfiguration.current.screenHeightDp * 0.42f).dp
     val heroPx = with(density) { heroH.toPx() }
@@ -653,7 +657,7 @@ private fun GlassFolder(label: String, novels: List<LibNovel>, selected: Boolean
 /** Estante horizontal: las portadas que llegan al borde se doblan en 3D, como en AETHER. */
 @Composable
 private fun CurvedShelf(title: String, strap: String, items: List<LibNovel>) {
-    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val state = kept("estante") { androidx.compose.foundation.lazy.LazyListState() }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Strapline(strap)
         Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)

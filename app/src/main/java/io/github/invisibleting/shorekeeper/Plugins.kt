@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -171,7 +170,7 @@ object PluginStore {
 object PluginEngine {
     private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
-    private var ready = CompletableDeferred<String>()
+    @Volatile private var ready = CompletableDeferred<String>()
     private val calls = ConcurrentHashMap<String, CompletableDeferred<String>>()
     private val seq = AtomicInteger()
     @Volatile var status = "sin iniciar"; private set
@@ -185,7 +184,14 @@ object PluginEngine {
                 w.settings.javaScriptEnabled = true
                 w.settings.domStorageEnabled = true
                 w.settings.allowFileAccess = true
-                w.webViewClient = WebViewClient()
+                w.webViewClient = object : WebViewClient() {
+                    // Si el motor web de Android falla, se cierra solo él y no la app; la próxima llamada lo arranca de nuevo.
+                    override fun onRenderProcessGone(view: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
+                        ErrorLog.note("Motor de plugins", "El motor web se cerró; se reinicia")
+                        restart(L("El motor de plugins se reinició; vuelve a intentarlo", "Plugin engine restarted; try again"))
+                        return true
+                    }
+                }
                 w.addJavascriptInterface(Bridge(), "SKBridge")
                 w.loadUrl("file:///android_asset/runtime/index.html")
                 web = w
@@ -198,6 +204,15 @@ object PluginEngine {
         }
     }
 
+    /** Descarta el WebView actual (hilo principal). Lo pendiente termina con error en vez de quedarse esperando. */
+    private fun restart(why: String) {
+        val old = web
+        web = null; ready = CompletableDeferred(); status = "reiniciado"
+        try { old?.destroy() } catch (_: Exception) { }
+        calls.values.toList().forEach { it.completeExceptionally(IOException(why)) }
+        calls.clear()
+    }
+
     fun reset(id: String?) {
         main.post { web?.evaluateJavascript("window.SK_reset && SK_reset(${JSONObject.quote(id ?: "")})", null) }
     }
@@ -207,7 +222,8 @@ object PluginEngine {
     /** Llama a un método del plugin y devuelve el valor como JSON. */
     suspend fun call(pluginId: String, method: String, vararg args: Any?): Any? {
         ensure()
-        val r = withTimeout(20_000) { ready.await() }
+        val r = timed(20_000, L("El motor de plugins no arrancó", "Plugin engine didn't start")) { ready.await() }
+        if (r == "error") main.post { restart("") }
         if (r != "ok") error(
             if (r == "nolibs") L("Esta versión no incluye el motor de plugins", "This build lacks the plugin engine")
             else L("No se pudo iniciar el motor de plugins", "Could not start the plugin engine")
@@ -217,7 +233,7 @@ object PluginEngine {
         calls[id] = d
         val argsJson = JSONArray().apply { args.forEach { put(it ?: JSONObject.NULL) } }.toString()
         js("SK_call(${JSONObject.quote(id)}, ${JSONObject.quote(pluginId)}, ${JSONObject.quote(method)}, ${JSONObject.quote(argsJson)})")
-        val raw = try { withTimeout(90_000) { d.await() } } finally { calls.remove(id) }
+        val raw = try { timed(90_000, L("El sitio tardó demasiado en responder", "The site took too long to answer")) { d.await() } } finally { calls.remove(id) }
         val o = JSONObject(raw)
         if (!o.optBoolean("ok")) {
             val msg = o.optString("error")

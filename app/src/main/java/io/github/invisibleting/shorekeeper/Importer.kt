@@ -15,10 +15,24 @@ import java.util.zip.ZipInputStream
 object FolderSync {
     @Volatile private var running = false
 
-    private fun norm(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
+    /** «(101-200)» al final del nombre: es una parte de la novela. */
+    val PART = Regex("\\s*\\((\\d+)\\s*[-–]\\s*(\\d+)\\)\\s*$")
 
-    /** ¿Ya hay en la biblioteca otra novela con el mismo título? */
-    fun hasTwin(n: LibNovel): Boolean = Library.novels.values.any { it.key != n.key && it.inLibrary && norm(it.title) == norm(n.title) && norm(n.title).isNotEmpty() }
+    private fun norm(t: String) = t.replace(PART, "").lowercase().filter { it.isLetterOrDigit() }
+
+    /**
+     * ¿Ya está esta novela en la biblioteca? Con la original de internet basta el mismo título; entre
+     * archivos, además, deben compartir capítulos: «1-100» y «101-200» son partes distintas y se ven las dos.
+     */
+    fun hasTwin(n: LibNovel): Boolean {
+        val t = norm(n.title)
+        if (t.isEmpty()) return false
+        val mine by lazy { Library.chapters(n.key).mapTo(HashSet()) { it.name.trim().lowercase() } }
+        return Library.novels.values.toList().any { o ->
+            o.key != n.key && o.inLibrary && norm(o.title) == t && (o.sourceId != "local" ||
+                Library.chapters(o.key).let { l -> l.isNotEmpty() && mine.isNotEmpty() && l.count { it.name.trim().lowercase() in mine } * 2 >= minOf(l.size, mine.size) })
+        }
+    }
 
     /** Una sola vez: quita los duplicados que entraron desde la carpeta en la versión 0.3.4 a 0.9.0. */
     fun cleanOldTwins() {
@@ -196,6 +210,9 @@ object LibFolders {
 
     private fun lastName(label: String) = label.substringAfterLast('/').substringAfterLast("· ").trim()
 
+    /** Última revisión automática de las carpetas. */
+    @Volatile var lastAuto = 0L
+
     fun syncOn() = Prefs.getString("folderSync", "1").startsWith("1")
 
     fun all(): List<Folder> {
@@ -320,7 +337,8 @@ object Importer {
             ZipInputStream(input).use { z ->
                 while (true) {
                     val e = z.nextEntry ?: break
-                    if (!e.isDirectory) files[e.name] = z.readBytes()
+                    // Letras, audio y video no se usan: no se cargan en memoria (solo cuentan como archivo).
+                    if (!e.isDirectory) files[e.name] = if (e.name.substringAfterLast('.').lowercase() in UNUSED) ByteArray(0) else z.readBytes()
                 }
             }
         }
@@ -328,7 +346,10 @@ object Importer {
         val opfPath = Jsoup.parse(container, "", Parser.xmlParser()).selectFirst("rootfile")?.attr("full-path")
             ?: error(L("EPUB sin OPF", "EPUB missing OPF"))
         val opf = Jsoup.parse(files[opfPath]?.toString(Charsets.UTF_8) ?: error("OPF"), "", Parser.xmlParser())
-        val title = opf.selectFirst("dc|title, title")?.text()?.ifBlank { null } ?: fileName.substringBeforeLast('.')
+        val title = opf.selectFirst("dc|title, title")?.text()?.ifBlank { null }
+            // Un archivo «Novela (101-200).epub» conserva el rango en el título, para distinguir las partes.
+            ?.let { t -> if (FolderSync.PART.containsMatchIn(t)) t else t + (FolderSync.PART.find(fileName.substringBeforeLast('.'))?.let { " (${it.groupValues[1]}-${it.groupValues[2]})" } ?: "") }
+            ?: fileName.substringBeforeLast('.')
         val author = opf.selectFirst("dc|creator, creator")?.text().orEmpty()
         val summary = opf.selectFirst("dc|description, description")?.text()?.let { Jsoup.parse(it).text() }.orEmpty()
         val manifest = opf.select("manifest > item").associate { it.attr("id") to (it.attr("href") to it.attr("media-type")) }
@@ -459,6 +480,7 @@ object Importer {
         return fixed
     }
 
+    private val UNUSED = setOf("ttf", "otf", "woff", "woff2", "mp3", "m4a", "mp4", "ogg", "wav", "webm")
     private val NOT_CHAPTER = Regex("(?i)(índice|indice|index|contents|table of contents|tabla de contenidos?|toc|portada|cover|title page|página de título|sinopsis|synopsis|resumen|目录|目錄)")
     private val CHAPTER_LINE = Regex("^\\s*(chapter|cap[ií]tulo|cap\\.|第.{1,8}[章回节節]|episode|parte|part)(\\s|\\d|[:.\\-–—]|$).{0,80}$", RegexOption.IGNORE_CASE)
 
@@ -567,13 +589,24 @@ object LinkedFiles {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<String>>?) = size > 6
     }
 
+    /** Va directo al capítulo dentro del EPUB en vez de recorrer el archivo desde el principio (null = no se pudo así). */
+    private fun direct(uri: Uri, entry: String): ByteArray? = try {
+        App.ctx.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
+            java.io.FileInputStream(fd.fileDescriptor).channel.use { ch ->
+                org.apache.commons.compress.archivers.zip.ZipFile.builder().setSeekableByteChannel(ch).get().use { z ->
+                    z.getEntry(entry)?.let { e -> z.getInputStream(e).use { it.readBytes() } }
+                }
+            }
+        }
+    } catch (e: SecurityException) { throw e } catch (e: Throwable) { null }
+
     fun read(path: String): List<String> {
         synchronized(cache) { cache[path]?.let { return it } }
         val rest = path.removePrefix("ref:")
         val cut = rest.lastIndexOf('!')
         val uri = Uri.parse(rest.substring(0, cut)); val entry = rest.substring(cut + 1)
         val bytes = try {
-            App.ctx.contentResolver.openInputStream(uri)!!.use { input ->
+            direct(uri, entry) ?: App.ctx.contentResolver.openInputStream(uri)!!.use { input ->
                 ZipInputStream(input).use { z ->
                     var found: ByteArray? = null
                     while (true) { val e = z.nextEntry ?: break; if (e.name == entry) { found = z.readBytes(); break } }

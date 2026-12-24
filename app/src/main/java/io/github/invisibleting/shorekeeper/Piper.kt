@@ -11,6 +11,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -23,7 +24,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
 
-/** Una voz Piper descargable (funciona sin internet una vez descargada). */
 /**
  * Una voz descargable que funciona sin internet una vez descargada.
  * Varias voces pueden venir en el mismo paquete ([pkg]); [sid] elige la voz dentro del paquete.
@@ -55,23 +55,23 @@ object Piper {
         PiperVoice("vits-piper-es_ES-davefx-medium", "Davefx (España)", "es", 64, "M"),
         PiperVoice("vits-piper-es_ES-sharvard-medium", "Sharvard (España, 2 voces)", "es", 64, ""),
         PiperVoice("vits-piper-es_ES-carlfm-x_low", "Carlfm (España, ligera)", "es", 28, "M"),
-        PiperVoice("supertonic-F1", "Supertonic · Mujer 1", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 0, group = "Supertonic 3"),
-        PiperVoice("supertonic-F2", "Supertonic · Mujer 2", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 1, group = "Supertonic 3"),
-        PiperVoice("supertonic-F3", "Supertonic · Mujer 3", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 2, group = "Supertonic 3"),
-        PiperVoice("supertonic-F4", "Supertonic · Mujer 4", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 3, group = "Supertonic 3"),
-        PiperVoice("supertonic-F5", "Supertonic · Mujer 5", "es", 100, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 4, group = "Supertonic 3"),
-        PiperVoice("supertonic-M1", "Supertonic · Hombre 1", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 5, group = "Supertonic 3"),
-        PiperVoice("supertonic-M2", "Supertonic · Hombre 2", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 6, group = "Supertonic 3"),
-        PiperVoice("supertonic-M3", "Supertonic · Hombre 3", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 7, group = "Supertonic 3"),
-        PiperVoice("supertonic-M4", "Supertonic · Hombre 4", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 8, group = "Supertonic 3"),
-        PiperVoice("supertonic-M5", "Supertonic · Hombre 5", "es", 100, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 9, group = "Supertonic 3"),
-        PiperVoice("kokoro-ef_dora", "Kokoro · Dora", "es", 150, "F", pkg = KOKORO, kind = "kokoro", sid = 28, group = "Kokoro"),
-        PiperVoice("kokoro-em_alex", "Kokoro · Alex", "es", 150, "M", pkg = KOKORO, kind = "kokoro", sid = 29, group = "Kokoro"),
         PiperVoice("vits-piper-en_US-lessac-medium", "Lessac (US)", "en", 64, "M"),
         PiperVoice("vits-piper-en_US-amy-low", "Amy (US, light)", "en", 64, "F"),
         PiperVoice("vits-piper-en_GB-alba-medium", "Alba (UK)", "en", 64, "F"),
         PiperVoice("vits-piper-pt_BR-faber-medium", "Faber (Brasil)", "pt", 64, "M"),
         PiperVoice("vits-piper-fr_FR-siwis-medium", "Siwis (France)", "fr", 64, "F"),
+        PiperVoice("supertonic-F1", "Supertonic · Mujer 1", "es", 123, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 0, group = "Supertonic 3"),
+        PiperVoice("supertonic-F2", "Supertonic · Mujer 2", "es", 123, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 1, group = "Supertonic 3"),
+        PiperVoice("supertonic-F3", "Supertonic · Mujer 3", "es", 123, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 2, group = "Supertonic 3"),
+        PiperVoice("supertonic-F4", "Supertonic · Mujer 4", "es", 123, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 3, group = "Supertonic 3"),
+        PiperVoice("supertonic-F5", "Supertonic · Mujer 5", "es", 123, "F", pkg = SUPERTONIC, kind = "supertonic", sid = 4, group = "Supertonic 3"),
+        PiperVoice("supertonic-M1", "Supertonic · Hombre 1", "es", 123, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 5, group = "Supertonic 3"),
+        PiperVoice("supertonic-M2", "Supertonic · Hombre 2", "es", 123, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 6, group = "Supertonic 3"),
+        PiperVoice("supertonic-M3", "Supertonic · Hombre 3", "es", 123, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 7, group = "Supertonic 3"),
+        PiperVoice("supertonic-M4", "Supertonic · Hombre 4", "es", 123, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 8, group = "Supertonic 3"),
+        PiperVoice("supertonic-M5", "Supertonic · Hombre 5", "es", 123, "M", pkg = SUPERTONIC, kind = "supertonic", sid = 9, group = "Supertonic 3"),
+        PiperVoice("kokoro-ef_dora", "Kokoro · Dora", "es", 126, "F", pkg = KOKORO, kind = "kokoro", sid = 28, group = "Kokoro"),
+        PiperVoice("kokoro-em_alex", "Kokoro · Alex", "es", 126, "M", pkg = KOKORO, kind = "kokoro", sid = 29, group = "Kokoro"),
     )
 
     /** Avance de las descargas (id → 0..1). */
@@ -92,10 +92,18 @@ object Piper {
     fun progress(v: PiperVoice): Float? = downloading[v.pkg]
     fun installedVoices(): List<PiperVoice> = VOICES.filter { installed(it.id) }
 
-    fun delete(id: String) {
-        val pkg = pkgOf(id)
-        if (pkgOf(loadedId) == pkg) { tts?.release(); tts = null; loadedId = "" }
-        dir(id).deleteRecursively()
+    /** Sube cuando se borra o se instala una voz, para refrescar la lista. */
+    val changes = androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** Borra la voz. Espera a que acabe la frase que se esté generando: soltarla a la mitad cerraba la app. */
+    fun delete(id: String, onDone: () -> Unit) {
+        Work.scope.launch {
+            lock.withLock {
+                if (loadedId.isNotEmpty() && pkgOf(loadedId) == pkgOf(id)) { tts?.release(); tts = null; loadedId = "" }
+                dir(id).deleteRecursively()
+            }
+            withContext(Dispatchers.Main) { changes.intValue++; onDone() }
+        }
     }
 
     /** Muestra oficial de la voz (de rhasspy/piper-voices), para escucharla antes de descargarla. */
@@ -147,7 +155,7 @@ object Piper {
         return Work.launch(L("Descargando voz: ", "Downloading voice: ") + label) { t ->
             try {
                 queue.withLock { if (!installed(v.id)) downloadNow(v, t) }
-                kotlinx.coroutines.withContext(Dispatchers.Main) { onDone() }
+                kotlinx.coroutines.withContext(Dispatchers.Main) { changes.intValue++; onDone() }
                 L("Voz lista: ", "Voice ready: ") + label
             } finally { downloading.remove(v.pkg) }
         }
@@ -267,8 +275,7 @@ object Piper {
             val sid = if (v != null && v.kind != "piper") v.sid else speaker
             val sp = speed.coerceIn(0.5f, 3f)
             val audio = if (v?.kind == "supertonic") {
-                val tl = Prefs.targetLang.substringBefore('-').lowercase()
-                val lg = if (tl in SUPERTONIC_LANGS) tl else "es"
+                val lg = textLang(text)
                 t.generateWithConfig(text, GenerationConfig(speed = sp, sid = sid, numSteps = 8, extra = mapOf("lang" to lg)))
             } else {
                 val ph = piperPhonemizeText(text, lang) ?: error(L("No se pudo convertir el texto", "Could not phonemize text"))
@@ -281,7 +288,25 @@ object Piper {
         }
     }
 
-    private val SUPERTONIC_LANGS = setOf("es", "en", "pt", "fr", "ko", "ja", "zh", "de", "it", "ru", "pl", "tr", "vi", "uk", "nl")
+    private val SUPERTONIC_LANGS = setOf("en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr", "hu", "id",
+        "it", "lt", "lv", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi")
+    private val EN = setOf("the", "and", "of", "to", "was", "he", "she", "his", "her", "that", "with", "you", "it", "is", "in", "i", "for", "not", "had")
+    private val ES = setOf("que", "de", "la", "el", "los", "las", "una", "un", "por", "con", "se", "no", "su", "para", "como", "y", "en", "lo", "era")
+
+    /** Idioma en que se lee la frase: el de destino, salvo que el texto esté claramente en otro (al escuchar el original). */
+    private fun textLang(text: String): String {
+        val target = Prefs.targetLang.substringBefore('-').lowercase().takeIf { it in SUPERTONIC_LANGS } ?: "es"
+        val script = when {
+            text.any { it in '\u3040'..'\u30ff' } -> "ja"
+            text.any { it in '\uac00'..'\ud7af' } -> "ko"
+            text.any { it in '\u0400'..'\u04ff' } -> if (target == "uk" || target == "bg") target else "ru"
+            else -> ""
+        }
+        if (script.isNotEmpty()) return script
+        val w = text.lowercase().split(Regex("[^\\p{L}]+"))
+        val en = w.count { it in EN }; val es = w.count { it in ES }
+        return when { en >= 2 && en > es * 2 -> "en"; es >= 2 && es > en * 2 -> "es"; else -> target }
+    }
 
     private fun wav(samples: FloatArray, rate: Int): ByteArray {
         val data = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)

@@ -3,7 +3,6 @@ package io.github.invisibleting.shorekeeper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -165,7 +164,7 @@ object EdgeTts {
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { done.complete(Unit) }
             })
-            try { withTimeout(45_000) { done.await() } }
+            try { timed(15_000L + text.length * 20L, "Edge: " + L("sin respuesta", "no response")) { done.await() } }
             catch (e: IllegalStateException) {
                 // 403: casi siempre es el reloj; se corrige con la hora del servidor y se intenta una vez más.
                 if (retry && failResponse?.code == 403 && adjustClock(failResponse)) {

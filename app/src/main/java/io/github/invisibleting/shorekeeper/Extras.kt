@@ -77,11 +77,15 @@ fun TiltListener() {
         val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val s = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val l = object : SensorEventListener {
+            private var sx = Live.tx
+            private var sy = Live.ty
             override fun onSensorChanged(e: SensorEvent) {
                 val x = (e.values[0] / 9.81f).coerceIn(-1f, 1f)
                 val y = ((e.values[1] / 9.81f) - 0.75f).coerceIn(-1f, 1f)
-                Live.tx += (x - Live.tx) * 0.08f
-                Live.ty += (y - Live.ty) * 0.08f
+                sx += (x - sx) * 0.08f
+                sy += (y - sy) * 0.08f
+                // Con el teléfono quieto no se mueve nada (y no se redibuja el cristal).
+                if (abs(sx - Live.tx) > 0.006f || abs(sy - Live.ty) > 0.006f) { Live.tx = sx; Live.ty = sy }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
@@ -108,10 +112,11 @@ fun LiveLayer(dark: Boolean) {
     }
     val time = produceState(0f) {
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { value = (it - start) / 1_000_000_000f }
+        // 30 cuadros por segundo bastan para mariposas lentas y gastan mucho menos que 120.
+        while (true) withFrameNanos { val t = (it - start) / 1_000_000_000f; if (t - value >= 0.031f) value = t }
     }
     val colors = listOf(Color(0xFFB9D8FF), Color(0xFFCBB8FF), Color(0xFF9FE6FF))
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer { }) {
         val t = time.value
         val k = if (dark) 1f else 0.7f
         // Destellos que brillan y se apagan.

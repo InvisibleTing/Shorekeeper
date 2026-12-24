@@ -100,6 +100,11 @@ object Http {
     }
 
     fun bytes(url: String, referer: String? = null): ByteArray? {
+        // Portadas que están en el teléfono (de un EPUB o elegidas por el usuario).
+        if (url.startsWith("file:") || url.startsWith("content:")) return try {
+            App.ctx.contentResolver.openInputStream(android.net.Uri.parse(url))?.use { it.readBytes() }
+        } catch (e: Exception) { null }
+        if (!url.startsWith("http")) return null
         for (attempt in 0 until 2) {
             try {
                 val b = Request.Builder().url(url).header("User-Agent", UA)

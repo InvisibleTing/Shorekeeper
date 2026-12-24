@@ -140,7 +140,7 @@ class SystemTtsFile(private val ctx: android.content.Context) {
         val t = tts ?: error("TTS")
         val id = "f${seq++}"
         tmp.delete()
-        kotlinx.coroutines.withTimeout(120_000) {
+        timed(120_000, L("La voz del teléfono no respondió", "Phone voice didn't respond")) {
             kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
                 pending[id] = cont
                 if (t.synthesizeToFile(text, android.os.Bundle(), tmp, id) != android.speech.tts.TextToSpeech.SUCCESS) {

@@ -87,7 +87,7 @@ object AiTranslator {
 
     fun load() {
         providers.clear()
-        val saved = try { JSONArray(Prefs.getString("aiProviders", "[]")) } catch (e: Exception) { JSONArray() }
+        val saved = try { JSONArray(Secrets.get("aiProviders", "[]")) } catch (e: Exception) { JSONArray() }
         val byId = HashMap<String, JSONObject>()
         val order = ArrayList<String>()
         for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { byId[it.optString("id")] = it; order += it.optString("id") }
@@ -108,7 +108,7 @@ object AiTranslator {
         providers.forEach {
             arr.put(JSONObject().put("id", it.id).put("key", it.key).put("enabled", it.enabled).put("model", it.model).put("baseUrl", it.baseUrl))
         }
-        Prefs.setString("aiProviders", arr.toString())
+        Secrets.set("aiProviders", arr.toString())
     }
 
     fun update(p0: AiProvider) {
@@ -331,7 +331,12 @@ Return EVERY paragraph with its same marker, in the same order, one per line. Ou
             val out = ArrayList<String>()
             for (c in chunks(paragraphs)) {
                 val r = translateChunk(c, tgt)
-                if (r != null) out += r
+                if (r != null) out += r.mapIndexed { i, t ->
+                    // La IA se saltó un párrafo: se traduce aparte para no perder texto.
+                    if (t.isNotBlank() || c[i].isBlank()) t
+                    else try { classic(listOf(c[i])).joinToString(" ").ifBlank { c[i] } }
+                        catch (e: CancellationException) { throw e } catch (e: Exception) { c[i] }
+                }
                 else {
                     status = L("Todas las IA en pausa: usando Google / Microsoft", "All AIs paused: using Google / Microsoft")
                     out += classic(c)
