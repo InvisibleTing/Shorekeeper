@@ -10,7 +10,7 @@ adb wait-for-device; adb root; sleep 3; adb wait-for-device
 # Sin tarjeta gráfica todo va muy lento: se multiplica por 20 el tiempo que Android espera antes de decir «no responde».
 adb shell setprop ro.hw_timeout_multiplier 20; adb shell stop; sleep 3; adb shell start; sleep 5; adb wait-for-device
 for i in $(seq 1 60); do [ "$(adb shell getprop init.svc.bootanim | tr -d '\r')" = stopped ] && adb shell pm path android >/dev/null 2>&1 && break; sleep 3; done; sleep 15; adb shell input keyevent 82
-adb shell getprop ro.hw_timeout_multiplier; adb shell settings put secure show_ime_with_hard_keyboard 0
+adb shell getprop ro.hw_timeout_multiplier; adb shell settings put secure immersive_mode_confirmations confirmed; adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell wm size 720x1600; adb shell wm density 280
 adb install -r -g app/build/outputs/apk/debug/app-x86_64-debug.apk
 python3 tools/prueba/sembrar.py semilla
@@ -19,7 +19,6 @@ U=$(adb shell stat -c %U $D)
 adb shell "cp -r /data/local/tmp/semilla/* $D/ && chown -R $U:$U $D/files $D/shared_prefs && chmod -R u+rwX,go-rwx $D/files $D/shared_prefs && restorecon -R $D"
 adb logcat -c
 start 25; shot 01-inicio
-echo "== en qué está ocupada al abrir (hilo principal)"; adb shell am force-stop $P; adb shell am start -n $P/.MainActivity >/dev/null; for i in 1 2 3 4 5 6; do sleep 2; adb shell "debuggerd -j \$(pidof $P)" 2>/dev/null | sed -n '/"main"/,/^$/p' | grep -E "^ +(at|native)" | head -${LINEAS:-9} ; echo --; done
 pref(){ adb shell am force-stop $P; adb shell "sed -i 's#<map>#<map><string name=\"$1\">$2</string>#' $D/shared_prefs/shorekeeper.xml"; }
 echo "== resto del recorrido con el fondo quieto (para poder leer la pantalla)"; pref liveBg 0; start 15
 t Biblioteca 0 4; shot 02-biblioteca
@@ -39,12 +38,15 @@ adb shell am force-stop $P; start 12
 t Ajustes; shot 15-ajustes; t "Biblioteca y descargas" 0 4; shot 16-ajustes-biblioteca
 adb shell input swipe 360 1200 360 300 300; sleep 2; t "Crear copia" 0 8; shot 17-copia; adb shell "ls -la /sdcard/Download/Shorekeeper/Copias/"
 back; adb shell am force-stop $P; start 12
-t Escuchar 0 5; adb shell input tap 360 1335; sleep 45; shot 18-escuchando
+t Escuchar 0 5; adb shell input tap 360 1438; sleep 50; shot 18-escuchando
 echo "== reproductores abiertos por la app"; adb shell dumpsys media.player | grep -c "pid($(adb shell pidof $P | tr -d '\r'))" ; adb shell dumpsys media_session | grep -A14 "Shorekeeper" | grep -E "state=|description" | head -3
 adb shell input keyevent MEDIA_PAUSE; sleep 2; back
 echo "== modo día"; pref themeMode claro; start 12; shot 19-dia-inicio; t Ajustes; shot 20-dia-ajustes
 echo "== biblioteca dañada"; adb shell am force-stop $P; adb shell "ls $D/files/ | grep library; echo basura > $D/files/library.json"
 start 12; shot 21-biblioteca-recuperada; adb shell "ls $D/files/ | grep library"
+echo "== restaurar la copia con la biblioteca vacía"; adb shell am force-stop $P; adb shell "rm -rf $D/files/library.json* $D/files/novels"; start 10
+t Ajustes; t "Biblioteca y descargas" 0 4; adb shell input swipe 360 1200 360 300 300; sleep 2; t Restaurar 0 6; shot 23-elegir-copia
+F=$(adb shell ls /sdcard/Download/Shorekeeper/Copias/ | tr -d '\r' | head -1); t "$F" 0 4; t Restaurar -1 15; shot 24-restaurada; adb shell "ls $D/files/novels | wc -l"
 echo "== toques al azar"; adb shell settings put system accelerometer_rotation 0
 adb shell monkey -p $P --throttle 150 --pct-syskeys 0 --pct-appswitch 0 --pct-rotation 0 --pct-flip 0 --pct-majornav 5 -s 7 2500 2>&1 | grep -E "injected|CRASH|crash|NOT RESP" | head
 adb shell am start -n $P/.MainActivity >/dev/null; sleep 5; shot 22-tras-monkey

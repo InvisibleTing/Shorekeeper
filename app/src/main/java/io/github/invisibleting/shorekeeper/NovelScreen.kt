@@ -215,16 +215,17 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
                                 Library.setInLibrary(key, !inLib)
                                 toast(ctx, if (!inLib) L("Añadida a la biblioteca", "Added to library") else L("Quitada de la biblioteca", "Removed from library"))
                             }
-                        }, enabled = n != null) {
+                        }, enabled = n != null, contentPadding = PaddingValues(horizontal = 14.dp)) {
                             Icon(if (inLib) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp)); HGap(6)
                             Text(if (inLib) L("En biblioteca", "In library") else L("Añadir", "Add"))
                         }
                         Button(onClick = { if (chapters.isNotEmpty()) Nav.go(Screen.Reader(key, next.coerceIn(0, chapters.size - 1))) },
-                            enabled = chapters.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                            enabled = chapters.isNotEmpty(), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 10.dp)) {
                             Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); HGap(6)
                             Text(if ((n?.lastChapter ?: -1) >= 0) L("Continuar", "Continue") else L("Empezar a leer", "Start reading"), maxLines = 1)
                         }
-                        OutlinedButton(onClick = { if (n != null && chapters.isNotEmpty()) Nav.go(Screen.Player(key)) }, enabled = chapters.isNotEmpty()) {
+                        OutlinedButton(onClick = { if (n != null && chapters.isNotEmpty()) Nav.go(Screen.Player(key)) }, enabled = chapters.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 14.dp)) {
                             Icon(painterResource(R.drawable.ic_n_headphones), L("Escuchar", "Listen"), Modifier.size(18.dp))
                         }
                     }
