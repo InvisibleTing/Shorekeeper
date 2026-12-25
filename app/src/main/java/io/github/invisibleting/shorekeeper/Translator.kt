@@ -96,8 +96,29 @@ object Translator {
         val th = (n / 6).coerceAtLeast(3)
         return when {
             hang >= th -> "ko"; kana >= 3 -> "ja"; han >= th -> "zh"; cyr >= th -> "ru"
-            ara >= th -> "ar"; thai >= th -> "th"; else -> "en"
+            ara >= th -> "ar"; thai >= th -> "th"; else -> guessLatin(sample)
         }
+    }
+
+    /** Idiomas con letras latinas: se reconocen por sus palabras más comunes. Con la duda, inglés. */
+    private val COMMON = mapOf(
+        "en" to "the and of to was he she his her that with you it is for not had they",
+        "es" to "el la los las que y en una con por se su del como pero más está era",
+        "pt" to "o os as que e em uma com por não seu ele ela do da mas está era você",
+        "fr" to "le les des et une dans est pas que il elle avec pour sur ne ce était vous",
+        "it" to "il lo gli che e di una con per non è sono suo era ma della nel questo",
+        "de" to "der die das und ist nicht ein eine mit er sie es war auf den zu ich",
+        "id" to "yang dan di itu dengan untuk tidak ini dari dia akan pada aku kamu adalah",
+        "tr" to "ve bir bu da de için ne o ile çok gibi ama değil sonra daha",
+        "vi" to "là và của không có một người đã trong cho được với này hắn cô",
+        "pl" to "i w nie się na że jest do to z był jak ale po jego",
+    ).mapValues { it.value.split(' ').toSet() }
+
+    private fun guessLatin(sample: String): String {
+        val words = sample.take(4000).lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+        val scores = COMMON.mapValues { (_, set) -> words.count { it in set } }
+        val best = scores.maxByOrNull { it.value } ?: return "en"
+        return if (best.value > (scores["en"] ?: 0) && best.value >= 2) best.key else "en"
     }
 
     suspend fun translateLocal(paragraphs: List<String>, src: String, tgt: String): List<String> {
