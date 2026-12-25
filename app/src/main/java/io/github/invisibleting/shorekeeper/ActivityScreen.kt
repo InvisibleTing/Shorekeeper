@@ -176,7 +176,7 @@ private fun UnfinishedCard(j: SavedJob, modifier: Modifier = Modifier) {
             if (j.progress in 0.01f..0.99f) { Gap(6); LinearProgressIndicator(progress = { j.progress }, modifier = Modifier.fillMaxWidth()) }
             Gap(4)
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Button(onClick = { Haptics.tick(ctx); Jobs.resume(j.id)?.let { toast(ctx, it) } }) { Text(L("Continuar", "Continue")) }
+                Button(onClick = { Haptics.tick(ctx); toast(ctx, Jobs.resume(j.id) ?: L("Continuando: mira Tareas", "Continuing: see Tasks")) }) { Text(L("Continuar", "Continue")) }
                 if (j.state == "failed" && j.args.optBoolean("canForce")) TextButton(onClick = { Jobs.resume(j.id, force = true)?.let { toast(ctx, it) } }) {
                     Text(L("Crear así", "Build as is"))
                 }
