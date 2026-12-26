@@ -94,20 +94,50 @@ function star(ctx, x, y, r, col, a){
   ctx.lineTo(x, y+r*1.7); ctx.lineTo(x-r*0.28, y+r*0.28); ctx.lineTo(x-r*1.7, y); ctx.lineTo(x-r*0.28, y-r*0.28); ctx.closePath(); ctx.fill();
 }
 
-// Puntos dentro de la mariposa (para que las partículas la formen)
-const off = document.createElement('canvas').getContext('2d');
-const R0 = rng(77);
-const DOTS = [];
-while (DOTS.length < 640){
-  const x = (R0()*2-1)*1.45, y = R0()*3.0-1.55;
-  if (PATHS.some(p => off.isPointInPath(p, x, y))) DOTS.push([x, y, R0(), R0(), R0()]);
-}
 const R1 = rng(5); const SKY = []; for (let i=0;i<70;i++) SKY.push([R1(), R1(), 0.4+R1(), R1()*6.28, 0.6+R1()*1.6]);
 const R2 = rng(9); const RAYS = []; for (let i=0;i<56;i++) RAYS.push([R2()*6.283, 0.35+R2()*0.75, 0.5+R2()]);
 const R3 = rng(21); const KIDS = []; for (let i=0;i<6;i++) KIDS.push([R3()*6.283, 0.55+R3()*0.5, 0.25+R3()*0.2, R3()*6.28]);
 
-// ── Las cinco grietas (como las de Rover), acostadas y con los azules de Shorekeeper ──
-const CRACK = [86,168,255], CRACK_L = [186,228,255], CRACK_D = [44,76,226];
+// ── Mariposa volando de lado: el cuerpo va en horizontal y las alas suben y bajan a cada lado ──
+// beat: ángulo de las alas (radianes; positivo = arriba). dir: 1 vuela a la derecha, -1 a la izquierda. pitch: inclinación del vuelo.
+function drawFlying(ctx, x, y, size, beat, dir, pitch, alpha, glow, lag = 0.25){
+  if (alpha <= 0.01) return;
+  const lw = 1/size, tilt = 0.42;                              // tilt: cuánto se ve desde arriba
+  ctx.save(); ctx.translate(x,y); ctx.scale(dir,1); ctx.rotate(pitch); ctx.lineJoin='round'; ctx.lineCap='round';
+  const wing = (side, back) => {                                // side 1 = ala cercana, -1 = la del fondo
+    const th = back ? beat - lag : beat, sw = back ? -0.10 : 0.50, c=Math.cos(sw), q=Math.sin(sw);
+    // ala plana (abierta hacia la derecha) → girada hacia atrás → levantada → proyectada
+    const px = side*0.30*Math.cos(th), py = -Math.sin(th)*Math.cos(tilt) + side*Math.cos(th)*Math.sin(tilt);
+    const ux = c, uy = q, vx = -q, vy = c;                     // (a lo largo del ala, a lo largo del cuerpo)
+    ctx.save(); ctx.scale(size,size); ctx.transform(ux*px - uy, ux*py, vx*px - vy, vx*py, 0, 0);
+    const paths = back ? [T2[1],H2[1]] : [F2[1]], R = back ? 1.12 : 2.05, dim = side < 0 ? 0.72 : 1;
+    if (glow) for (const [w,a] of [[0.24,0.03],[0.15,0.05],[0.07,0.09]]){ ctx.strokeStyle=rgba(CYAN,a*alpha); ctx.lineWidth=w; for (const P of paths) ctx.stroke(P); }
+    paths.forEach((P,k) => {
+      const g = ctx.createRadialGradient(0,0,0,0,0,R); g.addColorStop(0,rgba(ICE,0.97*alpha*dim)); g.addColorStop(0.28,rgba(PALE,0.94*alpha*dim)); g.addColorStop(0.55,rgba(SKYB,0.90*alpha*dim)); g.addColorStop(0.80,rgba([64,112,236],0.88*alpha*dim)); g.addColorStop(1,rgba(INDIGO,0.86*alpha*dim));
+      ctx.fillStyle = back && k===0 ? rgba([112,214,255],0.92*alpha*dim) : g; ctx.fill(P);
+      ctx.strokeStyle = rgba(EDGE,0.75*alpha*dim); ctx.lineWidth = 1.1*lw; ctx.stroke(P); });
+    if (size > 16){
+      ctx.fillStyle = rgba([246,253,255],0.50*alpha*dim); ctx.fill(back ? PH2[1] : PF2[1]);
+      ctx.strokeStyle = rgba([52,120,214],0.5*alpha*dim); ctx.lineWidth = 1.0*lw;
+      for (const v of (back ? VEIN_H : VEIN_F)){ ctx.beginPath(); ctx.moveTo(0.06, back?0.05:-0.07); ctx.quadraticCurveTo(v[0],v[1],v[2],v[3]); ctx.stroke(); }
+      if (!back){ ctx.fillStyle = rgba([255,255,255],0.92*alpha*dim); for (const o of SPOTS){ ctx.beginPath(); ctx.ellipse(o[0],o[1],o[2],o[3],0.62,0,6.283); ctx.fill(); } }
+    }
+    ctx.restore();
+  };
+  wing(-1,true); wing(-1,false);
+  ctx.save(); ctx.scale(size,size); ctx.rotate(0.10);
+  ctx.fillStyle = rgba([84,166,232],alpha); ctx.beginPath(); ctx.ellipse(-0.08,0.02,0.40,0.042,0,0,6.283); ctx.fill();
+  ctx.fillStyle = rgba([232,248,255],0.9*alpha); ctx.beginPath(); ctx.ellipse(0.02,0.005,0.26,0.018,0,0,6.283); ctx.fill();
+  ctx.fillStyle = rgba([120,196,244],alpha); ctx.beginPath(); ctx.arc(0.33,0,0.052,0,6.283); ctx.fill();
+  ctx.strokeStyle = rgba([214,240,255],0.85*alpha); ctx.lineWidth = 1.1*lw;
+  for (const k of [0,1]){ ctx.beginPath(); ctx.moveTo(0.36,-0.02); ctx.quadraticCurveTo(0.62,-0.12-0.08*k,0.86,-0.42-0.14*k); ctx.stroke(); }
+  ctx.restore();
+  wing(1,true); wing(1,false);
+  ctx.restore();
+}
+
+// ── El capullo: cuelga de un hilo, late, se abren cinco grietas cortas y se parte en dos ──
+const CRACK = [120,196,255];
 const CUTS = [
   {c:-0.405, hh:0.074, b:0.019, L:[[-0.42,0.034],[0.10,0.088],[0.55,0.030]], R:[[-0.15,0.074],[0.34,0.036]]},
   {c:-0.232, hh:0.079, b:0.025, L:[[-0.50,0.040],[-0.02,0.150],[0.40,0.062]], R:[[-0.30,0.050],[0.14,0.132],[0.62,0.036]]},
@@ -128,18 +158,7 @@ function sidePts(cut, list, dir, open){
   pts.push([0,1]);
   return pts.map(([x,y])=>[dir*x*open, cut.c+y*cut.hh]);
 }
-// Resplandor de un corte: dos elipses difusas (vertical y horizontal), baratas de dibujar en el teléfono
-function glow(g, x, y, rx, ry, a){
-  if (rx<1||ry<1||a<=0.01) return;
-  g.save(); g.translate(x,y); g.scale(rx,ry);
-  const q=g.createRadialGradient(0,0,0,0,0,1); q.addColorStop(0,rgba(CRACK,0.55*a)); q.addColorStop(0.45,rgba(CRACK,0.22*a)); q.addColorStop(1,rgba(CRACK,0));
-  g.fillStyle=q; g.fillRect(-1,-1,2,2); g.restore();
-}
-function cutGlow(g, cut, cx, cy, W, H, open, a){
-  const reach=Math.max(...cut.L.map(p=>p[1]),...cut.R.map(p=>p[1])), y=cy+cut.c*H;
-  glow(g,cx,y,(cut.b*2.6+0.03)*W*open,cut.hh*1.25*H,a);
-  glow(g,cx,y,reach*1.15*W*open,cut.hh*0.45*H,a*0.8);
-}
+
 // Contorno de un corte. open 0..1; W y H = escala horizontal y vertical en píxeles
 function cutPath(P, cut, cx, cy, W, H, open){
   const tall = 0.55+0.45*open, fy = y => cy+(cut.c+(y-cut.c)*tall)*H;
@@ -147,51 +166,52 @@ function cutPath(P, cut, cx, cy, W, H, open){
   l.concat(r).forEach(([x,y],i)=> i?P.lineTo(cx+x*W,fy(y)):P.moveTo(cx+x*W,fy(y)));
   P.closePath();
 }
-const FISSURE = (() => { const r=rng(314), pts=[]; const n=46; for(let i=0;i<=n;i++) pts.push([(r()*2-1)*0.016*(i%2?1:0.4), i/n-0.5]); return pts; })();
-// Grietas finas que se ramifican hacia los lados
-const BRANCH = (() => { const r=rng(808), out=[]; for(let k=0;k<22;k++){ let y=(r()-0.5)*0.92, x=0, d=k%2?1:-1; const l=[[0,y]]; const n=3+Math.floor(r()*4);
-  for(let j=0;j<n;j++){ x+=d*(0.02+r()*0.06); y+=(r()*2-1)*0.022; l.push([x,y]); } out.push([l,r()]); } return out; })();
 
-
-const STARTS = [1.06,0.90,0.74,0.94,1.10];
-// Se dibuja de pie y se gira un cuarto de vuelta: «arriba» de Rover es aquí la izquierda.
-function drawCrack(g, t0, close, u, w, cx, cy){
-  const CH = w*1.04, CW = u*1.0;
-  const quake = bell(t0,0.72,0.80,1.25)*u*0.012;
-  g.save(); g.translate(cx+Math.sin(t0*97)*quake, cy+Math.cos(t0*83)*quake); g.rotate(-Math.PI/2);
-  const run = easeOut(seg(t0,0.12,0.72)), fis = Math.min(1,run*4)*(1-close);
-  if (fis>0.01){
-    const P=new Path2D(); let on=false;
-    for (const [x,y] of FISSURE){ if (Math.abs(y)>0.5*run+0.01) continue; if(on)P.lineTo(x*u,y*CH); else {P.moveTo(x*u,y*CH); on=true;} }
-    g.lineJoin='miter';
-    for (const [lw,a] of [[0.030,0.10],[0.012,0.25],[0.004,0.95]]){ g.strokeStyle=rgba(lw<0.005?ICE:CRACK,a*fis); g.lineWidth=u*lw; g.stroke(P); }
-    for (const sgn of [-1,1]) if (run<1) star(g, 0, sgn*0.5*run*CH, u*0.02, [240,252,255], 1-run*0.5);
-  }
-  const br = easeOut(seg(t0,0.70,1.15))*(1-close);
-  if (br>0.01) for (const [l,ph] of BRANCH){
-    const k=clamp01(br*1.3-ph*0.3), P=new Path2D();
-    l.forEach(([x,y],i)=> i?P.lineTo(x*k*u*1.5,y*CH):P.moveTo(0,y*CH));
-    g.strokeStyle=rgba(CRACK,0.55*k*(1-close)); g.lineWidth=u*0.0028; g.stroke(P);
-  }
-  CUTS.forEach((cut,i)=>{
-    const q=seg(t0, STARTS[i], STARTS[i]+0.42); if(q<=0) return;
-    const open=(q<0.4?0.30*easeOut(q/0.4):0.30+0.70*easeOut((q-0.4)/0.6))*(1+0.025*Math.sin(t0*22+i))*(1-close);
-    if(open<0.01) return;
-    const P=new Path2D(); cutPath(P,cut,0,0,CW,CH,open);
-    g.lineJoin='miter'; g.miterLimit=3; cutGlow(g,cut,0,0,CW,CH,open,1);
-    const R=CW*(i===2?0.30:0.16), gg=g.createRadialGradient(0,cut.c*CH,0,0,cut.c*CH,R);
-    gg.addColorStop(0,rgba([255,255,255],1)); gg.addColorStop(0.30,rgba(CRACK_L,1)); gg.addColorStop(0.70,rgba(CRACK,1)); gg.addColorStop(1,rgba(CRACK_D,1));
-    g.fillStyle=gg; g.fill(P);
-    const f=seg(t0, STARTS[i]+0.15, STARTS[i]+0.85), r=rng(400+i*17);
-    if(f>0&&f<1) for(let k=0;k<14;k++){
-      const d=r()<0.5?-1:1, X=d*(0.03+easeOut(f)*(0.10+0.55*r()))*u, Y=(cut.c+(r()*2-1)*cut.hh)*CH+(r()*2-1)*f*u*0.12;
-      const z=u*(0.004+0.010*r()), an=r()*6.28+f*6;
-      g.fillStyle=rgba(CRACK_L,(1-f)*(1-close)); g.beginPath();
-      g.moveTo(X+Math.cos(an)*z*1.8,Y+Math.sin(an)*z*1.8); g.lineTo(X+Math.cos(an+2.3)*z*0.7,Y+Math.sin(an+2.3)*z*0.7); g.lineTo(X+Math.cos(an-2.3)*z*0.7,Y+Math.sin(an-2.3)*z*0.7); g.fill();
-    }
+// Medio contorno del capullo (derecho), de arriba (0,-1) a abajo (0,1). Ancho máximo 0.42.
+const SHELL = [0,-1, 0.09,-0.97, 0.13,-0.90, 0.15,-0.80, 0.34,-0.72, 0.44,-0.44, 0.42,-0.14, 0.40,0.20, 0.26,0.62, 0,1];
+function shellHalf(side){ const P=new Path2D(); P.moveTo(0,-1); for(let i=2;i+5<SHELL.length;i+=6) P.bezierCurveTo(side*SHELL[i],SHELL[i+1],side*SHELL[i+2],SHELL[i+3],side*SHELL[i+4],SHELL[i+5]); 
+  SEAM.slice().reverse().forEach(([x,y])=>P.lineTo(x,y)); P.closePath(); return P; }
+const SEAM = (() => { const r=rng(52), o=[]; for(let i=0;i<=14;i++) o.push([i==0||i==14?0:(r()*2-1)*0.045, -1+2*i/14]); return o; })();
+function edge(side){ const P=new Path2D(); P.moveTo(0,-1); for(let i=2;i+5<SHELL.length;i+=6) P.bezierCurveTo(side*SHELL[i],SHELL[i+1],side*SHELL[i+2],SHELL[i+3],side*SHELL[i+4],SHELL[i+5]); return P; }
+const EDGES = [edge(-1), edge(1)], SEAMP = (() => { const P=new Path2D(); SEAM.forEach(([x,y],i)=> i?P.lineTo(x,y):P.moveTo(x,y)); return P; })();
+const HALVES = [shellHalf(-1), shellHalf(1)];
+// Cinco grietas cortas: x, y, giro, tamaño, cuándo aparece
+const CR = [[0.02,-0.12,0.10,0.62,0.80],[-0.17,-0.44,-0.50,0.44,1.00],[0.18,-0.46,0.60,0.42,1.12],[-0.15,0.26,0.42,0.44,1.24],[0.13,0.36,-0.46,0.40,1.34]];
+function drawCocoon(g, t0, u, cx, cy){
+  const H = u*0.27, seen = easeOut(seg(t0,0.05,0.55)), open = easeInOut(seg(t0,1.58,2.15)), gone = 1-seg(t0,1.95,2.45);
+  if (seen <= 0 || gone <= 0) return;
+  const beat = Math.pow(Math.max(0,Math.sin(t0*7.4-0.6)),6)*(1-open), shake = bell(t0,1.30,1.52,1.62)*0.035*Math.sin(t0*70);
+  const sway = 0.05*Math.sin(t0*2.6)*(1-seg(t0,1.2,1.6)) + shake, top = cy-H*1.02;
+  // hilo de seda
+  g.strokeStyle = rgba([200,232,255],0.55*seen*(1-open)); g.lineWidth=1.2; g.beginPath(); g.moveTo(cx,top-u*1.2*seen); g.lineTo(cx,top); g.stroke();
+  g.save(); g.translate(cx,top); g.rotate(sway); g.translate(0,cy-top);
+  const lum = 0.35+0.35*beat+0.9*seg(t0,0.8,1.5), hal = g.createRadialGradient(0,0,0,0,0,H*1.7);
+  hal.addColorStop(0,rgba([110,190,255],0.42*lum*seen*gone)); hal.addColorStop(1,rgba([70,130,255],0)); g.fillStyle=hal; g.fillRect(-H*2,-H*2,H*4,H*4);
+  [-1,1].forEach((sd,k) => {
+    g.save(); g.translate(sd*open*H*0.42, open*open*H*0.30); g.translate(0,-H); g.rotate(-sd*open*0.62); g.translate(0,H); g.scale(H*(0.9+0.1*seen)*(1-0.25*open),H*(0.9+0.1*seen));
+    const P = HALVES[k], a = seen*gone;
+    const f = g.createRadialGradient(0.02,-0.05,0,0,0,1.05); f.addColorStop(0,rgba([190,236,255],(0.50+0.45*lum)*a)); f.addColorStop(0.30,rgba([92,170,246],0.86*a)); f.addColorStop(0.68,rgba([52,84,214],0.88*a)); f.addColorStop(1,rgba([48,40,160],0.92*a));
+    g.fillStyle=f; g.fill(P); g.save(); g.clip(P);
+    // silueta de las alas plegadas, que se adivina dentro
+    g.fillStyle=rgba([225,246,255],(0.10+0.16*lum)*a); g.beginPath(); g.moveTo(0,-0.62); g.bezierCurveTo(sd*0.40,-0.52,sd*0.36,0.30,sd*0.04,0.72); g.lineTo(0,0.72); g.fill();
+    // anillos y nervaduras de la crisálida
+    g.lineWidth=0.012; for(let i=0;i<5;i++){ const y=0.10+i*0.15; g.strokeStyle=rgba([170,222,255],0.40*a); g.beginPath(); g.moveTo(0,y+0.05); g.quadraticCurveTo(sd*0.22,y+0.05,sd*0.46,y-0.05); g.stroke(); }
+    g.strokeStyle=rgba([200,236,255],0.45*a); for(const q of [0.12,0.25]){ g.beginPath(); g.moveTo(sd*0.04,-0.74); g.bezierCurveTo(sd*q*1.8,-0.5,sd*q*1.6,-0.1,sd*q*0.8,0.14); g.stroke(); }
+    g.restore();
+    g.fillStyle=rgba(STAR,0.95*a); for(const [px,py] of [[0.31,-0.60],[0.38,-0.40],[0.385,-0.20]]){ g.beginPath(); g.arc(sd*px,py,0.018,0,6.283); g.fill(); }
+    g.strokeStyle=rgba([206,238,255],0.85*a); g.lineWidth=1.3/H; g.lineJoin='round'; g.stroke(EDGES[k]);
+    const sm=seg(t0,1.30,1.58); if (sm>0){ g.strokeStyle=rgba([244,252,255],sm*a); g.lineWidth=(1.2+2.4*sm)/H; g.stroke(SEAMP); }
+    g.restore();
   });
+  // cinco grietas cortas de luz
+  const fade2 = (1-open)*gone;
+  if (fade2>0.01) for (let i=0;i<5;i++){ const [x,y,an,sz,at]=CR[i], q=easeOut(seg(t0,at,at+0.16)); if(q<=0) continue;
+    g.save(); g.translate(x*H,y*H); g.rotate(an); const k=H*sz, gl=g.createRadialGradient(0,0,0,0,0,k*0.62); gl.addColorStop(0,rgba([170,224,255],0.75*q*fade2)); gl.addColorStop(1,rgba(CRACK,0)); g.fillStyle=gl; g.fillRect(-k,-k,2*k,2*k);
+    const c={...CUTS[i===0?2:[1,3][i%2]],c:0}, z=0.134/c.hh, P=new Path2D(); cutPath(P,c,0,0,k*0.62*z*(i===0?1:0.8),k*2.0*z,q); g.fillStyle=rgba([244,252,255],0.98*fade2); g.shadowColor=rgba(CRACK,1); g.shadowBlur=14; g.fill(P); g.restore(); }
   g.restore();
 }
+// Motas de luz que salen del capullo
+const MOTES = (() => { const r=rng(88); return Array.from({length:110},()=>[r()*6.283,0.12+r()*0.62,r(),r(),0.5+r()]); })();
 
 function render(t0){
   const t = t0 - 0.5;            // del destello en adelante
@@ -211,37 +231,18 @@ function render(t0){
   const skyA = seg(t0, 0.05, 0.9);
   for (const s of SKY){ const tw = 0.5+0.5*Math.sin(t*s[4]*2+s[3]); star(ctx, s[0]*w, s[1]*h, s[2]*u*0.0045, [220,230,255], skyA*tw*0.8); }
 
-  // ── 1 y 2. una grieta cruza la pantalla de lado a lado y se rompe en cinco ──
-  const close = easeInOut(seg(t0, 1.80, 2.04));
-  if (close < 1) drawCrack(ctx, t0, close, u, w, cx, cy);
-
-  // ── 3. destello con rayos ──
-  const flash = bell(t, 1.38, 1.55, 2.0);
-  if (flash > 0){
-    for (const r of RAYS){
-      const L = u*r[1]*(0.3+flash); ctx.strokeStyle = rgba([200,230,255], 0.55*flash*r[2]/1.5); ctx.lineWidth = u*0.004*r[2];
-      ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(r[0])*L, cy+Math.sin(r[0])*L); ctx.stroke();
-    }
-    const fl = ctx.createRadialGradient(cx,cy,0,cx,cy,u*0.6*(0.4+flash)); fl.addColorStop(0, rgba([255,255,255], flash)); fl.addColorStop(0.3, rgba(CYAN, 0.6*flash)); fl.addColorStop(1, rgba(BLUE,0));
-    ctx.fillStyle = fl; ctx.fillRect(0,0,w,h);
-  }
-
-  // ── 4. partículas: salen del destello y forman la mariposa (como el logo de AETHER) ──
   const bs = u*0.27;                               // tamaño de la mariposa
   const by = cy - u*0.02 - u*0.10*easeInOut(seg(t, 2.85, 3.5));
-  const form = seg(t, 1.5, 2.55);
-  const solid = easeOut(seg(t, 2.3, 2.85));
-  if (form > 0 && solid < 1){
-    for (const d of DOTS){
-      const k = easeInOut(clamp01((form - d[2]*0.25)/0.75));
-      const ang = d[3]*6.283, far = u*(0.25+0.45*d[4]);
-      const sx = cx + Math.cos(ang)*far*(1-k)*Math.min(1,form*4), sy = cy + Math.sin(ang)*far*(1-k)*Math.min(1,form*4);
-      const x = sx*(1-k) + (cx + d[0]*bs)*k, y = sy*(1-k) + (by + d[1]*bs)*k;
-      const a = (0.35 + 0.65*d[4]) * (1 - solid) * Math.min(1, form*3);
-      ctx.fillStyle = rgba(d[4] > 0.7 ? [255,255,255] : CYAN, a);
-      ctx.beginPath(); ctx.arc(x, y, u*0.0028*(0.6+d[2]), 0, 6.283); ctx.fill();
-    }
+  // ── 2. la luz que sale al abrirse ──
+  const burst = bell(t0, 1.50, 1.82, 2.75);
+  if (burst > 0){
+    for (const r of RAYS){ const L = u*r[1]*(0.25+0.75*burst); ctx.strokeStyle = rgba([200,230,255], 0.26*burst*r[2]/1.5); ctx.lineWidth = u*0.004*r[2]; ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(r[0])*L, cy+Math.sin(r[0])*L); ctx.stroke(); }
+    const fl = ctx.createRadialGradient(cx,cy,0,cx,cy,u*0.62*(0.4+burst)); fl.addColorStop(0, rgba([235,248,255], 0.92*burst)); fl.addColorStop(0.28, rgba(CYAN, 0.45*burst)); fl.addColorStop(1, rgba(BLUE,0)); ctx.fillStyle = fl; ctx.fillRect(0,0,w,h);
   }
+  // ── 1. el capullo ──
+  drawCocoon(ctx, t0, u, cx, cy);
+  const mo = seg(t0, 1.62, 3.3);
+  if (mo > 0 && mo < 1) for (const m of MOTES){ const d = easeOut(clamp01(mo*1.25-m[3]*0.25))*u*m[1]; star(ctx, cx+Math.cos(m[0])*d, cy+Math.sin(m[0])*d - mo*u*0.10*m[2], u*0.0036*m[4], m[2]>0.6?[255,255,255]:[150,214,255], (1-mo)*Math.min(1,mo*8)); }
   // arco fino alrededor, como los del fondo
   const ring = easeOut(seg(t, 2.2, 3.0));
   if (ring > 0){
@@ -251,16 +252,22 @@ function render(t0){
     star(ctx, cx + Math.cos(sa)*bs*1.72, by + Math.sin(sa)*bs*1.72, u*0.012, STAR, ring);
     star(ctx, cx + Math.cos(-2.2)*bs*1.72, by + Math.sin(-2.2)*bs*1.72, u*0.008, STAR, ring*0.8);
   }
+  // ── 3. la mariposa sale con las alas plegadas y las extiende ──
+  const solid = easeOut(seg(t0, 1.70, 2.10));
   if (solid > 0){
-    const ft = t-2.3, flap = 0.84 + 0.16*Math.cos(ft*5.0), hind = 0.88 + 0.12*Math.cos(ft*5.0 - 0.7);
-    drawButterfly(ctx, cx, by - u*0.006*Math.sin(ft*5.0), bs*(0.94+0.06*solid), flap, 0, solid, true, hind, seg(t, 2.55, 3.15) < 1 ? seg(t, 2.55, 3.15) : -1);
+    const un = seg(t0, 1.85, 2.75), spread = un<1 ? 0.10+0.90*(1-Math.pow(1-un,3)*Math.cos(un*7.5)) : 1;   // se abre con un pequeño rebote
+    const ft = Math.max(0,t0-2.75), idle = Math.min(1,ft*2);
+    const flap = spread*(1-0.16*idle*(0.5-0.5*Math.cos(ft*5.0))), hind = spread*(1-0.12*idle*(0.5-0.5*Math.cos(Math.max(0,ft*5.0-0.7))));
+    const sh = seg(t0, 2.85, 3.5);
+    drawButterfly(ctx, cx, by - u*0.006*Math.sin(ft*5.0), bs*(0.42+0.58*easeOut(seg(t0,1.70,2.55))), flap, 0, solid, true, hind, sh>0&&sh<1 ? sh : -1);
   }
   // mariposas pequeñas que salen volando
   const fly = seg(t, 2.75, 4.0);
   if (fly > 0) for (const k of KIDS){
     const d = easeOut(fly)*u*k[1];
     const x = cx + Math.cos(k[0])*d, y = by + Math.sin(k[0])*d - fly*u*0.15;
-    drawButterfly(ctx, x, y, u*0.05*k[2]*2, 0.55+0.45*Math.abs(Math.cos(t*9+k[3])), Math.cos(k[0])*0.4, Math.min(1, fly*3)*(1-fly*0.6), false);
+    const dr = Math.cos(k[0])>=0?1:-1;
+    drawFlying(ctx, x, y, u*0.046*k[2]*2, 0.45+0.85*Math.sin(t*13+k[3]), dr, -0.30, Math.min(1, fly*3)*(1-fly*0.6), false);
   }
 
   // ── 5. el nombre, en letra caligráfica, se descubre de izquierda a derecha ──
