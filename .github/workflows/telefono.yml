@@ -22,6 +22,14 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.9 }
+      - name: Compilar también la versión anterior (para probar la actualización)
+        if: inputs.guion == 'borrar'
+        run: |
+          git fetch --depth 1 origin tag v0.12.1
+          git worktree add ../vieja v0.12.1
+          (cd ../vieja && bash plugin-runtime/build.sh && bash plugin-runtime/sherpa.sh)
+          (cd ../vieja && gradle assembleRelease --no-daemon -q)
+          cp ../vieja/app/build/outputs/apk/release/app-x86_64-release.apk vieja.apk
       - run: gradle assembleRelease --no-daemon -q
       - name: Peso de cada parte
         run: |
