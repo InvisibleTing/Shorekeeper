@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -97,6 +98,11 @@ fun LibraryScreen() {
     var filter by kept("bib-filter") { mutableStateOf("all") }    // all | unread | downloaded | new
     var menu by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LibNovel?>(null) }
+    // Selección de varias novelas: null = no se está seleccionando.
+    var picked by remember { mutableStateOf<Set<String>?>(null) }
+    var dropPicked by remember { mutableStateOf(false) }
+    var killPicked by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(picked != null) { picked = null }
     var importing by remember { mutableStateOf(false) }
     var importMsg by remember { mutableStateOf("") }
     var foldersOpen by remember { mutableStateOf(false) }
@@ -283,6 +289,7 @@ fun LibraryScreen() {
                             for (c in 2..4) TextButton(onClick = { Prefs.setLibraryColumns(c) }) { Text((if (Prefs.libraryColumns == c) "•" else "") + c) }
                         }
                         HorizontalDivider()
+                        if (all.isNotEmpty()) DropdownMenuItem(text = { Text(L("Seleccionar novelas", "Select novels")) }, onClick = { menu = false; picked = emptySet() })
                         DropdownMenuItem(text = { Text(L("Pegar texto para leer o escuchar", "Paste text to read or listen")) }, onClick = {
                             menu = false; pasting = true
                         })
@@ -381,12 +388,15 @@ fun LibraryScreen() {
                     }
                 }
                 items(list, key = { it.key }) { n ->
+                    val sel = picked
+                    fun toggle() { Haptics.tick(ctx); picked = picked.orEmpty().let { if (n.key in it) it - n.key else it + n.key } }
                     Column(Modifier.animateItem().clip(RoundedCornerShape(12.dp)).combinedClickable(
-                        onClick = { Nav.openNovel(n.sourceId, n.path, n.title, n.cover) },
-                        onLongClick = { selected = n },
+                        onClick = { if (sel != null) toggle() else Nav.openNovel(n.sourceId, n.path, n.title, n.cover) },
+                        onLongClick = { if (sel != null) toggle() else selected = n },
                     )) {
                         Box {
-                            Cover(n.cover, n.title, Modifier.fillMaxWidth())
+                            Cover(n.cover, n.title, Modifier.fillMaxWidth().then(if (sel != null && n.key !in sel) Modifier.graphicsLayer { alpha = 0.55f } else Modifier))
+                            if (sel != null) SelectMark(n.key in sel, Modifier.align(Alignment.TopEnd).padding(6.dp))
                             Row(Modifier.padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (n.newCount > 0) Badge("+${n.newCount}", MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary)
                                 if (n.unread > 0) Badge("${n.unread}")
@@ -399,9 +409,28 @@ fun LibraryScreen() {
                 }
             }
         }
+        picked?.let { sel ->
+            SelectBar(sel.size, list.isNotEmpty() && list.all { it.key in sel }, Modifier.align(Alignment.BottomCenter)
+                .navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = if (Speech.active) 160.dp else 94.dp),
+                onAll = { picked = if (list.all { it.key in sel }) emptySet() else sel + list.map { it.key } },
+                onRemove = { dropPicked = true }, onDelete = { killPicked = true }, onClose = { picked = null })
+        }
     }
+    val sel = picked?.toList().orEmpty()
+    if (dropPicked && sel.isNotEmpty()) AlertDialog(
+        onDismissRequest = { dropPicked = false },
+        title = { Text(L("¿Quitar ${sel.size} novelas de la app?", "Remove ${sel.size} novels from the app?")) },
+        text = { Text(L("Desaparecen de Shorekeeper con su progreso y sus capítulos guardados. Los archivos del teléfono NO se borran.",
+            "They disappear from Shorekeeper with their progress and saved chapters. Files on the phone are NOT deleted.")) },
+        confirmButton = { TextButton(onClick = {
+            if (Speech.novelKey in sel) Speech.stop()
+            Library.removeAll(sel); dropPicked = false; picked = null
+            toast(ctx, L("${sel.size} novelas quitadas", "${sel.size} novels removed"))
+        }) { Text(L("Quitar", "Remove"), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { dropPicked = false }) { Text(L("Cancelar", "Cancel")) } })
+    if (killPicked && sel.isNotEmpty()) DeleteForeverFlow(sel) { killPicked = false; picked = null }
 
-    selected?.let { n -> NovelOptionsDialog(n) { selected = null } }
+    selected?.let { n -> NovelOptionsDialog(n, onSelectMany = { selected = null; picked = setOf(n.key) }) { selected = null } }
     removingFolder?.let { f ->
         val count = all.count { it.origin in f.origins && it.sourceId == "local" }
         var withNovels by remember(f.id) { mutableStateOf(true) }
@@ -558,8 +587,10 @@ private fun RecentCarousel(items: List<LibNovel>) {
 
 /** Opciones al mantener pulsada una novela. */
 @Composable
-fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
+fun NovelOptionsDialog(n: LibNovel, onSelectMany: (() -> Unit)? = null, onDismiss: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
+    var forever by remember { mutableStateOf(false) }
+    if (forever) { DeleteForeverFlow(listOf(n.key)) { forever = false; onDismiss() }; return }
     val ctx = LocalContext.current
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) try {
@@ -574,7 +605,7 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(n.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (Prefs.categoryList.isNotEmpty()) {
                     Text(L("Categoría", "Category"), style = MaterialTheme.typography.labelLarge)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -594,11 +625,15 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
                     Text(L("Marcar todo como no leído", "Mark all as unread"))
                 }
                 if (n.downloaded > 0) TextButton(onClick = { Library.deleteDownloads(n.key); onDismiss() }) {
-                    Text(L("Borrar capítulos descargados", "Delete downloaded chapters"))
+                    Text(if (n.sourceId == "local") L("Borrar traducciones guardadas", "Clear saved translations") else L("Borrar capítulos y traducciones guardadas", "Clear saved chapters and translations"))
                 }
+                if (onSelectMany != null) TextButton(onClick = onSelectMany) { Text(L("Seleccionar varias novelas", "Select several novels")) }
                 TextButton(onClick = { confirmDelete = true }) {
                     Text(if (n.sourceId == "local") L("Quitar de la app (no borra el archivo)", "Remove from the app (keeps the file)")
                         else L("Quitar de la biblioteca", "Remove from library"), color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick = { forever = true }) {
+                    Text(L("Eliminar para siempre (también el archivo)", "Delete forever (the file too)"), color = MaterialTheme.colorScheme.error)
                 }
             }
         },
@@ -618,6 +653,35 @@ fun NovelOptionsDialog(n: LibNovel, onDismiss: () -> Unit) {
     )
 }
 
+
+/** Marca de una portada al seleccionar varias. */
+@Composable
+private fun SelectMark(on: Boolean, modifier: Modifier) {
+    val c = MaterialTheme.colorScheme
+    Box(modifier.size(26.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (on) c.primary else Color.Black.copy(alpha = 0.45f))
+        .border(1.5.dp, if (on) c.onPrimary.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.8f), androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+        if (on) Icon(Icons.Default.Check, L("Seleccionada", "Selected"), Modifier.size(18.dp), tint = c.onPrimary)
+    }
+}
+
+/** Barra de abajo mientras se seleccionan novelas. */
+@Composable
+private fun SelectBar(count: Int, everything: Boolean, modifier: Modifier, onAll: () -> Unit, onRemove: () -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surface.copy(alpha = 0.96f)).border(1.dp, c.primary.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+        .clickable(interactionSource = null, indication = null) { }.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.Clear, L("Cancelar la selección", "Cancel selection")) }
+            Text(when (count) { 0 -> L("Toca las novelas", "Tap the novels"); 1 -> L("1 seleccionada", "1 selected"); else -> L("$count seleccionadas", "$count selected") },
+                Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = onAll) { Text(if (everything) L("Ninguna", "None") else L("Todas", "All")) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            TextButton(enabled = count > 0, onClick = onRemove) { Text(L("Quitar de la app", "Remove from app")) }
+            TextButton(enabled = count > 0, onClick = onDelete) { Text(L("Eliminar para siempre", "Delete forever"), color = if (count > 0) c.error else Color.Unspecified) }
+        }
+    }
+}
 
 /** Carpeta de cristal: hasta tres portadas asomando por arriba, el nombre en mayúsculas y cuántas hay. */
 @Composable

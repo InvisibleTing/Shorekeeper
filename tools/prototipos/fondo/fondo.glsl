@@ -1,0 +1,64 @@
+float ss(float a,float b,float x){ float t=clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }
+float zone(vec2 p,vec2 c,vec2 r,float h){ return 1.-ss(h,1.,length((p-c)/r)); }
+float hash(vec2 p){ p=fract(p*vec2(123.34,345.45)); p+=dot(p,p+34.345); return fract(p.x*p.y); }
+float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y); }
+vec2 turn(vec2 v,float a){ float c=cos(a),s=sin(a); return vec2(v.x*c-v.y*s,v.x*s+v.y*c); }
+
+// Una mariposa: c = dónde está en la imagen, r = su tamaño, ax = dirección del cuerpo, ph = su ritmo
+vec3 moth(vec2 p,vec2 c,float r,float ax,float ph,float sp,float go){
+  float t=T*sp;
+  vec2 at=c+go*vec2(sin(t*.41+ph)+.45*sin(t*.93+ph*2.),.8*sin(t*.53+ph*1.7)+.35*sin(t*1.21+ph));
+  vec2 v=p-at; if(dot(v,v)>r*r*1.3) return vec3(0.);
+  float beat=sin(t*7.+ph+1.2*sin(t*.7+ph));
+  v=turn(v,-ax-.16*sin(t*.41+ph+1.)); v.x/=.66+.34*beat; v.y-=2.5*beat;   // aleteo: las alas se cierran sobre el cuerpo
+  float e=length(v)/r; if(e>1.) return vec3(0.);
+  return FLY(c+turn(v,ax))*(1.05+.25*beat)*(1.-ss(.85,1.,e));
+}
+
+vec3 scene(vec2 p){
+  vec3 k=MASK(p); float dep=k.r;
+  // la cámara deriva despacio: lo cercano se mueve más que el cielo
+  vec2 cam=vec2(sin(T*.33)+.35*sin(T*.71+1.),.6*sin(T*.27+.8));
+  vec2 d=cam*(dep-.42)*22.;
+  k=MASK(p-d); 
+  float br=sin(T*1.35)+.18*sin(T*2.7);
+  d+=zone(p,vec2(440.,600.),vec2(210.,230.),.05)*vec2(1.6,-5.6)*br;
+  float hd=zone(p,vec2(262.,372.),vec2(225.,175.),.42);
+  vec2 h=p-vec2(325.,478.); d+=hd*(vec2(-h.y,h.x)*(.034*sin(T*.62)+.012*sin(T*1.35+.6))+vec2(0.,-2.4*br));
+  vec2 a=p-vec2(470.,745.); d+=zone(p,vec2(612.,555.),vec2(125.,140.),.35)*(vec2(-a.y,a.x)*(.038*sin(T*.62+.9)+.010*sin(T*1.9))+vec2(0.,-1.6*br));
+  // viento: ráfagas que pasan de derecha a izquierda
+  float gust=.55+.75*noise(vec2(p.x*.0035+T*.42,p.y*.002+T*.11));
+  d+=k.b*gust*vec2(8.5*sin(p.y*.021+p.x*.006-T*2.1)+3.2*sin(p.y*.055+p.x*.02-T*3.7),6.5*sin(p.x*.024-p.y*.006+T*2.0)+2.2*sin(p.x*.06+T*3.4));
+  d+=k.g*gust*vec2(8.*sin(p.y*.017+p.x*.008-T*1.5),10.*sin(p.x*.020+p.y*.007+T*1.65)+2.8*sin(p.x*.05+T*3.));
+  // las alas grandes del cielo
+  vec2 w=p-vec2(582.,212.); float wz=zone(p,vec2(500.,130.),vec2(290.,210.),.25)*(1.-ss(.45,.6,dep));
+  d+=wz*vec2(w.x*.075*sin(T*.9),w.y*.045*sin(T*.9+.5));
+  // nubes y nebulosa
+  float sky=1.-ss(.14,.40,dep);
+  vec2 n=vec2(noise(p*.011+vec2(T*.09,0.)),noise(p*.011+vec2(7.,T*.08)))-.5; d+=sky*n*16.;
+  // agua
+  float wat=ss(836.,872.,p.y)*ss(480.,590.,p.x+(p.y-836.)*.2); float far=clamp((p.y-836.)/190.,0.,1.);
+  d+=wat*(.35+far)*vec2(3.4*sin(p.y*.17-T*2.0+2.5*noise(p*.018+T*.1))+3.*sin(p.y*.07+T*1.2),1.6*sin(p.x*.035+p.y*.05-T*1.7));
+  // párpados
+  if(BLINK>0.){ for(int i=0;i<2;i++){ vec3 e=i==0?vec3(288.,390.,-.66):vec3(327.,367.,-.6); vec2 r=i==0?vec2(27.,17.):vec2(15.,12.); vec2 v=turn(p-d-e.xy,-e.z); 
+    d+=turn(vec2(0.,1.),e.z)*r.y*.62*BLINK*(1.-ss(.15,1.,length(v/r))); } }
+  // los bordes de la imagen no se mueven
+  float edge=ss(0.,30.,min(min(p.x,760.-p.x),min(p.y,1024.-p.y))); 
+  vec2 q=p-d*edge; vec3 c=ART(q);
+  float lum=dot(c,vec3(.3,.55,.15));
+  // estrellas que titilan y brillos del agua
+  float tw=noise(vec2(q*.16)+T*.55)*noise(vec2(q.yx*.10)-T*.4);
+  float hi=lum-dot(ART(q+vec2(5.,3.))+ART(q-vec2(5.,3.)),vec3(.15,.275,.075));   // solo lo que brilla más que su alrededor
+  c+=sky*ss(.05,.22,hi)*max(tw*4.2-.75,-.12)*vec3(.55,.68,.9);
+  c+=wat*ss(.40,.85,lum)*(.10+.13*sin(p.x*.05+p.y*.16-T*2.2+4.*noise(p*vec2(.02,.06)+T*.3)))*vec3(.7,.85,1.);
+  // resplandor del horizonte y rayos suaves
+  float glow=exp(-pow((p.y-740.)/210.,2.))*(.5+.5*sin(T*.45+p.x*.004));
+  c+=vec3(.05,.12,.22)*glow*(1.-.6*ss(.4,.8,dep))*.75;
+  vec2 rp=p-vec2(690.,-120.); float ra=atan(rp.x,rp.y); float ray=noise(vec2(ra*14.+T*.10,T*.13))*noise(vec2(ra*31.-T*.07,3.));
+  c+=vec3(.25,.42,.75)*ss(.18,.65,ray)*exp(-length(rp)/620.)*.62;
+  // destello que recorre las telas y el cabello con el viento
+  c*=1.+(k.b+k.g)*.16*(gust-.9);
+  c+=moth(p,vec2(588.,410.),84.,.30,0.,1.0,26.)+moth(p,vec2(699.,622.),82.,.10,1.7,.9,24.)+moth(p,vec2(492.,240.),66.,-.05,3.1,1.1,7.)
+    +moth(p,vec2(256.,216.),46.,.45,.6,1.2,34.)+moth(p,vec2(178.,886.),58.,.15,2.2,.95,22.)+moth(p,vec2(711.,927.),34.,.1,4.,1.1,18.)+moth(p,vec2(36.,478.),34.,-.3,5.,1.1,16.);
+  return c;
+}

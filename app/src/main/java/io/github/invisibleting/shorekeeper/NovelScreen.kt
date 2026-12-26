@@ -181,7 +181,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
                         }
                         DropdownMenuItem(text = { Text(L("Marcar todo como leído", "Mark all as read")) }, onClick = {
                             menu = false; Library.setRead(key, chapters.indices.toList(), true); version++ })
-                        if ((n?.downloaded ?: 0) > 0) DropdownMenuItem(text = { Text(L("Borrar descargas", "Delete downloads")) }, onClick = {
+                        if ((n?.downloaded ?: 0) > 0) DropdownMenuItem(text = { Text(if (n?.sourceId == "local") L("Borrar traducciones guardadas", "Clear saved translations") else L("Borrar descargas y traducciones", "Delete downloads and translations")) }, onClick = {
                             menu = false; Library.deleteDownloads(key); version++ })
                         DropdownMenuItem(text = { Text(L("Copiar enlace", "Copy link")) }, onClick = {
                             menu = false; copyText(ctx, "link", src?.webUrl(path) ?: path) })

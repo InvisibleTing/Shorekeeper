@@ -85,6 +85,7 @@ object Prefs {
         palette = sp.getString("palette", "shorekeeper")!!
         language = sp.getString("language", "auto")!!
         splash = sp.getBoolean("splash", true)
+        introSound = sp.getBoolean("introSound", true)
         artBackground = sp.getBoolean("artBackground", true)
         artStrength = sp.getFloat("artStrength2", 0.6f)
         advanced = sp.getBoolean("advanced", false)
@@ -147,6 +148,8 @@ object Prefs {
     var palette by mutableStateOf("shorekeeper"); private set
     var language by mutableStateOf("auto"); private set
     var splash by mutableStateOf(true); private set
+    /** Sonido al abrirse el capullo en la animación de entrada. */
+    var introSound by mutableStateOf(true); private set
     var artBackground by mutableStateOf(true); private set
     var artStrength by mutableStateOf(0.6f); private set
     var advanced by mutableStateOf(false); private set
@@ -190,6 +193,7 @@ object Prefs {
     @JvmName("putPalette") fun setPalette(v: String) { palette = v; put("palette", v) }
     @JvmName("putLanguage") fun setLanguage(v: String) { language = v; put("language", v); Lang.refresh() }
     @JvmName("putSplash") fun setSplash(v: Boolean) { splash = v; put("splash", v) }
+    @JvmName("putIntroSound") fun setIntroSound(v: Boolean) { introSound = v; put("introSound", v) }
     @JvmName("putArtBackground") fun setArtBackground(v: Boolean) { artBackground = v; put("artBackground", v) }
     @JvmName("putArtStrength") fun setArtStrength(v: Float) { artStrength = v; put("artStrength2", v) }
     @JvmName("putAdvanced") fun setAdvanced(v: Boolean) { advanced = v; put("advanced", v) }

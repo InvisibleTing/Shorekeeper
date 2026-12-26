@@ -1,0 +1,14 @@
+<canvas id=c></canvas><script>
+const G=(async()=>{ const load=u=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=u});
+ const [a,m,f,src]=await Promise.all([load('plate.png'),load('mask.png'),load('fly.png'),fetch('fondo.glsl').then(r=>r.text())]);
+ const cv=document.getElementById('c'); window.cv=cv; const g=cv.getContext('webgl',{preserveDrawingBuffer:true}); cv.width=VW;cv.height=VH; g.viewport(0,0,VW,VH);
+ const fs=`precision highp float; uniform float T,BLINK; uniform vec2 S; uniform sampler2D A,M,F;
+ vec3 ART(vec2 p){return texture2D(A,p/vec2(760.,1024.)).rgb;} vec3 MASK(vec2 p){return texture2D(M,p/vec2(760.,1024.)).rgb;} vec3 FLY(vec2 p){return texture2D(F,p/vec2(760.,1024.)).rgb;}
+ ${src}
+ void main(){ vec2 px=vec2(gl_FragCoord.x,S.y-gl_FragCoord.y); float k=max(S.x/760.,S.y/1024.)*1.08; vec2 p=(px-S*.5)/k+vec2(380.,512.); gl_FragColor=vec4(scene(p),1.); }`;
+ const sh=(t,s)=>{const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);if(!g.getShaderParameter(o,g.COMPILE_STATUS))console.log('ERR '+g.getShaderInfoLog(o));return o};
+ const P=g.createProgram();g.attachShader(P,sh(g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));g.attachShader(P,sh(g.FRAGMENT_SHADER,fs));g.linkProgram(P);g.useProgram(P);
+ g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0);
+ [[a,'A'],[m,'M'],[f,'F']].forEach(([i,n],u)=>{g.activeTexture(g.TEXTURE0+u);g.bindTexture(g.TEXTURE_2D,g.createTexture());g.texImage2D(g.TEXTURE_2D,0,g.RGB,g.RGB,g.UNSIGNED_BYTE,i);for(const q of [g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T])g.texParameteri(g.TEXTURE_2D,q,g.CLAMP_TO_EDGE);for(const q of [g.TEXTURE_MIN_FILTER,g.TEXTURE_MAG_FILTER])g.texParameteri(g.TEXTURE_2D,q,g.LINEAR);g.uniform1i(g.getUniformLocation(P,n),u)});
+ window.R=t=>{let b=0;for(const t0 of [2.6,6.9,7.35,11.8]){const q=((t%13)-t0)/.30;if(q>0&&q<1)b=Math.sin(Math.PI*q)}g.uniform1f(g.getUniformLocation(P,'T'),t);g.uniform1f(g.getUniformLocation(P,'BLINK'),b);g.uniform2f(g.getUniformLocation(P,'S'),VW,VH);g.drawArrays(g.TRIANGLES,0,3);return cv.toDataURL('image/jpeg',.93)}; window.ready=1; })();
+</script>

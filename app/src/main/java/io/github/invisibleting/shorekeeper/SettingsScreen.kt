@@ -99,6 +99,8 @@ fun SettingsHome() {
         SettingsLink(L("Traducción", "Translation"), L("Idioma destino: ", "Target language: ") + langName(Prefs.targetLang)) { Nav.go(Screen.Settings("traduccion")) }
         SettingsLink(L("Biblioteca y descargas", "Library and downloads"), L("Categorías, novedades, espacio usado", "Categories, updates, storage")) {
             Nav.go(Screen.Settings("biblioteca")) }
+        SettingsLink(L("Liberar espacio", "Free up space"), L("Borrar capítulos recopilados, traducciones y temporales", "Clear collected chapters, translations and temporary files")) {
+            Nav.go(Screen.Settings("espacio")) }
         SettingsLink(L("Fuentes", "Sources"), L("Plugins, repositorios y reglas", "Plugins, repositories and rules")) { Nav.go(Screen.Settings("fuentes")) }
         SettingsLink(L("Acerca de", "About"), L("Versión, actualizaciones, informe de errores y créditos", "Version, updates, error report and credits")) {
             Nav.go(Screen.Settings("acerca")) }
@@ -121,7 +123,7 @@ fun SettingsPage(page: String) {
         "apariencia" -> L("Apariencia", "Appearance"); "lector" -> L("Lectura", "Reading"); "traduccion" -> L("Traducción", "Translation")
         "biblioteca" -> L("Biblioteca y descargas", "Library and downloads"); "fuentes" -> L("Fuentes", "Sources")
         "creditos" -> L("Créditos y licencias", "Credits and licenses"); "voz" -> L("Lectura en voz alta", "Read aloud")
-        "perfil" -> L("Tu perfil de lector", "Your reader profile"); else -> L("Acerca de", "About")
+        "perfil" -> L("Tu perfil de lector", "Your reader profile"); "espacio" -> L("Liberar espacio", "Free up space"); else -> L("Acerca de", "About")
     }
     Box(Modifier.fillMaxSize()) {
         ArtBackground()
@@ -132,6 +134,7 @@ fun SettingsPage(page: String) {
                     "apariencia" -> Appearance()
                     "lector" -> ReaderSettings()
                     "voz" -> VoiceSettings()
+                    "espacio" -> StorageSettings()
                     "traduccion" -> TranslationSettings()
                     "biblioteca" -> LibrarySettings()
                     "fuentes" -> SourceSettings()
@@ -170,7 +173,7 @@ private fun Appearance() {
         Text(L("Intensidad del fondo", "Background strength"), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.1f..1f)
         SwitchRow(L("Fondo en movimiento", "Moving background"), Live.move,
-            L("Ella respira y parpadea; ondean el cabello y el agua. Gasta algo más de batería y se detiene con el ahorro de batería.",
+            L("Ella respira y parpadea; el viento mueve su cabello y las telas, y las mariposas vuelan. Gasta algo más de batería y se detiene con el ahorro de batería.",
                 "She breathes and blinks; hair and water sway. Uses a bit more battery and stops in battery saver.")) { Live.putMove(it) }
     }
     SwitchRow(L("Cristal líquido", "Liquid glass"), Live.liquid,
@@ -184,6 +187,8 @@ private fun Appearance() {
     SwitchRow(L("Animación de entrada", "Intro animation"), Prefs.splash, L("Al abrir desde el ícono. Se salta tocando la pantalla.", "When opening from the icon. Tap to skip.")) {
         Prefs.setSplash(it)
     }
+    if (Prefs.splash) SwitchRow(L("Sonido de entrada", "Intro sound"), Prefs.introSound,
+        L("El estallido del capullo. No suena con el teléfono en silencio ni si hay música.", "The cocoon's boom. Silent when the phone is muted or music is playing.")) { Prefs.setIntroSound(it) }
     Gap(12)
     Text(L("Idioma de la app", "App language"), style = MaterialTheme.typography.labelLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -350,6 +355,7 @@ private fun LibrarySettings() {
         Slider(Prefs.parallel.toFloat(), { Prefs.setParallel(it.toInt()) }, valueRange = 1f..8f, steps = 6)
     }
     Text(L("Espacio usado por capítulos: ", "Space used by chapters: ") + (if (mb < 0) "…" else String.format(Locale.US, "%.1f MB", mb)), style = MaterialTheme.typography.bodyMedium)
+    TextButton(onClick = { Nav.go(Screen.Settings("espacio")) }) { Text(L("Borrar capítulos recopilados y traducciones", "Clear collected chapters and translations")) }
     TextButton(onClick = { confirmClean = true }) { Text(L("Borrar datos de novelas que no están en la biblioteca", "Clear data of novels not in library")) }
     Gap(16)
     Text(L("Copia de seguridad", "Backup"), style = MaterialTheme.typography.titleMedium)

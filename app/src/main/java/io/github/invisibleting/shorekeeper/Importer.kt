@@ -18,7 +18,7 @@ object FolderSync {
     /** «(101-200)» al final del nombre: es una parte de la novela. */
     val PART = Regex("\\s*\\((\\d+)\\s*[-–]\\s*(\\d+)\\)\\s*$")
 
-    private fun norm(t: String) = t.replace(PART, "").lowercase().filter { it.isLetterOrDigit() }
+    fun norm(t: String) = t.replace(PART, "").lowercase().filter { it.isLetterOrDigit() }
 
     /**
      * ¿Ya está esta novela en la biblioteca? Con la original de internet basta el mismo título; entre
@@ -107,10 +107,20 @@ object FolderImport {
         return if (vol.isEmpty() || vol == "primary" || vol == "home") name else "SD · $name"
     }
 
+    /** Guarda el permiso de la carpeta: leer y, si Android lo dio, también borrar archivos de ella. */
+    fun grant(ctx: Context, uri: Uri) {
+        val read = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try { ctx.contentResolver.takePersistableUriPermission(uri, read or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        catch (_: Exception) { try { ctx.contentResolver.takePersistableUriPermission(uri, read) } catch (e: Exception) { ErrorLog.record("Guardar permiso de carpeta", e) } }
+    }
+
+    /** Olvida un archivo borrado, para que vuelva a entrar si lo guardas otra vez. */
+    fun forgetFile(docId: String) {
+        Prefs.setString(SEEN, Prefs.getString(SEEN, "").split('\n').filter { it.isNotBlank() && it.substringBeforeLast('|').substringAfter('|') != docId }.joinToString("\n"))
+    }
+
     fun add(ctx: Context, uri: Uri) {
-        try {
-            ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (e: Exception) { ErrorLog.record("Guardar permiso de carpeta", e) }
+        grant(ctx, uri)
         val list = folders().map { it.toString() }
         if (uri.toString() !in list) Prefs.setString(KEY, (list + uri.toString()).joinToString("\n"))
     }
@@ -119,7 +129,9 @@ object FolderImport {
         // Si quedan novelas de esa carpeta que se leen desde el archivo original, se conserva el permiso
         // (sin él dejarían de abrirse).
         if (!keepPermission) try {
-            ctx.contentResolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val w = ctx.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+            ctx.contentResolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                (if (w) android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0))
         } catch (_: Exception) { }
         Prefs.setString(KEY, folders().map { it.toString() }.filter { it != uri.toString() }.joinToString("\n"))
         // Se olvida lo visto de esa carpeta: si se vuelve a añadir, se revisa entera.
@@ -314,11 +326,15 @@ object Importer {
     fun import(ctx: Context, uri: Uri): LibNovel {
         val name = displayName(ctx, uri)
         val low = name.lowercase()
-        return when {
+        LinkedFiles.keep(ctx, uri)
+        val n = when {
             low.endsWith(".epub") -> importEpub(ctx, uri, name)
             low.endsWith(".pdf") -> importPdf(ctx, uri, name)
             else -> importTxt(ctx, uri, name)
         }
+        // Se recuerda de qué archivo salió, para poder borrarlo desde la app.
+        Library.update(n.key) { it.copy(file = uri.toString()) }
+        return Library.get(n.key) ?: n
     }
 
     private fun resolve(base: String, href: String): String {
@@ -371,7 +387,6 @@ object Importer {
         val key = novelKey("local", "epub:" + sha(fileName + files.size))
         // Modo «leer desde el archivo original»: no se copia el texto, solo se recuerda dónde está.
         val link = LinkedFiles.enabled
-        if (link) LinkedFiles.keep(ctx, uri)
         val chapters = ArrayList<ChapterState>()
         val coverBytes = findCover(opf, opfPath, manifest) { entry(files, it) }
         for (ref in opf.select("spine > itemref")) {
@@ -582,7 +597,9 @@ object LinkedFiles {
 
     /** Pide a Android poder volver a leer el archivo después (sin esto el permiso dura solo esta vez). */
     fun keep(ctx: Context, uri: Uri) {
-        try { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+        val read = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try { ctx.contentResolver.takePersistableUriPermission(uri, read or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        catch (_: Exception) { try { ctx.contentResolver.takePersistableUriPermission(uri, read) } catch (_: Exception) { } }
     }
 
     private val cache = object : LinkedHashMap<String, List<String>>(8, 0.75f, true) {

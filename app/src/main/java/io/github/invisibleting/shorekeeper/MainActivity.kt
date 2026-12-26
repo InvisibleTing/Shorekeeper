@@ -184,7 +184,7 @@ private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, de
         translationX = -Live.tx * tilt
         translationY = Live.ty * tilt
     }
-    if (moving) MovingArt(Modifier.fillMaxSize().background(bg).then(m)) else Image(painterResource(R.drawable.fondo), null, m,
+    if (moving) LivingArt(Modifier.fillMaxSize().background(bg).then(m)) else Image(painterResource(R.drawable.fondo), null, m,
         contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
         0f to bg.copy(alpha = 0.10f * p),

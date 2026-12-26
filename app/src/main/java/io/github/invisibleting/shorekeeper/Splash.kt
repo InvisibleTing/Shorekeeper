@@ -444,6 +444,10 @@ private fun DrawScope.drawCocoon(m: SplashModel, t0: Float) {
 fun SplashScreen(onDone: () -> Unit) {
     val anim = remember { Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val sound = remember { IntroSound(ctx.applicationContext).apply { prepare() } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sound.release() } }
+    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { anim.value }.collect { sound.at(it) } }
     LaunchedEffect(Unit) {
         anim.animateTo(SPLASH_TOTAL, tween((SPLASH_TOTAL * 1000).toInt(), easing = LinearEasing))
         onDone()

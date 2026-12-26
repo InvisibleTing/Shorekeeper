@@ -52,6 +52,8 @@ data class LibNovel(
     val checkedAt: Long = 0L,
     /** De qué carpeta vino: "sk" = Descargas/Shorekeeper, o la dirección de una carpeta elegida. Vacío = de otro lado. */
     val origin: String = "",
+    /** Dirección del archivo EPUB, PDF o TXT del que se importó. */
+    val file: String = "",
 ) {
     val unread: Int get() = (total - readCount).coerceAtLeast(0)
 }
@@ -195,7 +197,7 @@ object Library {
         .put("status", n.status).put("lib", n.inLibrary).put("cat", n.category).put("added", n.addedAt)
         .put("lastAt", n.lastReadAt).put("lastCh", n.lastChapter).put("lastPos", n.lastPos)
         .put("total", n.total).put("read", n.readCount).put("dl", n.downloaded).put("new", n.newCount)
-        .put("checked", n.checkedAt).put("origin", n.origin)
+        .put("checked", n.checkedAt).put("origin", n.origin).put("file", n.file)
 
     private fun fromJson(o: JSONObject) = LibNovel(
         key = o.getString("key"), sourceId = o.getString("src"), path = o.getString("path"),
@@ -204,7 +206,7 @@ object Library {
         inLibrary = o.optBoolean("lib"), category = o.optString("cat"), addedAt = o.optLong("added"),
         lastReadAt = o.optLong("lastAt"), lastChapter = o.optInt("lastCh", -1), lastPos = o.optInt("lastPos"),
         total = o.optInt("total"), readCount = o.optInt("read"), downloaded = o.optInt("dl"),
-        newCount = o.optInt("new"), checkedAt = o.optLong("checked"), origin = o.optString("origin"),
+        newCount = o.optInt("new"), checkedAt = o.optLong("checked"), origin = o.optString("origin"), file = o.optString("file"),
     )
 
     fun dir(key: String) = File(root, key).apply { mkdirs() }
@@ -386,9 +388,41 @@ object Library {
 
     @Synchronized
     fun deleteDownloads(key: String) {
-        File(dir(key), "ch").deleteRecursively()
         File(dir(key), "tr").deleteRecursively()
+        // El texto de los libros importados no se puede volver a bajar: solo se borran sus traducciones.
+        if (novels[key]?.sourceId == "local") return
+        File(dir(key), "ch").deleteRecursively()
         saveChapters(key, chapters(key).map { it.copy(downloaded = false) })
+    }
+
+    class NovelUsage(val key: String, val title: String, val inLibrary: Boolean, val bytes: Long)
+    /** Cuánto ocupa lo guardado: [own] son los libros copiados dentro de la app, que no se pueden volver a bajar. */
+    class Usage(val chapters: Long, val translations: Long, val own: Long, val novels: List<NovelUsage>)
+
+    fun usage(): Usage {
+        var ch = 0L; var tr = 0L; var own = 0L; val l = ArrayList<NovelUsage>()
+        fun size(f: File) = f.listFiles()?.sumOf { it.length() } ?: 0L
+        for (d in root.listFiles().orEmpty()) {
+            val n = novels[d.name]; val c = size(File(d, "ch")); val t = size(File(d, "tr")); val local = n?.sourceId == "local"
+            if (local) own += c else ch += c
+            tr += t
+            val b = t + (if (local) 0L else c)
+            if (n != null && b > 0) l += NovelUsage(n.key, n.title, n.inLibrary, b)
+        }
+        return Usage(ch, tr, own, l.sortedByDescending { it.bytes })
+    }
+
+    /** Borra capítulos recopilados o traducciones de [keys] (null = de todas). El progreso y las fichas se quedan. */
+    fun clearSaved(keys: List<String>?, chapters: Boolean, translations: Boolean) {
+        for (d in root.listFiles().orEmpty()) {
+            if (keys != null && d.name !in keys) continue
+            val n = novels[d.name]
+            if (translations) File(d, "tr").deleteRecursively()
+            if (chapters && n?.sourceId != "local") {
+                File(d, "ch").deleteRecursively()
+                if (n != null) synchronized(this) { chapters(d.name).let { l -> if (l.any { it.downloaded }) saveChapters(d.name, l.map { it.copy(downloaded = false) }) } }
+            }
+        }
     }
 
     // ── Traducciones guardadas ──
