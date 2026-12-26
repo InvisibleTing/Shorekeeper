@@ -11,7 +11,7 @@ canvas{display:block}
 <img id="fondo" src="../app/src/main/res/drawable-nodpi/fondo.webp" style="display:none">
 <script>
 // Vista previa de la animación de entrada de Shorekeeper. Misma matemática que Splash.kt.
-const TOTAL = 4.2;
+const TOTAL = 4.7;
 const BG0 = '#04050f', BLUE = [58,123,255], CYAN = [127,212,255], DEEP = [30,60,200], STAR = [243,217,160], ICE = [240,252,255];
 const rgba = (c,a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0,Math.min(1,a))})`;
 const clamp01 = x => Math.max(0, Math.min(1, x));
@@ -106,15 +106,95 @@ const R1 = rng(5); const SKY = []; for (let i=0;i<70;i++) SKY.push([R1(), R1(), 
 const R2 = rng(9); const RAYS = []; for (let i=0;i<56;i++) RAYS.push([R2()*6.283, 0.35+R2()*0.75, 0.5+R2()]);
 const R3 = rng(21); const KIDS = []; for (let i=0;i<6;i++) KIDS.push([R3()*6.283, 0.55+R3()*0.5, 0.25+R3()*0.2, R3()*6.28]);
 
-function wave(x, t){
-  // Onda de energía simétrica con picos, como la del video de referencia.
-  const e = Math.pow(1-Math.abs(x), 1.15);
-  const s = Math.abs(Math.sin(41*x + 9*t)) * (0.55 + 0.45*Math.abs(Math.sin(17*x - 6*t))) * (0.7 + 0.3*Math.sin(5*x + 3*t));
-  const spike = Math.exp(-Math.pow(x/0.05,2)) * 1.0 + Math.exp(-Math.pow((Math.abs(x)-0.16)/0.035,2)) * 0.45;
-  return e * (0.12 + 0.88*s) * 0.62 + spike;
+// ── Las cinco grietas (como las de Rover), acostadas y con los azules de Shorekeeper ──
+const CRACK = [86,168,255], CRACK_L = [186,228,255], CRACK_D = [44,76,226];
+const CUTS = [
+  {c:-0.405, hh:0.074, b:0.019, L:[[-0.42,0.034],[0.10,0.088],[0.55,0.030]], R:[[-0.15,0.074],[0.34,0.036]]},
+  {c:-0.232, hh:0.079, b:0.025, L:[[-0.50,0.040],[-0.02,0.150],[0.40,0.062]], R:[[-0.30,0.050],[0.14,0.132],[0.62,0.036]]},
+  {c: 0.000, hh:0.134, b:0.043, L:[[-0.62,0.050],[-0.24,0.110],[0.03,0.300],[0.36,0.092],[0.70,0.040]], R:[[-0.46,0.072],[-0.05,0.285],[0.22,0.125],[0.58,0.052]]},
+  {c: 0.232, hh:0.079, b:0.025, L:[[-0.60,0.034],[-0.12,0.126],[0.34,0.052]], R:[[-0.36,0.058],[0.04,0.155],[0.48,0.042]]},
+  {c: 0.405, hh:0.074, b:0.019, L:[[-0.30,0.036],[0.12,0.076]], R:[[-0.52,0.028],[-0.08,0.090],[0.44,0.032]]},
+];
+// Un lado del corte, de arriba abajo: púas muy finas y valles en ángulo (sin curvas redondas)
+function sidePts(cut, list, dir, open){
+  const pts=[[0,-1]];
+  const body = y => cut.b*Math.pow(1-Math.abs(y),0.6);
+  for (let i=0;i<list.length;i++){
+    const [y,len]=list[i], prev=i?list[i-1][0]:-1, next=i<list.length-1?list[i+1][0]:1;
+    const y0=y-Math.min(0.16,(y-prev)*0.45), y1=y+Math.min(0.16,(next-y)*0.45);
+    const tip=body(y)+(len-body(y))*Math.pow(open,1.6);        // las púas se estiran al final
+    pts.push([body(y0),y0],[body(y)+(tip-body(y))*0.26,y0+(y-y0)*0.66],[tip*1.12,y],[body(y)+(tip-body(y))*0.26,y1-(y1-y)*0.66],[body(y1),y1]);
+  }
+  pts.push([0,1]);
+  return pts.map(([x,y])=>[dir*x*open, cut.c+y*cut.hh]);
+}
+// Resplandor de un corte: dos elipses difusas (vertical y horizontal), baratas de dibujar en el teléfono
+function glow(g, x, y, rx, ry, a){
+  if (rx<1||ry<1||a<=0.01) return;
+  g.save(); g.translate(x,y); g.scale(rx,ry);
+  const q=g.createRadialGradient(0,0,0,0,0,1); q.addColorStop(0,rgba(CRACK,0.55*a)); q.addColorStop(0.45,rgba(CRACK,0.22*a)); q.addColorStop(1,rgba(CRACK,0));
+  g.fillStyle=q; g.fillRect(-1,-1,2,2); g.restore();
+}
+function cutGlow(g, cut, cx, cy, W, H, open, a){
+  const reach=Math.max(...cut.L.map(p=>p[1]),...cut.R.map(p=>p[1])), y=cy+cut.c*H;
+  glow(g,cx,y,(cut.b*2.6+0.03)*W*open,cut.hh*1.25*H,a);
+  glow(g,cx,y,reach*1.15*W*open,cut.hh*0.45*H,a*0.8);
+}
+// Contorno de un corte. open 0..1; W y H = escala horizontal y vertical en píxeles
+function cutPath(P, cut, cx, cy, W, H, open){
+  const tall = 0.55+0.45*open, fy = y => cy+(cut.c+(y-cut.c)*tall)*H;
+  const l=sidePts(cut,cut.L,-1,open), r=sidePts(cut,cut.R,1,open).reverse();
+  l.concat(r).forEach(([x,y],i)=> i?P.lineTo(cx+x*W,fy(y)):P.moveTo(cx+x*W,fy(y)));
+  P.closePath();
+}
+const FISSURE = (() => { const r=rng(314), pts=[]; const n=46; for(let i=0;i<=n;i++) pts.push([(r()*2-1)*0.016*(i%2?1:0.4), i/n-0.5]); return pts; })();
+// Grietas finas que se ramifican hacia los lados
+const BRANCH = (() => { const r=rng(808), out=[]; for(let k=0;k<22;k++){ let y=(r()-0.5)*0.92, x=0, d=k%2?1:-1; const l=[[0,y]]; const n=3+Math.floor(r()*4);
+  for(let j=0;j<n;j++){ x+=d*(0.02+r()*0.06); y+=(r()*2-1)*0.022; l.push([x,y]); } out.push([l,r()]); } return out; })();
+
+
+const STARTS = [1.06,0.90,0.74,0.94,1.10];
+// Se dibuja de pie y se gira un cuarto de vuelta: «arriba» de Rover es aquí la izquierda.
+function drawCrack(g, t0, close, u, w, cx, cy){
+  const CH = w*1.04, CW = u*1.0;
+  const quake = bell(t0,0.72,0.80,1.25)*u*0.012;
+  g.save(); g.translate(cx+Math.sin(t0*97)*quake, cy+Math.cos(t0*83)*quake); g.rotate(-Math.PI/2);
+  const run = easeOut(seg(t0,0.12,0.72)), fis = Math.min(1,run*4)*(1-close);
+  if (fis>0.01){
+    const P=new Path2D(); let on=false;
+    for (const [x,y] of FISSURE){ if (Math.abs(y)>0.5*run+0.01) continue; if(on)P.lineTo(x*u,y*CH); else {P.moveTo(x*u,y*CH); on=true;} }
+    g.lineJoin='miter';
+    for (const [lw,a] of [[0.030,0.10],[0.012,0.25],[0.004,0.95]]){ g.strokeStyle=rgba(lw<0.005?ICE:CRACK,a*fis); g.lineWidth=u*lw; g.stroke(P); }
+    for (const sgn of [-1,1]) if (run<1) star(g, 0, sgn*0.5*run*CH, u*0.02, [240,252,255], 1-run*0.5);
+  }
+  const br = easeOut(seg(t0,0.70,1.15))*(1-close);
+  if (br>0.01) for (const [l,ph] of BRANCH){
+    const k=clamp01(br*1.3-ph*0.3), P=new Path2D();
+    l.forEach(([x,y],i)=> i?P.lineTo(x*k*u*1.5,y*CH):P.moveTo(0,y*CH));
+    g.strokeStyle=rgba(CRACK,0.55*k*(1-close)); g.lineWidth=u*0.0028; g.stroke(P);
+  }
+  CUTS.forEach((cut,i)=>{
+    const q=seg(t0, STARTS[i], STARTS[i]+0.42); if(q<=0) return;
+    const open=(q<0.4?0.30*easeOut(q/0.4):0.30+0.70*easeOut((q-0.4)/0.6))*(1+0.025*Math.sin(t0*22+i))*(1-close);
+    if(open<0.01) return;
+    const P=new Path2D(); cutPath(P,cut,0,0,CW,CH,open);
+    g.lineJoin='miter'; g.miterLimit=3; cutGlow(g,cut,0,0,CW,CH,open,1);
+    const R=CW*(i===2?0.30:0.16), gg=g.createRadialGradient(0,cut.c*CH,0,0,cut.c*CH,R);
+    gg.addColorStop(0,rgba([255,255,255],1)); gg.addColorStop(0.30,rgba(CRACK_L,1)); gg.addColorStop(0.70,rgba(CRACK,1)); gg.addColorStop(1,rgba(CRACK_D,1));
+    g.fillStyle=gg; g.fill(P);
+    const f=seg(t0, STARTS[i]+0.15, STARTS[i]+0.85), r=rng(400+i*17);
+    if(f>0&&f<1) for(let k=0;k<14;k++){
+      const d=r()<0.5?-1:1, X=d*(0.03+easeOut(f)*(0.10+0.55*r()))*u, Y=(cut.c+(r()*2-1)*cut.hh)*CH+(r()*2-1)*f*u*0.12;
+      const z=u*(0.004+0.010*r()), an=r()*6.28+f*6;
+      g.fillStyle=rgba(CRACK_L,(1-f)*(1-close)); g.beginPath();
+      g.moveTo(X+Math.cos(an)*z*1.8,Y+Math.sin(an)*z*1.8); g.lineTo(X+Math.cos(an+2.3)*z*0.7,Y+Math.sin(an+2.3)*z*0.7); g.lineTo(X+Math.cos(an-2.3)*z*0.7,Y+Math.sin(an-2.3)*z*0.7); g.fill();
+    }
+  });
+  g.restore();
 }
 
-function render(t){
+function render(t0){
+  const t = t0 - 0.5;            // del destello en adelante
   const cv = document.getElementById('c'), ctx = cv.getContext('2d');
   const w = cv.width, h = cv.height, u = Math.min(w,h), cx = w/2, cy = h*0.43;
   const exit = seg(t, 3.85, 4.2);
@@ -128,46 +208,12 @@ function render(t){
   if (art > 0 && img.complete){ const sc = Math.max(w/img.width, h/img.height); ctx.globalAlpha = (1-exit)*art; ctx.drawImage(img, (w-img.width*sc)/2, 0, img.width*sc, img.height*sc); ctx.globalAlpha = 1-exit; }
 
   // estrellas del cielo
-  const skyA = seg(t, 0.05, 0.9);
+  const skyA = seg(t0, 0.05, 0.9);
   for (const s of SKY){ const tw = 0.5+0.5*Math.sin(t*s[4]*2+s[3]); star(ctx, s[0]*w, s[1]*h, s[2]*u*0.0045, [220,230,255], skyA*tw*0.8); }
 
-  // ── 1. chispa central y raya de luz ──
-  const spark = bell(t, 0.0, 0.35, 0.9);
-  if (spark > 0){ star(ctx, cx, cy, u*0.02*(0.5+spark), [255,255,255], spark); }
-  const line = bell(t, 0.25, 0.7, 1.55);
-  if (line > 0){
-    const lg = ctx.createLinearGradient(0,cy,w,cy); lg.addColorStop(0, rgba(CYAN,0)); lg.addColorStop(0.5, rgba([255,255,255], line)); lg.addColorStop(1, rgba(CYAN,0));
-    ctx.fillStyle = lg; ctx.fillRect(0, cy - u*0.003, w, u*0.006);
-  }
-
-  // ── 2. onda de energía que crece y se recoge ──
-  const grow = easeOut(seg(t, 0.35, 1.05)) * (1 - easeInOut(seg(t, 1.25, 1.55)));
-  if (grow > 0.001){
-    const span = 0.49*w*grow, amp = u*0.24*grow;
-    for (const [ph, sc, a] of [[1.3, 1.18, 0.22], [2.1, 0.75, 0.35]]){
-      const L = new Path2D(); const M = 120;
-      for (let i=0;i<=M;i++){ const x=-1+2*i/M; const y=wave(x,t+ph)*amp*sc; i?L.lineTo(cx+x*span, cy-y):L.moveTo(cx+x*span, cy-y); }
-      for (let i=M;i>=0;i--){ const x=-1+2*i/M; L.lineTo(cx+x*span, cy+wave(x,t+ph+0.5)*amp*sc*0.9); }
-      L.closePath(); ctx.strokeStyle = rgba(CYAN, a*grow); ctx.lineWidth = 1; ctx.stroke(L);
-      ctx.fillStyle = rgba(BLUE, a*0.35*grow); ctx.fill(L);
-    }
-    const shape = new Path2D(); const N = 140;
-    for (let i=0;i<=N;i++){ const x = -1+2*i/N; const y = wave(x, t)*amp; const X = cx + x*span; i?shape.lineTo(X, cy-y):shape.moveTo(X, cy-y); }
-    for (let i=N;i>=0;i--){ const x = -1+2*i/N; const y = wave(x, t+0.37)*amp*0.92; shape.lineTo(cx + x*span, cy+y); }
-    shape.closePath();
-    for (const [lw,a] of [[u*0.05,0.08],[u*0.025,0.16],[u*0.01,0.3]]){ ctx.strokeStyle = rgba(BLUE, a*grow); ctx.lineWidth = lw; ctx.stroke(shape); }
-    const fg = ctx.createLinearGradient(cx-span, cy, cx+span, cy);
-    fg.addColorStop(0, rgba(DEEP,0)); fg.addColorStop(0.3, rgba(BLUE,0.85)); fg.addColorStop(0.5, rgba([235,248,255],1)); fg.addColorStop(0.7, rgba(BLUE,0.85)); fg.addColorStop(1, rgba(DEEP,0));
-    ctx.fillStyle = fg; ctx.globalAlpha = (1-exit)*Math.min(1, grow*1.4); ctx.fill(shape); ctx.globalAlpha = 1-exit;
-    ctx.strokeStyle = rgba([255,255,255], 0.6*grow); ctx.lineWidth = 1; ctx.stroke(shape);
-    // rayos eléctricos
-    const R = rng(1000 + Math.floor(t*14));
-    for (let k=0;k<3;k++){
-      ctx.beginPath(); let x = cx + (R()*2-1)*span*0.8, y = cy;
-      ctx.moveTo(x,y); for (let j=0;j<7;j++){ x += (R()*2-1)*u*0.04; y += (R()*2-1)*u*0.05; ctx.lineTo(x,y); }
-      ctx.strokeStyle = rgba(CYAN, 0.5*grow*R()); ctx.lineWidth = 1.2; ctx.stroke();
-    }
-  }
+  // ── 1 y 2. una grieta cruza la pantalla de lado a lado y se rompe en cinco ──
+  const close = easeInOut(seg(t0, 1.80, 2.04));
+  if (close < 1) drawCrack(ctx, t0, close, u, w, cx, cy);
 
   // ── 3. destello con rayos ──
   const flash = bell(t, 1.38, 1.55, 2.0);
@@ -232,6 +278,6 @@ function render(t){
 }
 window.render = render;
 window.TOTAL = TOTAL;
-document.fonts.load('40px Pinyon').then(() => document.fonts.load('20px Mont')).then(() => { window.ready = true; render(3.6); });
+document.fonts.load('40px Pinyon').then(() => document.fonts.load('20px Mont')).then(() => { window.ready = true; render(4.1); });
 </script>
 </body></html>
