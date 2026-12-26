@@ -4,7 +4,7 @@ name: Probar en un teléfono virtual
 on:
   workflow_dispatch:
     inputs:
-      guion: { description: 'Guion de tools/prueba', default: 'recorrer', type: choice, options: [recorrer, continuar, pausar, ligera] }
+      guion: { description: 'Guion de tools/prueba', default: 'recorrer', type: choice, options: [recorrer, continuar, pausar, ligera, vuelo] }
 
 jobs:
   probar:
