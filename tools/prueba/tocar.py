@@ -1,7 +1,7 @@
 """Toca en la pantalla el elemento con ese texto. Uso: tocar.py TEXTO [cuál: 0 = primero, -1 = último]"""
 import re,subprocess,sys,time
 txt,which=sys.argv[1],int(sys.argv[2])
-for _ in range(4):
+for _ in range(9):
     x=subprocess.run('adb exec-out uiautomator dump /dev/tty',shell=True,capture_output=True,text=True).stdout
     m=[b for a,c,b in re.findall(r'text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="(\[[^"]*)"',x) if txt.lower() in (a.lower(),c.lower())]
     if m:

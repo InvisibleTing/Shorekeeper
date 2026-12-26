@@ -21,11 +21,11 @@ adb logcat -c
 DL=/sdcard/Download/Shorekeeper; python3 tools/prueba/epubs.py libros; adb shell mkdir -p $DL; for f in libros/*.epub; do adb push "$f" $DL/ >/dev/null; done; adb shell ls -la $DL
 largo(){ adb shell input swipe $1 $2 $1 $2 1100; sleep ${3:-3}; }
 echo "== versión anterior: elegir la carpeta"; start 20; adb shell am force-stop $P; adb shell "sed -i 's#<map>#<map><string name=\"liveBg\">0</string><string name=\"liveMove\">0</string>#' $D/shared_prefs/shorekeeper.xml"; start 15
-t Biblioteca 0 5; t SHOREKEEPER 0 3; t "Revisar la carpeta Shorekeeper" 0 6; t "Elegir la carpeta" 0 8; shot 01-elegir; t "Use this folder" 0 4; t Allow 0 12; shot 02-carpeta
+t Biblioteca 0 20; t SHOREKEEPER 0 4; t "Revisar la carpeta Shorekeeper" 0 6; t "Elegir la carpeta" 0 8; shot 01-elegir; t "Use this folder" 0 4; t Allow 0 12; shot 02-carpeta
 adb shell "grep -o 'Libro [A-Z][a-z]*' $D/files/library.json | sort | uniq -c"
 echo "== actualizar a la nueva"; adb shell am force-stop $P; adb install -r -g app/build/outputs/apk/release/app-x86_64-release.apk; start 25; shot 03-inicio
 echo "== liberar espacio"; t Ajustes 0 4; shot 06-ajustes; t "Liberar espacio" 0 5; shot 07-espacio; adb shell "du -s $D/files/novels"; t Borrar 0 3; shot 08-confirmar; t Borrar -1 5; shot 09-espacio; adb shell "du -s $D/files/novels"; back 3
-echo "== borrar uno para siempre"; t Biblioteca 0 4; t SHOREKEEPER 0 4; adb shell input swipe 360 1000 360 700 500; sleep 2; shot 10-carpeta
+echo "== borrar uno para siempre"; t Biblioteca 0 15; t SHOREKEEPER 0 5; adb shell input swipe 360 1000 360 700 500; sleep 2; shot 10-carpeta
 python3 - <<'PY'
 import re,subprocess
 x=subprocess.run('adb exec-out uiautomator dump /dev/tty',shell=True,capture_output=True,text=True).stdout
