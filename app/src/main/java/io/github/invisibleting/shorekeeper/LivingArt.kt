@@ -33,7 +33,7 @@ import kotlin.math.sin
 /*
  * El fondo vivo: la imagen de siempre, separada en capas y movida punto por punto por la tarjeta gráfica.
  *  - fondo_capa: la imagen sin las mariposas · fondo_vuelo: solo las mariposas (se suman como luz)
- *  - fondo_zonas: qué se mueve y cuánto. Rojo = cabello y velo, verde = telas y listones, azul = cercanía.
+ *  - fondo_zonas: qué se mueve y cuánto. Rojo = cercanía, verde = telas y listones, azul = cabello y velo.
  * Las capas y la vista previa salen de tools/prototipos/fondo. Necesita Android 13; en los anteriores se usa [MovingArt].
  */
 private const val ART_SHADER = """
@@ -60,11 +60,10 @@ vec3 moth(vec2 p,vec2 c,float r,float ax,float ph,float sp,float go){
 }
 
 vec3 scene(vec2 p){
-  vec3 k=MASK(p); float dep=k.r;
-  // la cámara deriva despacio: lo cercano se mueve más que el cielo
-  vec2 cam=vec2(sin(T*.33)+.35*sin(T*.71+1.),.6*sin(T*.27+.8));
-  vec2 d=cam*(dep-.42)*22.;
-  k=MASK(p-d); 
+  // la cámara deriva despacio: lo cercano se mueve más que el cielo. Se busca en tres pasos qué punto de la imagen cae aquí
+  vec2 cam=vec2(sin(T*.33)+.35*sin(T*.71+1.),.6*sin(T*.27+.8))*10.5;
+  vec3 k=MASK(p); vec2 d=cam*(k.r-.42); k=MASK(p-d); d=cam*(k.r-.42); k=MASK(p-d); d=cam*(k.r-.42); k=MASK(p-d);
+  float dep=k.r;
   float br=sin(T*1.35)+.18*sin(T*2.7);
   d+=zone(p,vec2(440.,600.),vec2(210.,230.),.05)*vec2(1.6,-5.6)*br;
   float hd=zone(p,vec2(262.,372.),vec2(225.,175.),.42);

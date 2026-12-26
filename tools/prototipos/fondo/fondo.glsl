@@ -16,11 +16,10 @@ vec3 moth(vec2 p,vec2 c,float r,float ax,float ph,float sp,float go){
 }
 
 vec3 scene(vec2 p){
-  vec3 k=MASK(p); float dep=k.r;
-  // la cámara deriva despacio: lo cercano se mueve más que el cielo
-  vec2 cam=vec2(sin(T*.33)+.35*sin(T*.71+1.),.6*sin(T*.27+.8));
-  vec2 d=cam*(dep-.42)*22.;
-  k=MASK(p-d); 
+  // la cámara deriva despacio: lo cercano se mueve más que el cielo. Se busca en tres pasos qué punto de la imagen cae aquí
+  vec2 cam=vec2(sin(T*.33)+.35*sin(T*.71+1.),.6*sin(T*.27+.8))*10.5;
+  vec3 k=MASK(p); vec2 d=cam*(k.r-.42); k=MASK(p-d); d=cam*(k.r-.42); k=MASK(p-d); d=cam*(k.r-.42); k=MASK(p-d);
+  float dep=k.r;
   float br=sin(T*1.35)+.18*sin(T*2.7);
   d+=zone(p,vec2(440.,600.),vec2(210.,230.),.05)*vec2(1.6,-5.6)*br;
   float hd=zone(p,vec2(262.,372.),vec2(225.,175.),.42);
