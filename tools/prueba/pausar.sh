@@ -12,7 +12,7 @@ adb shell setprop ro.hw_timeout_multiplier 20; adb shell stop; sleep 3; adb shel
 for i in $(seq 1 60); do [ "$(adb shell getprop init.svc.bootanim | tr -d '\r')" = stopped ] && adb shell pm path android >/dev/null 2>&1 && break; sleep 3; done; sleep 15; adb shell input keyevent 82
 adb shell getprop ro.hw_timeout_multiplier; adb shell settings put secure immersive_mode_confirmations confirmed; adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell wm size 720x1600; adb shell wm density 280
-adb install -r -g app/build/outputs/apk/debug/app-x86_64-debug.apk
+adb install -r -g app/build/outputs/apk/release/app-x86_64-release.apk
 python3 tools/prueba/sembrar.py semilla
 adb push semilla /data/local/tmp/semilla >/dev/null
 U=$(adb shell stat -c %U $D)

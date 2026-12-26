@@ -4,7 +4,7 @@ name: Probar en un teléfono virtual
 on:
   workflow_dispatch:
     inputs:
-      guion: { description: 'Guion de tools/prueba', default: 'recorrer', type: choice, options: [recorrer, continuar, pausar] }
+      guion: { description: 'Guion de tools/prueba', default: 'recorrer', type: choice, options: [recorrer, continuar, pausar, ligera] }
 
 jobs:
   probar:
@@ -22,7 +22,11 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.9 }
-      - run: gradle assembleDebug --no-daemon -q
+      - run: gradle assembleRelease --no-daemon -q
+      - name: Peso de cada parte
+        run: |
+          ls -la app/build/outputs/apk/release/
+          unzip -v app/build/outputs/apk/release/app-arm64-v8a-release.apk | sort -k3 -n -r | awk '{print $3,$1,$8}' | head -25
       - name: Permitir KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

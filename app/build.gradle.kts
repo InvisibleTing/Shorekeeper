@@ -39,7 +39,10 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            // R8: quita el código que no se usa y acelera el resto (reglas en proguard-rules.pro).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (keystorePath != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
@@ -54,6 +57,12 @@ android {
         }
     }
 
+    // Diccionarios de pronunciación: solo los de las voces que ofrece la app (es, en, pt, fr, it).
+    androidResources {
+        ignoreAssetsPattern = (listOf("!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "!CVS", "!thumbs.db", "!picasa.ini", "!*~") +
+            ("af am an ar as az ba be bg bn bpy bs ca chr cmn cs cv cy da de el eo et eu fa fi ga gd gn grc gu hak haw he hi hr ht hu hy ia id io is ja jbo ka kk kl kn ko kok ku ky la lb lfn lt lv mi mk ml mr ms mt mto my nci ne nl no nog om or pa pap piqd pl py qdb qu quc qya ro ru sd shn si sjn sk sl smj sq sr sv sw ta te th tk tn tr tt ug uk ur uz vi yue").split(" ").map { "!${it}_dict" }).joinToString(":")
+    }
+
     sourceSets["main"].assets.srcDirs("src/main/assets", "../novedades")
 
     compileOptions {
@@ -63,7 +72,9 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     packaging {
-        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/org/bouncycastle/pqc/**", "/org/bouncycastle/x509/**") }
+        // Las interfaces para C y C++ de sherpa-onnx: la app solo usa la de Java.
+        jniLibs { excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so") }
         jniLibs { pickFirsts += listOf("**/libc++_shared.so", "**/libonnxruntime.so") }
     }
 }
