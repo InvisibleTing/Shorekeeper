@@ -39,7 +39,7 @@ jobs:
           profile: pixel_6
           ram-size: 4096M
           cores: 4
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim
           script: bash tools/prueba/${{ inputs.guion }}.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -47,6 +47,6 @@ jobs:
       - name: Guardar las capturas en una rama aparte
         if: always()
         run: |
-          cd salida && for f in *.png; do convert "$f" -resize 430x "${f%.png}.jpg" && rm "$f" || true; done
+          sudo apt-get install -y -q imagemagick >/dev/null 2>&1; cd salida && for f in *.png; do convert "$f" -resize 430x "${f%.png}.jpg" && rm "$f" || true; done
           git init -q -b capturas && git add -A && git -c user.name=prueba -c user.email=prueba@users.noreply.github.com commit -qm "Capturas de prueba"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" capturas
