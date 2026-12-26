@@ -54,6 +54,9 @@ import kotlin.math.sin
 
 object Live {
     var on by mutableStateOf(Prefs.getString("liveBg", "1") == "1")
+    /** La imagen de fondo se mueve (respira, ondea el cabello, aletean las mariposas). */
+    var move by mutableStateOf(Prefs.getString("liveMove", "1") == "1")
+    fun putMove(v: Boolean) { move = v; Prefs.setString("liveMove", if (v) "1" else "0") }
     var tilt by mutableStateOf(Prefs.getString("liveTilt", "1") == "1")
     var haptics by mutableStateOf(Prefs.getString("haptics", "1") == "1")
     /** Cristal líquido real (Android 13+). */

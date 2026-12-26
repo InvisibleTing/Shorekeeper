@@ -512,7 +512,7 @@ private fun RecentCarousel(items: List<LibNovel>) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val card = (maxWidth * 0.62f).coerceAtMost(300.dp)
             val side = ((maxWidth - card) / 2).coerceAtLeast(0.dp)
-            HorizontalPager(pager, Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side),
+            HorizontalPager(pager, Modifier.fillMaxWidth().edgeGlass(pager, edge = 0.13f, pull = 0.45f, lift = 0.08f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side, vertical = 8.dp),
                 // La lista puede cambiar de tamaño mientras el carrusel se arma: nunca se pide una que ya no existe.
                 pageSpacing = 4.dp, beyondViewportPageCount = 2, key = { items.getOrNull(it)?.key ?: "vacía$it" }) { page ->
                 val n = items.getOrNull(page) ?: return@HorizontalPager
@@ -663,13 +663,13 @@ private fun CurvedShelf(title: String, strap: String, items: List<LibNovel>) {
         Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Gap(10)
         androidx.compose.foundation.lazy.LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), modifier = Modifier.fillMaxWidth()) {
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp), modifier = Modifier.fillMaxWidth().edgeGlass(state)) {
             items(items.size, key = { items[it].key }) { i ->
                 val n = items[i]
                 Column(Modifier.width(112.dp).graphicsLayer {
                     val info = state.layoutInfo
                     val it = info.visibleItemsInfo.firstOrNull { v -> v.index == i }
-                    if (it != null) {
+                    if (it != null && !edgeGlassOn) {
                         val end = info.viewportEndOffset.toFloat(); val start = info.viewportStartOffset.toFloat()
                         val right = ((it.offset + it.size - end) / it.size).coerceIn(0f, 1f)
                         val left = ((start - it.offset) / it.size).coerceIn(0f, 1f)

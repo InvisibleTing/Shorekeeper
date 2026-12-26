@@ -153,38 +153,44 @@ fun ArtBackground(progress: Float = 1f) {
     val slot = LocalGlass.current
     if (slot != null) androidx.compose.runtime.SideEffect { slot.active = true }
     Box(Modifier.fillMaxSize()) {
-      // Lo que va aquí es lo que el cristal líquido difumina y deforma.
+      // Lo que va aquí es lo que el cristal líquido difumina y deforma. Siempre es la imagen quieta: así no se recalcula en cada cuadro.
       Box(Modifier.fillMaxSize()
           .then(if (slot != null) Modifier.layerBackdrop(slot.layer) else Modifier)
           .background(bg)) {
-        if (Prefs.artBackground) {
-            val p = progress.coerceIn(0f, 1f)
-            val base = Prefs.artStrength * (if (isDark()) 1f else 0.8f)
-            // Arriba de la Biblioteca el fondo se ve casi completo; al bajar se atenúa hasta la intensidad elegida.
-            val a = (1f - p) * 1f + p * base
-            // La imagen no cambia de tamaño ni de lugar entre pestañas: solo se atenúa. Se mueve un poco al inclinar.
-            Image(painterResource(R.drawable.fondo), null,
-                Modifier.fillMaxSize().graphicsLayer {
-                    alpha = a
-                    scaleX = 1.08f; scaleY = 1.08f
-                    val tilt = with(dens) { 12.dp.toPx() }
-                    translationX = -Live.tx * tilt
-                    translationY = Live.ty * tilt
-                },
-                contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to bg.copy(alpha = 0.10f * p),
-                0.5f to bg.copy(alpha = 0.10f + 0.25f * p),
-                1f to bg.copy(alpha = 0.55f + 0.15f * p),
-            )))
-        }
+        if (Prefs.artBackground) ArtImage(progress, bg, dens.density, moving = false)
       }
+      // Encima, la misma imagen en movimiento.
+      if (Prefs.artBackground && Live.move) Box(Modifier.fillMaxSize()) { ArtImage(progress, bg, dens.density, moving = true) }
       // Las mariposas van fuera de lo grabado: así el cristal no se recalcula en cada cuadro.
       if (Prefs.artBackground) {
           TiltListener()
           LiveLayer(isDark())
       }
     }
+}
+
+/** La imagen con su intensidad y el degradado que ayuda a leer. */
+@Composable
+private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, density: Float, moving: Boolean) {
+    val p = progress.coerceIn(0f, 1f)
+    val base = Prefs.artStrength * (if (isDark()) 1f else 0.8f)
+    // Arriba de la Biblioteca el fondo se ve casi completo; al bajar se atenúa hasta la intensidad elegida.
+    val a = (1f - p) * 1f + p * base
+    // La imagen no cambia de tamaño ni de lugar entre pestañas: solo se atenúa. Se mueve un poco al inclinar.
+    val m = Modifier.fillMaxSize().graphicsLayer {
+        alpha = a
+        scaleX = 1.08f; scaleY = 1.08f
+        val tilt = 12f * density
+        translationX = -Live.tx * tilt
+        translationY = Live.ty * tilt
+    }
+    if (moving) MovingArt(Modifier.fillMaxSize().background(bg).then(m)) else Image(painterResource(R.drawable.fondo), null, m,
+        contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+        0f to bg.copy(alpha = 0.10f * p),
+        0.5f to bg.copy(alpha = 0.10f + 0.25f * p),
+        1f to bg.copy(alpha = 0.55f + 0.15f * p),
+    )))
 }
 
 @Composable

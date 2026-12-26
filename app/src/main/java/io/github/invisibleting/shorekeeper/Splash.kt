@@ -13,13 +13,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -40,23 +43,20 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
 /*
- * Animación de entrada (unos 4 segundos, se salta tocando la pantalla):
- * 1. una chispa y una raya de luz; 2. una onda de energía que crece (inspirada en el video de
- * referencia); 3. un destello con rayos; 4. partículas que forman la mariposa, como el logo de
- * AETHER; 5. la mariposa se vuelve sólida, con alas como las del fondo; 6. el nombre en letra
- * caligráfica y mariposas pequeñas que salen volando. La vista previa (tools/splash_preview.html)
- * usa exactamente la misma matemática.
+ * Animación de entrada (4,7 segundos, se salta tocando la pantalla):
+ * 1. un capullo llena la pantalla y late con luz; 2. se rompe de arriba abajo por la marca dibujada por
+ * el usuario y se abre en dos; 3. sale la mariposa con las alas plegadas y las extiende; 4. el nombre en
+ * letra caligráfica y mariposas pequeñas que salen volando. La vista previa (tools/splash_preview.html)
+ * usa la misma matemática.
  */
 
-const val SPLASH_TOTAL = 4.2f
+const val SPLASH_TOTAL = 4.7f
 
 private val BG0 = Color(0xFF04050F)
 private val BLUE = Color(58, 123, 255)
@@ -171,7 +171,60 @@ fun DrawScope.artButterfly(center: Offset, size: Float, flap: Float, angleDeg: F
     }
 }
 
-private fun DrawScope.sparkle(c: Offset, r: Float, col: Color, a: Float) {
+private val INNER_LINES_F by lazy { oneSide(VEIN_F, -0.07f) }
+private val INNER_LINES_H by lazy { oneSide(VEIN_H, 0.05f) }
+private fun oneSide(v: FloatArray, y0: Float) = Path().apply { for (i in v.indices step 4) { moveTo(0.06f, y0); quadraticBezierTo(v[i], v[i + 1], v[i + 2], v[i + 3]) } }
+private val FLY_ANTENNAE by lazy { Path().apply { for (k in 0..1) { moveTo(0.36f, -0.02f); quadraticBezierTo(0.62f, -0.12f - 0.08f * k, 0.86f, -0.42f - 0.14f * k) } } }
+
+/**
+ * La misma mariposa volando de lado: el cuerpo va en horizontal y las alas suben y bajan a cada lado.
+ * [beat] es el ángulo de las alas (radianes, positivo = arriba); [dir] 1 = hacia la derecha, -1 = hacia la izquierda;
+ * [pitch] la inclinación del vuelo en radianes.
+ */
+fun DrawScope.artFlying(center: Offset, size: Float, beat: Float, dir: Float, pitch: Float, alpha: Float, glow: Boolean) {
+    if (alpha <= 0.01f || size <= 0f) return
+    val lw = 1f / size; val tilt = 0.42f; val detail = size > 26f
+    fun DrawScope.wing(side: Float, back: Boolean) {
+        val th = if (back) beat - 0.25f else beat; val sw = if (back) -0.10f else 0.50f
+        val c = cos(sw); val q = sin(sw)
+        // El ala plana se gira hacia atrás, se levanta y se proyecta como se ve desde un lado y un poco arriba.
+        val px = side * 0.30f * cos(th); val py = -sin(th) * cos(tilt) + side * cos(th) * sin(tilt)
+        val mx = Matrix(floatArrayOf(c * px - q, c * py, 0f, 0f, -q * px - c, -q * py, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f))
+        val a = alpha * (if (side < 0f) 0.72f else 1f)
+        withTransform({ scale(size, size, Offset.Zero); transform(mx) }) {
+            val paths = if (back) listOf(TAILS[1], HINDS[1]) else listOf(FORES[1])
+            if (glow) for ((w, g) in FLY_GLOW) for (p in paths) drawPath(p, CYAN.copy(alpha = g * alpha), style = Stroke(w, join = StrokeJoin.Round))
+            val fill = Brush.radialGradient(0f to Color(240, 252, 255).copy(alpha = 0.97f * a), 0.28f to Color(188, 236, 255).copy(alpha = 0.94f * a),
+                0.55f to Color(96, 186, 250).copy(alpha = 0.90f * a), 0.80f to Color(64, 112, 236).copy(alpha = 0.88f * a),
+                1f to INDIGO.copy(alpha = 0.86f * a), center = Offset.Zero, radius = if (back) 1.12f else 2.05f)
+            paths.forEachIndexed { i, p ->
+                if (back && i == 0) drawPath(p, Color(112, 214, 255).copy(alpha = 0.92f * a)) else drawPath(p, fill)
+                drawPath(p, Color(176, 226, 255).copy(alpha = 0.75f * a), style = Stroke(1.1f * lw, join = StrokeJoin.Round))
+            }
+            if (detail) {
+                drawPath(if (back) PALES_H[1] else PALES_F[1], Color(246, 253, 255).copy(alpha = 0.50f * a))
+                drawPath(if (back) INNER_LINES_H else INNER_LINES_F, Color(52, 120, 214).copy(alpha = 0.5f * a), style = Stroke(lw))
+                if (!back) for (i in SPOTS.indices step 4) {
+                    val o = Offset(SPOTS[i], SPOTS[i + 1])
+                    rotate(35.5f, o) { drawOval(Color.White.copy(alpha = 0.92f * a), Offset(o.x - SPOTS[i + 2], o.y - SPOTS[i + 3]), Size(SPOTS[i + 2] * 2, SPOTS[i + 3] * 2)) }
+                }
+            }
+        }
+    }
+    withTransform({ translate(center.x, center.y); scale(if (dir < 0f) -1f else 1f, 1f, Offset.Zero); rotate(pitch * 57.29578f, Offset.Zero) }) {
+        wing(-1f, true); wing(-1f, false)
+        withTransform({ scale(size, size, Offset.Zero); rotate(5.7f, Offset.Zero) }) {
+            drawOval(Color(84, 166, 232).copy(alpha = alpha), Offset(-0.48f, -0.022f), Size(0.80f, 0.084f))
+            drawOval(Color(232, 248, 255).copy(alpha = 0.9f * alpha), Offset(-0.24f, -0.013f), Size(0.52f, 0.036f))
+            drawCircle(Color(120, 196, 244).copy(alpha = alpha), 0.052f, Offset(0.33f, 0f))
+            drawPath(FLY_ANTENNAE, Color(214, 240, 255).copy(alpha = 0.85f * alpha), style = Stroke(1.1f * lw))
+        }
+        wing(1f, true); wing(1f, false)
+    }
+}
+private val FLY_GLOW = listOf(0.24f to 0.03f, 0.15f to 0.05f, 0.07f to 0.09f)
+
+internal fun DrawScope.sparkle(c: Offset, r: Float, col: Color, a: Float) {
     if (a <= 0.01f) return
     drawCircle(Brush.radialGradient(listOf(col.copy(alpha = a * 0.5f), Color.Transparent), c, r * 3f), r * 3f, c)
     val p = Path().apply {
@@ -181,38 +234,128 @@ private fun DrawScope.sparkle(c: Offset, r: Float, col: Color, a: Float) {
     drawPath(p, col.copy(alpha = a))
 }
 
-/** Onda de energía simétrica con picos. */
-private fun wave(x: Float, t: Float): Float {
-    val e = (1f - abs(x)).pow(1.15f)
-    val s = abs(sin(41 * x + 9 * t)) * (0.55f + 0.45f * abs(sin(17 * x - 6 * t))) * (0.7f + 0.3f * sin(5 * x + 3 * t))
-    val spike = exp(-(x / 0.05f).pow(2)) * 1.0f + exp(-((abs(x) - 0.16f) / 0.035f).pow(2)) * 0.45f
-    return e * (0.12f + 0.88f * s) * 0.62f + spike
-}
+/** La marca por la que se rompe el capullo, calcada del dibujo del usuario. Cada pieza: x, y, x, y… Alto total = 1, eje en x = 0. */
+private val MARK = listOf(
+    floatArrayOf(0.0004f, -0.4997f, -0.003f, -0.4804f, -0.0058f, -0.473f, -0.0106f, -0.4665f, 0.0018f, -0.4571f, 0.0055f, -0.4608f, 0.0109f, -0.462f, 0.0118f, -0.4634f, 0.0061f, -0.4727f, 0.0035f, -0.4804f),
+    floatArrayOf(0.0084f, -0.4497f, 0.0016f, -0.4523f, -0.007f, -0.4492f, 0.0027f, -0.4443f),
+    floatArrayOf(0.0021f, -0.4341f, 0.0004f, -0.4225f, -0.005f, -0.4117f, -0.0158f, -0.4046f, -0.0291f, -0.402f, -0.0194f, -0.3978f, -0.0152f, -0.3935f, -0.0132f, -0.3896f, -0.0124f, -0.3799f, -0.0177f, -0.3708f, -0.022f, -0.3674f, -0.0353f, -0.362f, -0.0515f, -0.3586f, -0.0572f, -0.3586f, -0.0589f, -0.3572f, -0.0498f, -0.3563f, -0.0353f, -0.3521f, -0.0254f, -0.3467f, -0.0186f, -0.3399f, -0.0115f, -0.3274f, -0.0098f, -0.3177f, -0.0126f, -0.3103f, -0.0197f, -0.3035f, -0.0115f, -0.3027f, -0.0055f, -0.2993f, -0.0016f, -0.2956f, 0.0058f, -0.2848f, 0.0061f, -0.2916f, 0.0078f, -0.2967f, 0.0106f, -0.3015f, 0.0146f, -0.3047f, 0.0129f, -0.3092f, 0.0129f, -0.3154f, 0.0155f, -0.3197f, 0.0203f, -0.3231f, 0.0166f, -0.3274f, 0.0146f, -0.333f, 0.0175f, -0.3399f, 0.0243f, -0.3467f, 0.0311f, -0.3509f, 0.0427f, -0.3563f, 0.0544f, -0.358f, 0.0561f, -0.3595f, 0.0504f, -0.3595f, 0.0317f, -0.3646f, 0.026f, -0.3674f, 0.0217f, -0.3717f, 0.0209f, -0.3756f, 0.0288f, -0.3807f, 0.02f, -0.3844f, 0.0115f, -0.3921f, 0.0095f, -0.3969f, 0.0104f, -0.404f, 0.018f, -0.4103f, 0.0149f, -0.4117f, 0.0089f, -0.4177f, 0.0044f, -0.4259f),
+    floatArrayOf(0.0078f, -0.2723f, 0.0018f, -0.2652f, -0.0078f, -0.2598f, 0.0018f, -0.2564f, 0.0058f, -0.2516f, 0.0106f, -0.2564f, 0.0172f, -0.2604f, 0.0098f, -0.2669f),
+    floatArrayOf(-0.0998f, -0.1874f, -0.0413f, -0.1843f, -0.0271f, -0.1814f, -0.0251f, -0.178f, -0.0302f, -0.1738f, -0.049f, -0.1687f, -0.0615f, -0.1672f, -0.026f, -0.1647f, -0.0175f, -0.163f, -0.0109f, -0.1601f, -0.005f, -0.1533f, -0.0013f, -0.1434f, -0.003f, -0.1346f, -0.0078f, -0.1281f, 0.001f, -0.1252f, 0.0061f, -0.1181f, 0.007f, -0.1229f, 0.0106f, -0.1303f, 0.0206f, -0.1349f, 0.0254f, -0.1349f, 0.0149f, -0.1434f, 0.0138f, -0.1465f, 0.0149f, -0.1508f, 0.0214f, -0.1562f, 0.0382f, -0.1579f, 0.0285f, -0.163f, 0.0251f, -0.1672f, 0.024f, -0.174f, 0.0265f, -0.1775f, 0.0351f, -0.1826f, 0.0478f, -0.1868f, 0.0691f, -0.1902f, 0.0833f, -0.1911f, 0.0867f, -0.1925f, 0.0504f, -0.1959f, 0.0376f, -0.1985f, 0.0243f, -0.2039f, 0.0189f, -0.2095f, 0.018f, -0.2121f, 0.0189f, -0.2203f, 0.0124f, -0.2269f, 0.0095f, -0.2325f, 0.007f, -0.2425f, 0.0058f, -0.2428f, 0.0035f, -0.2345f, -0.0033f, -0.2269f, -0.0149f, -0.2198f, -0.0248f, -0.2172f, -0.0177f, -0.2147f, -0.0149f, -0.2115f, -0.016f, -0.2073f, -0.0229f, -0.2005f, -0.0302f, -0.1968f, -0.0439f, -0.1934f),
+    floatArrayOf(0.0126f, -0.1014f, 0.0095f, -0.1014f, 0.0033f, -0.1039f, -0.0061f, -0.1008f, 0.005f, -0.0974f),
+    floatArrayOf(0.005f, -0.0928f, 0.0038f, -0.0926f, -0.0007f, -0.0838f, -0.0084f, -0.0761f, -0.0209f, -0.0698f, -0.0283f, -0.0681f, -0.0177f, -0.0639f, -0.0152f, -0.0613f, -0.0124f, -0.0557f, -0.0124f, -0.0477f, -0.016f, -0.0378f, -0.0186f, -0.0344f, -0.0223f, -0.0324f, -0.02f, -0.0292f, -0.0212f, -0.0233f, -0.0246f, -0.0182f, -0.0305f, -0.0131f, -0.049f, -0.0051f, -0.083f, 0.0009f, -0.1168f, 0.0043f, -0.0745f, 0.0082f, -0.0737f, 0.0094f, -0.0762f, 0.0111f, -0.1078f, 0.0136f, -0.198f, 0.0165f, -0.1978f, 0.0176f, -0.1819f, 0.0176f, -0.1052f, 0.0227f, -0.0575f, 0.0287f, -0.0561f, 0.0298f, -0.0575f, 0.0315f, -0.0887f, 0.0341f, -0.0904f, 0.0355f, -0.0711f, 0.0372f, -0.0558f, 0.0415f, -0.039f, 0.0511f, -0.0288f, 0.0613f, -0.0234f, 0.0713f, -0.0234f, 0.0809f, -0.0268f, 0.0897f, -0.0209f, 0.0892f, -0.0169f, 0.0903f, -0.0126f, 0.0945f, -0.0081f, 0.1079f, -0.0089f, 0.1269f, -0.0149f, 0.1448f, -0.02f, 0.1511f, -0.0152f, 0.155f, -0.0124f, 0.1616f, -0.0124f, 0.1644f, -0.0152f, 0.1709f, -0.0237f, 0.1794f, -0.0379f, 0.1848f, -0.066f, 0.1891f, -0.1083f, 0.1908f, -0.1168f, 0.1922f, -0.0703f, 0.1965f, -0.0379f, 0.2016f, -0.0254f, 0.2053f, -0.0203f, 0.2095f, -0.02f, 0.2138f, -0.0237f, 0.2178f, -0.0308f, 0.2203f, -0.0186f, 0.2257f, -0.0101f, 0.2334f, -0.0081f, 0.2411f, -0.0115f, 0.2482f, -0.005f, 0.2555f, -0.0018f, 0.2612f, 0.0001f, 0.2592f, 0.0018f, 0.2518f, 0.0072f, 0.2394f, 0.0155f, 0.2311f, 0.0146f, 0.2212f, 0.0166f, 0.2172f, 0.0212f, 0.2144f, 0.0197f, 0.211f, 0.0226f, 0.2087f, 0.0368f, 0.205f, 0.0603f, 0.2033f, 0.0578f, 0.2019f, 0.0504f, 0.2019f, 0.0456f, 0.1999f, 0.0464f, 0.1985f, 0.0504f, 0.1973f, 0.1004f, 0.1922f, 0.053f, 0.1857f, 0.0291f, 0.1797f, 0.0226f, 0.1752f, 0.0206f, 0.1721f, 0.0206f, 0.165f, 0.0265f, 0.1587f, 0.0223f, 0.1559f, 0.0149f, 0.1445f, 0.0121f, 0.138f, 0.0104f, 0.1275f, 0.0121f, 0.1207f, 0.0155f, 0.1156f, 0.0263f, 0.1116f, 0.0175f, 0.1079f, 0.0124f, 0.1028f, 0.0095f, 0.0954f, 0.0095f, 0.0849f, 0.0141f, 0.0741f, 0.0209f, 0.0664f, 0.0342f, 0.0602f, 0.0436f, 0.0576f, 0.0757f, 0.0542f, 0.0564f, 0.052f, 0.0464f, 0.0483f, 0.0413f, 0.0432f, 0.041f, 0.0398f, 0.0439f, 0.0349f, 0.0495f, 0.0304f, 0.0972f, 0.0176f, 0.1254f, 0.0142f, 0.1557f, 0.0125f, 0.1015f, 0.0094f, 0.0708f, 0.006f, 0.0504f, 0.0009f, 0.0336f, -0.008f, 0.026f, -0.0148f, 0.0206f, -0.0247f, 0.0197f, -0.0344f, 0.0214f, -0.0429f, 0.024f, -0.0483f, 0.0183f, -0.0557f, 0.0155f, -0.063f, 0.0155f, -0.065f, 0.0183f, -0.069f, 0.0314f, -0.0741f, 0.024f, -0.0758f, 0.0149f, -0.0804f, 0.0098f, -0.0846f),
+    floatArrayOf(-0.0158f, 0.2788f, -0.0075f, 0.2819f, -0.001f, 0.2876f, 0.0047f, 0.2819f, 0.0104f, 0.2791f, 0.0194f, 0.2768f, 0.007f, 0.2751f, 0.003f, 0.2731f, -0.001f, 0.2692f, -0.005f, 0.2748f, -0.0089f, 0.2768f, -0.0155f, 0.2777f),
+    floatArrayOf(-0.0018f, 0.293f, -0.0121f, 0.2981f, -0.0072f, 0.3012f, -0.0038f, 0.3064f, -0.0038f, 0.3143f, -0.0072f, 0.3237f, -0.0152f, 0.3302f, -0.0265f, 0.3348f, -0.0152f, 0.3373f, -0.0115f, 0.3421f, -0.0115f, 0.345f, -0.0203f, 0.3558f, -0.0265f, 0.3595f, -0.026f, 0.3654f, -0.0271f, 0.3677f, -0.0331f, 0.3728f, -0.043f, 0.3773f, -0.0708f, 0.3822f, -0.0328f, 0.3864f, -0.0319f, 0.3873f, -0.0328f, 0.3901f, -0.0419f, 0.3932f, -0.0336f, 0.3949f, -0.0271f, 0.3986f, -0.022f, 0.4029f, -0.016f, 0.4114f, -0.0098f, 0.4299f, -0.0098f, 0.4446f, -0.0115f, 0.4475f, 0.005f, 0.4486f, 0.0053f, 0.4466f, 0.001f, 0.437f, 0.0001f, 0.4273f, 0.0018f, 0.4145f, 0.0081f, 0.3986f, 0.0141f, 0.3927f, 0.0231f, 0.3881f, 0.0436f, 0.383f, 0.0603f, 0.3807f, 0.047f, 0.3799f, 0.0291f, 0.3756f, 0.0183f, 0.3702f, 0.0124f, 0.3643f, 0.007f, 0.3526f, 0.007f, 0.3455f, 0.0089f, 0.3407f, 0.0129f, 0.3359f, 0.0072f, 0.3311f, 0.0044f, 0.3254f, 0.0035f, 0.3203f, 0.0044f, 0.303f, 0.0109f, 0.299f, 0.0044f, 0.2973f),
+    floatArrayOf(-0.0095f, 0.4574f, -0.003f, 0.4611f, 0.0041f, 0.458f, -0.0024f, 0.4534f),
+    floatArrayOf(0.005f, 0.4693f, 0.0021f, 0.4702f, -0.0095f, 0.4693f, -0.0072f, 0.4733f, -0.0064f, 0.4787f, -0.0098f, 0.485f, -0.0047f, 0.4912f, -0.003f, 0.5003f, -0.0016f, 0.4994f, 0.0013f, 0.4923f, 0.0053f, 0.4884f, 0.0027f, 0.4813f),
+)
+private const val NS = 420
 
 private class SplashModel {
-    val dots: List<FloatArray>
     val sky: List<FloatArray>
     val rays: List<FloatArray>
     val kids: List<FloatArray>
+    val motes: List<FloatArray>
+    val silk: List<FloatArray>
+    /** Borde izquierdo y derecho de la marca a cada altura: los bordes rotos de las dos mitades. */
+    val left = FloatArray(NS + 1)
+    val right = FloatArray(NS + 1)
     init {
-        // Puntos dentro de la mariposa, para que las partículas la dibujen.
-        val k = 1000f
-        val region = android.graphics.Region()
-        val clip = android.graphics.Region(-2000, -2000, 2000, 2000)
-        for (s in listOf(-1f, 1f)) for (w in listOf(FORE, HIND, TAIL)) {
-            val r = android.graphics.Region(); r.setPath(androidWing(w, s, k), clip); region.op(r, android.graphics.Region.Op.UNION)
-        }
-        val r0 = Lcg(77)
-        val d = ArrayList<FloatArray>()
-        var guard = 0
-        while (d.size < 640 && guard++ < 20000) {
-            val x = (r0.next() * 2 - 1) * 1.45f; val y = r0.next() * 3.0f - 1.55f
-            if (region.contains((x * k).toInt(), (y * k).toInt())) d += floatArrayOf(x, y, r0.next(), r0.next(), r0.next())
-        }
-        dots = d
         val r1 = Lcg(5); sky = List(70) { floatArrayOf(r1.next(), r1.next(), 0.4f + r1.next(), r1.next() * 6.28f, 0.6f + r1.next() * 1.6f) }
         val r2 = Lcg(9); rays = List(56) { floatArrayOf(r2.next() * 6.283f, 0.35f + r2.next() * 0.75f, 0.5f + r2.next()) }
         val r3 = Lcg(21); kids = List(6) { floatArrayOf(r3.next() * 6.283f, 0.55f + r3.next() * 0.5f, 0.25f + r3.next() * 0.2f, r3.next() * 6.28f) }
+        val r4 = Lcg(88); motes = List(110) { floatArrayOf(r4.next() * 6.283f, 0.12f + r4.next() * 0.62f, r4.next(), r4.next(), 0.5f + r4.next()) }
+        val r5 = Lcg(61); silk = List(74) { floatArrayOf(r5.next() * 2.3f - 1.15f, (r5.next() * 2 - 1) * 0.55f, (r5.next() * 2 - 1) * 0.30f, 0.25f + 0.75f * r5.next()) }
+        for (i in 0..NS) {
+            val y = -0.5f + i / NS.toFloat(); var a = 0f; var b = 0f; var hit = false
+            for (p in MARK) {
+                var q = p.size - 2
+                for (k in p.indices step 2) {
+                    val y1 = p[q + 1]; val y2 = p[k + 1]
+                    if ((y1 > y) != (y2 > y)) {
+                        val x = p[q] + (p[k] - p[q]) * (y - y1) / (y2 - y1)
+                        if (!hit) { a = x; b = x; hit = true } else { a = min(a, x); b = max(b, x) }
+                    }
+                    q = k
+                }
+            }
+            left[i] = a; right[i] = b
+        }
+    }
+}
+
+/** Ancho del capullo a cada altura (0..1). */
+private fun shellWidth(y: Float): Float { val a = abs(y); return if (a >= 1f) 0f else (1f - a.pow(2.5f)).pow(0.62f) }
+
+/** La rotura corre desde el centro hacia arriba y abajo, en dos tirones. */
+private fun gapAt(y: Float, t0: Float): Float {
+    val q = clamp01((t0 - 0.62f - abs(y) * 0.84f) / 0.44f)
+    return if (q <= 0f) 0f else if (q < 0.4f) 0.34f * easeOut(q / 0.4f) else 0.34f + 0.66f * easeOut((q - 0.4f) / 0.6f)
+}
+
+private val BREAK_GLOW = listOf(0.13f to 0.05f, 0.075f to 0.08f, 0.035f to 0.14f, 0.014f to 0.30f)
+
+private fun DrawScope.drawCocoon(m: SplashModel, t0: Float) {
+    val w = size.width; val h = size.height
+    val seen = easeOut(seg(t0, 0f, 0.45f)); val open = easeInOut(seg(t0, 1.52f, 2.60f)); val gone = 1f - seg(t0, 2.35f, 2.62f)
+    if (gone <= 0f || seen <= 0f) return
+    val hh = h * 0.76f; val ww = w * 0.82f; val mh = h * 0.86f
+    val beat = max(0f, sin(t0 * 7.2f + 0.7f)).pow(5) * (1 - open)
+    val lum = 0.30f + 0.30f * beat + 0.75f * seg(t0, 0.62f, 1.45f)
+    val shake = bell(t0, 0.62f, 0.72f, 1.0f) * 0.006f + bell(t0, 1.25f, 1.48f, 1.56f) * 0.010f
+    val z = 1f + 0.035f * seg(t0, 0f, 1.5f); val a = seen * gone
+    fun c(r: Int, g: Int, b: Int, al: Float) = Color(r, g, b).copy(alpha = clamp01(al))
+    withTransform({ translate(w / 2 + sin(t0 * 95) * shake * w, h * 0.47f + cos(t0 * 81) * shake * w); scale(z, z, Offset.Zero) }) {
+        for (sd in floatArrayOf(-1f, 1f)) {
+            val sil = if (sd < 0f) m.left else m.right
+            withTransform({ translate(sd * open * w * 0.98f, open * open * h * 0.02f); rotate(sd * open * 9.17f, Offset.Zero); scale(1 + 0.10f * open, 1 + 0.10f * open, Offset.Zero) }) {
+                val shell = Path(); val edge = Path()
+                shell.moveTo(0f, -hh)
+                for (i in 1..60) { val y = -1f + i / 30f; shell.lineTo(sd * ww * shellWidth(y), y * hh) }
+                for (i in NS downTo 0) {
+                    val y = -0.5f + i / NS.toFloat(); val x = sil[i] * mh * gapAt(y, t0)
+                    shell.lineTo(x, y * mh); if (i == NS) edge.moveTo(x, y * mh) else edge.lineTo(x, y * mh)
+                }
+                shell.close()
+                drawPath(shell, Brush.radialGradient(0f to c(158, 220, 255, (0.62f + 0.38f * lum) * a), 0.22f to c(84, 156, 242, a), 0.52f to c(44, 78, 204, a),
+                    0.80f to c(32, 38, 140, a), 1f to c(18, 18, 84, a), center = Offset(0f, -h * 0.02f), radius = hh * 1.02f))
+                clipPath(shell) {
+                    // alas plegadas que se adivinan dentro
+                    artButterfly(Offset(0f, -h * 0.02f), w * 0.36f, 0.42f, 0f, (0.10f + 0.16f * lum) * a, false, 0.46f)
+                    // hebras de seda y anillos
+                    for (q in m.silk) {
+                        val p = Path().apply { moveTo(-ww, (q[0] - q[1]) * hh); quadraticBezierTo(0f, (q[0] + q[2]) * hh, ww, (q[0] + q[1]) * hh) }
+                        drawPath(p, c(186, 226, 255, 0.17f * q[3] * a), style = Stroke(w * 0.0024f * (0.5f + q[3])))
+                    }
+                    for (i in 0 until 9) {
+                        val y = -0.62f + i * 0.155f; val r = ww * shellWidth(y)
+                        fun ring(d: Float) = Path().apply { moveTo(-r, y * hh - h * (0.018f - d)); quadraticBezierTo(0f, y * hh + h * (0.040f + d), r, y * hh - h * (0.018f - d)) }
+                        drawPath(ring(0f), c(150, 206, 255, 0.26f * a), style = Stroke(w * 0.0032f))
+                        drawPath(ring(0.007f), c(10, 14, 70, 0.17f * a), style = Stroke(w * 0.014f))
+                    }
+                    for (y in floatArrayOf(-0.47f, -0.37f, -0.27f, 0.24f, 0.34f)) sparkle(Offset(sd * ww * shellWidth(y) * 0.52f, y * hh), w * 0.0085f, STAR, 0.95f * a)
+                    // sombra hacia la orilla, para dar volumen
+                    drawRect(Brush.linearGradient(0.30f to c(6, 8, 46, 0f), 1f to c(6, 8, 46, 0.95f * a), start = Offset.Zero, end = Offset(sd * ww, 0f)), Offset(-ww, -hh), Size(ww * 2, hh * 2))
+                    val leak = seg(t0, 0.62f, 1.2f) * a
+                    if (leak > 0f) for ((lw, al) in BREAK_GLOW) drawPath(edge, c(150, 220, 255, al * leak), style = Stroke(w * lw, join = StrokeJoin.Round))
+                }
+                val ed = seg(t0, 0.60f, 0.80f) * a
+                if (ed > 0f) drawPath(edge, c(244, 252, 255, 0.95f * ed), style = Stroke(w * 0.0052f, join = StrokeJoin.Round))
+            }
+        }
+        // esquirlas que saltan
+        val f = seg(t0, 0.72f, 1.75f)
+        if (f > 0f && f < 1f) {
+            val r = Lcg(431)
+            repeat(46) {
+                val sd = if (r.next() < 0.5f) -1f else 1f; val y = (r.next() - 0.5f) * mh * 0.86f
+                val x = sd * (0.02f + easeOut(f) * (0.06f + 0.46f * r.next())) * w; val yy = y + (r.next() * 2 - 1) * f * w * 0.12f + f * f * w * 0.10f
+                val q = w * (0.004f + 0.011f * r.next()); val an = r.next() * 6.28f + f * 6
+                drawPath(Path().apply {
+                    moveTo(x + cos(an) * q * 1.8f, yy + sin(an) * q * 1.8f); lineTo(x + cos(an + 2.3f) * q * 0.7f, yy + sin(an + 2.3f) * q * 0.7f)
+                    lineTo(x + cos(an - 2.3f) * q * 0.7f, yy + sin(an - 2.3f) * q * 0.7f); close()
+                }, c(196, 232, 255, (1 - f) * gone))
+            }
+        }
     }
 }
 
@@ -226,85 +369,40 @@ fun SplashScreen(onDone: () -> Unit) {
     }
     val model = remember { SplashModel() }
     val measurer = rememberTextMeasurer()
-    val t = anim.value
-    val exit = seg(t, 3.85f, 4.2f)
-    Box(Modifier.fillMaxSize().background(BG0).alpha(1f - exit)
+    // El tiempo solo se lee al dibujar: la pantalla no se recompone en cada cuadro.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - seg(anim.value, 4.35f, SPLASH_TOTAL) }.background(BG0)
         .pointerInput(Unit) { detectTapGestures { scope.launch { anim.stop(); onDone() } } }) {
         Canvas(Modifier.fillMaxSize()) {
-            val w = size.width; val h = size.height; val u = min(w, h); val cx = w / 2; val cy = h * 0.43f
-            drawRect(Brush.radialGradient(listOf(Color(20, 30, 90).copy(alpha = 0.9f), Color.Transparent), Offset(cx, cy), max(w, h) * 0.7f))
+            drawRect(Brush.radialGradient(listOf(Color(20, 30, 90).copy(alpha = 0.9f), Color.Transparent), Offset(size.width / 2, size.height * 0.43f), size.maxDimension * 0.7f))
         }
         // El fondo de la app aparece al final.
-        val art = 0.38f * easeInOut(seg(t, 3.05f, 3.9f))
-        if (art > 0f) Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxSize().alpha(art), contentScale = ContentScale.Crop,
-            alignment = androidx.compose.ui.Alignment.TopCenter)
+        Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxSize().graphicsLayer { alpha = 0.38f * easeInOut(seg(anim.value, 3.55f, 4.4f)) },
+            contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
         Canvas(Modifier.fillMaxSize()) {
+            val t0 = anim.value; val t = t0 - 0.5f
             val w = size.width; val h = size.height; val u = min(w, h); val cx = w / 2; val cy = h * 0.43f
 
             // estrellas del cielo
-            val skyA = seg(t, 0.05f, 0.9f)
+            val skyA = seg(t0, 0.05f, 0.9f)
             for (s in model.sky) { val tw = 0.5f + 0.5f * sin(t * s[4] * 2 + s[3]); sparkle(Offset(s[0] * w, s[1] * h), s[2] * u * 0.0045f, Color(220, 230, 255), skyA * tw * 0.8f) }
 
-            // 1. chispa y raya de luz
-            val spark = bell(t, 0f, 0.35f, 0.9f)
-            if (spark > 0f) sparkle(Offset(cx, cy), u * 0.02f * (0.5f + spark), Color.White, spark)
-            val line = bell(t, 0.25f, 0.7f, 1.55f)
-            if (line > 0f) drawRect(Brush.horizontalGradient(listOf(CYAN.copy(alpha = 0f), Color.White.copy(alpha = line), CYAN.copy(alpha = 0f))),
-                Offset(0f, cy - u * 0.003f), Size(w, u * 0.006f))
-
-            // 2. la onda de energía crece y se recoge
-            val grow = easeOut(seg(t, 0.35f, 1.05f)) * (1f - easeInOut(seg(t, 1.25f, 1.55f)))
-            if (grow > 0.001f) {
-                val span = 0.49f * w * grow; val amp = u * 0.24f * grow
-                for ((ph, sc, a) in listOf(Triple(1.3f, 1.18f, 0.22f), Triple(2.1f, 0.75f, 0.35f))) {
-                    val l = Path(); val m = 120
-                    for (i in 0..m) { val x = -1f + 2f * i / m; val y = wave(x, t + ph) * amp * sc; if (i == 0) l.moveTo(cx + x * span, cy - y) else l.lineTo(cx + x * span, cy - y) }
-                    for (i in m downTo 0) { val x = -1f + 2f * i / m; l.lineTo(cx + x * span, cy + wave(x, t + ph + 0.5f) * amp * sc * 0.9f) }
-                    l.close()
-                    drawPath(l, CYAN.copy(alpha = a * grow), style = Stroke(1f))
-                    drawPath(l, BLUE.copy(alpha = a * 0.35f * grow))
-                }
-                val shape = Path(); val n = 140
-                for (i in 0..n) { val x = -1f + 2f * i / n; val y = wave(x, t) * amp; if (i == 0) shape.moveTo(cx + x * span, cy - y) else shape.lineTo(cx + x * span, cy - y) }
-                for (i in n downTo 0) { val x = -1f + 2f * i / n; shape.lineTo(cx + x * span, cy + wave(x, t + 0.37f) * amp * 0.92f) }
-                shape.close()
-                for ((lw, a) in listOf(u * 0.05f to 0.08f, u * 0.025f to 0.16f, u * 0.01f to 0.3f)) drawPath(shape, BLUE.copy(alpha = a * grow), style = Stroke(lw))
-                drawPath(shape, Brush.horizontalGradient(0f to DEEP.copy(alpha = 0f), 0.3f to BLUE.copy(alpha = 0.85f), 0.5f to ICE, 0.7f to BLUE.copy(alpha = 0.85f),
-                    1f to DEEP.copy(alpha = 0f), startX = cx - span, endX = cx + span), alpha = min(1f, grow * 1.4f))
-                drawPath(shape, Color.White.copy(alpha = 0.6f * grow), style = Stroke(1f))
-                val r = Lcg(1000L + floor(t * 14).toLong())
-                repeat(3) {
-                    val bolt = Path(); var x = cx + (r.next() * 2 - 1) * span * 0.8f; var y = cy
-                    bolt.moveTo(x, y); repeat(7) { x += (r.next() * 2 - 1) * u * 0.04f; y += (r.next() * 2 - 1) * u * 0.05f; bolt.lineTo(x, y) }
-                    drawPath(bolt, CYAN.copy(alpha = 0.5f * grow * r.next()), style = Stroke(1.2f))
-                }
-            }
-
-            // 3. destello con rayos
-            val flash = bell(t, 1.38f, 1.55f, 2.0f)
-            if (flash > 0f) {
-                for (ray in model.rays) {
-                    val len = u * ray[1] * (0.3f + flash)
-                    drawLine(Color(200, 230, 255).copy(alpha = 0.55f * flash * ray[2] / 1.5f), Offset(cx, cy),
-                        Offset(cx + cos(ray[0]) * len, cy + sin(ray[0]) * len), strokeWidth = u * 0.004f * ray[2])
-                }
-                val rad = u * 0.6f * (0.4f + flash)
-                drawRect(Brush.radialGradient(0f to Color.White.copy(alpha = flash), 0.3f to CYAN.copy(alpha = 0.6f * flash), 1f to BLUE.copy(alpha = 0f),
-                    center = Offset(cx, cy), radius = rad))
-            }
-
-            // 4. las partículas forman la mariposa
             val bs = u * 0.27f
             val by = cy - u * 0.02f - u * 0.10f * easeInOut(seg(t, 2.85f, 3.5f))
-            val form = seg(t, 1.5f, 2.55f)
-            val solid = easeOut(seg(t, 2.3f, 2.85f))
-            if (form > 0f && solid < 1f) for (d in model.dots) {
-                val k = easeInOut(clamp01((form - d[2] * 0.25f) / 0.75f))
-                val ang = d[3] * 6.283f; val far = u * (0.25f + 0.45f * d[4]); val out = min(1f, form * 4f)
-                val sx = cx + cos(ang) * far * (1 - k) * out; val sy = cy + sin(ang) * far * (1 - k) * out
-                val x = sx * (1 - k) + (cx + d[0] * bs) * k; val y = sy * (1 - k) + (by + d[1] * bs) * k
-                val a = (0.35f + 0.65f * d[4]) * (1 - solid) * min(1f, form * 3f)
-                drawCircle((if (d[4] > 0.7f) Color.White else CYAN).copy(alpha = clamp01(a)), u * 0.0028f * (0.6f + d[2]), Offset(x, y))
+            // 1. la luz de dentro del capullo: se ve por la rotura y sale al abrirse
+            val inside = 1f - easeInOut(seg(t0, 1.75f, 2.70f)); val wide = easeInOut(seg(t0, 1.5f, 2.2f))
+            if (inside > 0f) drawRect(Brush.radialGradient(0f to Color.White.copy(alpha = inside * (1 - 0.25f * wide)),
+                0.24f - 0.10f * wide to Color(196, 234, 255).copy(alpha = (0.96f - 0.30f * wide) * inside),
+                0.55f to Color(84, 160, 255).copy(alpha = (0.92f - 0.62f * wide) * inside),
+                1f to Color(60, 120, 250).copy(alpha = (0.85f - 0.85f * wide) * inside), center = Offset(cx, h * 0.47f), radius = h * (0.62f - 0.10f * wide)))
+            val burst = bell(t0, 1.50f, 1.95f, 2.95f)
+            if (burst > 0f) for (ray in model.rays) {
+                val len = u * ray[1] * (0.4f + 1.1f * burst)
+                drawLine(Color(220, 240, 255).copy(alpha = clamp01(0.30f * burst * ray[2] / 1.5f)), Offset(cx, cy), Offset(cx + cos(ray[0]) * len, cy + sin(ray[0]) * len), strokeWidth = u * 0.004f * ray[2])
+            }
+            val mo = seg(t0, 1.62f, 3.3f)
+            if (mo > 0f && mo < 1f) for (q in model.motes) {
+                val d = easeOut(clamp01(mo * 1.25f - q[3] * 0.25f)) * u * q[1]
+                sparkle(Offset(cx + cos(q[0]) * d, cy + sin(q[0]) * d - mo * u * 0.10f * q[2]), u * 0.0036f * q[4], if (q[2] > 0.6f) Color.White else Color(150, 214, 255), (1 - mo) * min(1f, mo * 8f))
             }
             // arco fino, como los del fondo
             val ring = easeOut(seg(t, 2.2f, 3.0f))
@@ -315,17 +413,23 @@ fun SplashScreen(onDone: () -> Unit) {
                 sparkle(Offset(cx + cos(sa) * rr, by + sin(sa) * rr), u * 0.012f, STAR, ring)
                 sparkle(Offset(cx + cos(-2.2f) * rr, by + sin(-2.2f) * rr), u * 0.008f, STAR, ring * 0.8f)
             }
+            // 2. la mariposa sale con las alas plegadas y las extiende, con un pequeño rebote
+            val solid = easeOut(seg(t0, 1.62f, 2.00f))
             if (solid > 0f) {
-                val ft = (t - 2.3f) * 5f; val shine = seg(t, 2.55f, 3.15f)
-                artButterfly(Offset(cx, by - u * 0.006f * sin(ft)), bs * (0.94f + 0.06f * solid), 0.84f + 0.16f * cos(ft), 0f, solid, true,
-                    hind = 0.88f + 0.12f * cos(ft - 0.7f), shine = if (shine < 1f) shine else -1f)
+                val un = seg(t0, 1.85f, 2.75f); val spread = if (un < 1f) 0.10f + 0.90f * (1f - (1f - un).pow(3) * cos(un * 7.5f)) else 1f
+                val ft = max(0f, t0 - 2.75f); val idle = min(1f, ft * 2f); val shine = seg(t0, 2.85f, 3.5f)
+                artButterfly(Offset(cx, by - u * 0.006f * sin(ft * 5f)), bs * (0.42f + 0.58f * easeOut(seg(t0, 1.62f, 2.60f))),
+                    spread * (1f - 0.16f * idle * (0.5f - 0.5f * cos(ft * 5f))), 0f, solid, true,
+                    hind = spread * (1f - 0.12f * idle * (0.5f - 0.5f * cos(max(0f, ft * 5f - 0.7f)))), shine = if (shine > 0f && shine < 1f) shine else -1f)
             }
+            // 3. las dos mitades del capullo, por delante
+            drawCocoon(model, t0)
             // mariposas pequeñas que salen volando
             val fly = seg(t, 2.75f, 4.0f)
             if (fly > 0f) for (kd in model.kids) {
                 val dist = easeOut(fly) * u * kd[1]
-                artButterfly(Offset(cx + cos(kd[0]) * dist, by + sin(kd[0]) * dist - fly * u * 0.15f), u * 0.05f * kd[2] * 2,
-                    0.55f + 0.45f * abs(cos(t * 9 + kd[3])), cos(kd[0]) * 0.4f * 57.3f, min(1f, fly * 3f) * (1 - fly * 0.6f), false)
+                artFlying(Offset(cx + cos(kd[0]) * dist, by + sin(kd[0]) * dist - fly * u * 0.15f), u * 0.046f * kd[2] * 2,
+                    0.45f + 0.85f * sin(t * 13 + kd[3]), if (cos(kd[0]) >= 0f) 1f else -1f, -0.30f, min(1f, fly * 3f) * (1 - fly * 0.6f), false)
             }
 
             // 5. el nombre, en letra caligráfica, se descubre de izquierda a derecha

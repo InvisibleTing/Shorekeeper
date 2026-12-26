@@ -323,7 +323,8 @@ fun GlobalSearchScreen(initial: String) {
                         Text(s.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                         Text("${list.size} →", color = MaterialTheme.colorScheme.primary)
                     }
-                    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val row = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LazyRow(state = row, modifier = Modifier.edgeGlass(row), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(list.take(20), key = { it.path }) { NovelTile(it, 104) }
                     }
                 }
@@ -643,8 +644,9 @@ private fun RecentBlock() {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             return@Column
         }
-        if (novels.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.fillMaxWidth()) {
+        val row = androidx.compose.foundation.lazy.rememberLazyListState()
+        if (novels.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), modifier = Modifier.fillMaxWidth().edgeGlass(row)) {
             items(novels.size, key = { novels[it].sourceId + novels[it].path }) { i ->
                 val n = novels[i]
                 Column(Modifier.width(104.dp).clip(RoundedCornerShape(12.dp)).clickable { Nav.openNovel(n.sourceId, n.path, n.title, n.cover) }) {

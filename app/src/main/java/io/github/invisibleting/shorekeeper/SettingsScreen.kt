@@ -169,6 +169,9 @@ private fun Appearance() {
     if (Prefs.artBackground) {
         Text(L("Intensidad del fondo", "Background strength"), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.1f..1f)
+        SwitchRow(L("Fondo en movimiento", "Moving background"), Live.move,
+            L("Ella respira y parpadea; ondean el cabello y el agua. Gasta algo más de batería y se detiene con el ahorro de batería.",
+                "She breathes and blinks; hair and water sway. Uses a bit more battery and stops in battery saver.")) { Live.putMove(it) }
     }
     SwitchRow(L("Cristal líquido", "Liquid glass"), Live.liquid,
         if (android.os.Build.VERSION.SDK_INT >= 33) L("Los paneles difuminan y deforman el fondo como un vidrio real", "Panels blur and bend the background like real glass")
@@ -490,7 +493,7 @@ private fun Credits() {
         "pdfbox-android (Apache-2.0)" to L("Lectura de PDF.", "PDF reading."),
         "edge-tts (LGPL-3.0)" to L("Referencia para conectar con las voces de Microsoft Edge (token Sec-MS-GEC).", "Reference for Microsoft Edge voices (Sec-MS-GEC token)."),
         "Lora (SIL OFL 1.1)" to L("Fuente serif para leer las novelas.", "Serif font for reading novels."),
-        "AETHER (GPL-3.0)" to L("Ideas de diseño: cristal líquido, tipografía editorial, resortes, mini reproductor, estantes y carpetas.", "Design ideas: liquid glass, editorial type, springs, mini player, shelves and folders."),
+        "AETHER (GPL-3.0)" to L("Ideas de diseño: cristal líquido, tipografía editorial, resortes, mini reproductor, estantes, carpetas, borde de vidrio y letra en constelaciones.", "Design ideas: liquid glass, editorial type, springs, mini player, shelves, folders, edge glass and constellation lyrics."),
         "Backdrop de Kyant0 (Apache 2.0)" to L("El cristal líquido real, tomado de AETHER.", "The real liquid glass, taken from AETHER."),
         "Pinyon Script, EB Garamond y Montserrat (SIL OFL 1.1)" to L("Letras de los títulos, encabezados y etiquetas.", "Fonts for titles, headings and labels."),
     )
