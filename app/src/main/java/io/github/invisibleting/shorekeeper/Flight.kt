@@ -3,7 +3,10 @@ package io.github.invisibleting.shorekeeper
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -200,10 +203,18 @@ fun FlightScreen(onClose: () -> Unit) {
     val measurer = rememberTextMeasurer(0)
     // Deslizar hacia abajo vuelve al reproductor.
     val close by rememberUpdatedState(onClose)
-    Box(Modifier.fillMaxSize().pointerInput(Unit) {
-        var pulled = 0f
-        detectVerticalDragGestures(onDragStart = { pulled = 0f }, onDragEnd = { if (pulled > 90.dp.toPx()) close() }) { c, d -> c.consume(); pulled += d }
-    }.clickable(remember { MutableInteractionSource() }, null) { controls = !controls }) {
+    val tap by rememberUpdatedState { controls = !controls }
+    Box(Modifier.fillMaxSize().semantics { onClick(L("Mostrar los controles", "Show controls")) { controls = !controls; true } }.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(); var end = down.position
+            while (true) {
+                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                end = c.position; if (!c.pressed) break
+            }
+            val d = end - down.position
+            if (d.y > 80.dp.toPx() && d.y > abs(d.x)) close() else if (d.getDistance() < viewConfiguration.touchSlop * 1.5f) tap()
+        }
+    }) {
         ArtBackground(0f)
         Box(Modifier.fillMaxSize().background(Color(4, 8, 34).copy(alpha = 0.70f)))
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -260,7 +271,7 @@ private fun BoxScope.StarControls(st: FlightState, open: Boolean, onUse: () -> U
                 for (i in intArrayOf(0, 1, 3, 4)) {
                     val o = at(i); val seen = ease((far * 2f - (if (i == 0 || i == 4) 1.4f else 0.5f)) * 1.8f)
                     drawCircle(Brush.radialGradient(listOf(Color(70, 130, 240).copy(alpha = 0.34f * seen), Color(70, 130, 240).copy(alpha = 0f)), o, 30.dp.toPx()), 30.dp.toPx(), o)
-                    sparkle(o + Offset(17.dp.toPx(), -17.dp.toPx()), (5.6f + 1.2f * sin(t * 2.2f + i * 1.7f)).dp.toPx() * maxOf(seen, 0.05f), Color(225, 243, 255), seen * (0.8f + 0.2f * sin(t * 2.2f + i * 1.7f)))
+                    sparkle(o + Offset(17.dp.toPx(), -17.dp.toPx()), (4.2f + 0.6f * sin(t * 2.2f + i * 1.7f)).dp.toPx() * maxOf(seen, 0.05f), Color(225, 243, 255), seen * (0.65f + 0.25f * sin(t * 2.2f + i * 1.7f)))
                 }
                 // el anillo: cuánto va del capítulo
                 val part = if (Speech.units.size > 1) (Speech.idx / (Speech.units.size - 1f)).coerceIn(0f, 1f) else 0f
@@ -307,7 +318,10 @@ private fun DrawScope.drawFlight(st: FlightState, k: Float, measurer: TextMeasur
                 val fit = min(1f, (size.width - 28f * k) / lay.size.width)
                 val z = fit * (0.74f + 0.26f * pop((t - s.at) * st.pace)) * (1f - 0.4f * gone); val hw = lay.size.width * z / 2
                 val x = c.x.coerceIn(14f * k + hw, maxOf(14f * k + hw, size.width - 14f * k - hw)); val y = c.y - 84f * k
-                withTransform({ translate(x - hw, y - lay.firstBaseline * z); scale(z, z, Offset.Zero) }) { drawText(lay, alpha = (fade((t - s.at) * 2f * st.pace) * (1f - gone)).coerceIn(0f, 1f)) }
+                withTransform({ translate(x - hw, y - lay.firstBaseline * z); scale(z, z, Offset.Zero) }) {
+                    val seen = (fade((t - s.at) * 2f * st.pace) * (1f - gone)).coerceIn(0f, 1f)   // el resplandor se apaga junto con la palabra
+                    drawText(lay, alpha = seen, shadow = Shadow(Color(120, 200, 255).copy(alpha = seen * seen), Offset.Zero, 26f * k))
+                }
             }
             if (gone > 0.01f) {
                 val lay = small.getOrPut(s.text) { measurer.measure(s.text, smallStyle, maxLines = 1, softWrap = false) }
