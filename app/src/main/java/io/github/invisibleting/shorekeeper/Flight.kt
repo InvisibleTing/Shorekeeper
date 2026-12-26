@@ -1,5 +1,18 @@
 package io.github.invisibleting.shorekeeper
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -93,6 +106,9 @@ private class FlightState {
     private var unitKey = 0L; private var unitAt = 0f; private var unitFirst = 0
     private var heading = 0f; private var endX = 0f; private var endY = 0f
     var current = -1
+    /** Lo rápido que habla la voz: con ella aceleran el vuelo, la cámara y el cambio de palabra. */
+    var pace = 1f
+    private var gap = 0.4f
 
     /** Divide la frase en palabras (en chino, japonés o coreano sin espacios, de dos en dos letras) y las reparte en figuras de hasta 8. */
     private fun chart(text: String, base: Int, seed: Int) {
@@ -119,7 +135,7 @@ private class FlightState {
     }
 
     fun step(dt: Float) {
-        time += dt
+        time += dt; pace = Prefs.ttsRate.coerceIn(1f, 2.5f)
         val u = Speech.current; val p = u?.let { Speech.paras.getOrNull(it.para) }
         if (u != null && p != null && u.end <= p.length && !Speech.loading) {
             val key = Speech.chapter * 1_000_000L + Speech.idx
@@ -146,13 +162,14 @@ private class FlightState {
                     hit = s
                 }
                 val h = hit
-                if (h != null && h !== target) { target = h; fromX = x; fromY = y; leftAt = time }
+                if (h != null && h !== target) { if (target != null) gap += ((time - leftAt).coerceIn(0.08f, 0.8f) - gap) * 0.35f
+                    target = h; fromX = x; fromY = y; leftAt = time }
             }
         }
         // La mariposa: sale hacia la palabra en curva y se queda aleteando sobre ella.
         val goal = target; val px = x; val py = y
         if (goal != null) {
-            val k = ease((time - leftAt) / 0.30f); val far = min(1f, hypot(goal.x - fromX, goal.y - fromY) / 90f)
+            val k = ease((time - leftAt) / (gap * 0.65f).coerceIn(0.10f, 0.28f)); val far = min(1f, hypot(goal.x - fromX, goal.y - fromY) / 90f)
             x = fromX + (goal.x - fromX) * k; y = fromY + (goal.y - fromY) * k - 40f * sin(PI.toFloat() * k) * far
         }
         if (dt > 0f) { val a = 1f - exp(-dt * 18f); vx += ((x - px) / dt - vx) * a; vy += ((y - py) / dt - vy) * a }
@@ -161,7 +178,7 @@ private class FlightState {
         val moving = min(1f, hypot(vx, vy) / 260f)
         phase += dt * (if (Speech.playing) 5.5f + 14f * moving else 2.4f)
         trail.addFirst(Offset(x, y)); while (trail.size > 40) trail.removeLast()
-        figures.getOrNull(current)?.let { val a = 1f - exp(-dt * 3.4f); camX += (it.cx - camX) * a; camY += (it.cy - camY) * a }
+        figures.getOrNull(current)?.let { val a = 1f - exp(-dt * 3.4f * pace); camX += (it.cx - camX) * a; camY += (it.cy - camY) * a }
     }
 }
 
@@ -180,7 +197,12 @@ fun FlightScreen(onClose: () -> Unit) {
     }
     LaunchedEffect(controls, Speech.playing) { if (controls && Speech.playing) { delay(5000); controls = false } }
     val measurer = rememberTextMeasurer(0)
-    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { controls = !controls }) {
+    // Deslizar hacia abajo vuelve al reproductor.
+    val close by rememberUpdatedState(onClose)
+    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+        var pulled = 0f
+        detectVerticalDragGestures(onDragStart = { pulled = 0f }, onDragEnd = { if (pulled > 90.dp.toPx()) close() }) { c, d -> c.consume(); pulled += d }
+    }.clickable(remember { MutableInteractionSource() }, null) { controls = !controls }) {
         ArtBackground(0f)
         Box(Modifier.fillMaxSize().background(Color(4, 8, 34).copy(alpha = 0.70f)))
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -205,17 +227,59 @@ fun FlightScreen(onClose: () -> Unit) {
             Text(L("toca para ver los controles", "tap for controls").uppercase(), Modifier.navigationBarsPadding().padding(horizontal = 32.dp, vertical = 22.dp),
                 style = SkType.Strap.copy(fontSize = 9.sp), color = Color(205, 226, 255).copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
-        AnimatedVisibility(controls, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            Row(Modifier.navigationBarsPadding().padding(bottom = 26.dp).clip(RoundedCornerShape(34.dp)).background(Color(20, 40, 120).copy(alpha = 0.72f)).padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                @Composable fun key(icon: Int, label: String, big: Boolean = false, tap: () -> Unit) = IconButton(onClick = tap, modifier = Modifier.size(if (big) 60.dp else 48.dp)) {
-                    Icon(painterResource(icon), label, tint = Color.White, modifier = Modifier.size(if (big) 34.dp else 24.dp))
+        StarControls(st, controls) { frame }
+    }
+}
+
+private val STAR_X = floatArrayOf(0.139f, 0.306f, 0.5f, 0.694f, 0.861f)
+private val STAR_Y = floatArrayOf(0.075f, 0.022f, 0.065f, 0.018f, 0.075f)   // en fracciones del ancho
+
+/** Los controles del vuelo: estrellas unidas por un hilo, y un anillo que muestra el avance del capítulo. */
+@Composable
+private fun BoxScope.StarControls(st: FlightState, open: Boolean, frame: () -> Long) {
+    val show by animateFloatAsState(if (open) 1f else 0f, tween(if (open) 700 else 260, easing = LinearEasing), label = "controles")
+    if (!open && show == 0f) return
+    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(330.dp).graphicsLayer { alpha = min(1f, show * 2.5f) }
+        .background(Brush.verticalGradient(listOf(Color(3, 6, 24).copy(alpha = 0f), Color(3, 6, 24).copy(alpha = 0.86f)))))
+    BoxWithConstraints(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 18.dp).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        val w = minOf(maxWidth, 460.dp); val top = 46.dp; val ring = w * 0.088f
+        Box(Modifier.width(w).height(w * 0.075f + top + 84.dp).graphicsLayer { alpha = min(1f, show * 2f) }) {
+            Canvas(Modifier.fillMaxSize()) {
+                frame(); val t = st.time; val u = size.width
+                fun at(i: Int) = Offset(u * STAR_X[i], u * STAR_Y[i] + top.toPx())
+                val rr = ring.toPx(); val c = at(2); val glow = Color(150, 212, 255)
+                // el hilo sale del centro hacia los lados
+                val far = ease(show * 1.25f)
+                for ((from, to, turn) in listOf(Triple(2, 1, 0), Triple(1, 0, 1), Triple(2, 3, 0), Triple(3, 4, 1))) {
+                    val q = (far * 2f - turn).coerceIn(0f, 1f); if (q <= 0f) continue
+                    val a = at(from); val b = at(to); val d = (b - a) / (b - a).getDistance()
+                    val s0 = a + d * (if (from == 2) rr else 19.dp.toPx()); val s1 = b - d * 19.dp.toPx(); val e = s0 + (s1 - s0) * q
+                    drawLine(glow.copy(alpha = 0.10f), s0, e, 6.dp.toPx(), StrokeCap.Round); drawLine(glow.copy(alpha = 0.60f), s0, e, 1.1.dp.toPx(), StrokeCap.Round)
                 }
-                key(R.drawable.ic_n_rew, L("Frase anterior", "Previous sentence")) { Speech.skip(-1) }
-                key(if (Speech.playing) R.drawable.ic_n_pause else R.drawable.ic_n_play, L("Reproducir o pausar", "Play or pause"), true) { Speech.toggle() }
-                key(R.drawable.ic_n_ff, L("Frase siguiente", "Next sentence")) { Speech.skip(1) }
-                key(R.drawable.ic_n_headphones, L("Volver al reproductor", "Back to player")) { onClose() }
+                for (i in intArrayOf(0, 1, 3, 4)) {
+                    val o = at(i); val seen = ease((far * 2f - (if (i == 0 || i == 4) 1.4f else 0.5f)) * 1.8f)
+                    drawCircle(Brush.radialGradient(listOf(Color(70, 130, 240).copy(alpha = 0.34f * seen), Color(70, 130, 240).copy(alpha = 0f)), o, 30.dp.toPx()), 30.dp.toPx(), o)
+                    sparkle(o + Offset(17.dp.toPx(), -17.dp.toPx()), (5.6f + 1.2f * sin(t * 2.2f + i * 1.7f)).dp.toPx() * maxOf(seen, 0.05f), Color(225, 243, 255), seen * (0.8f + 0.2f * sin(t * 2.2f + i * 1.7f)))
+                }
+                // el anillo: cuánto va del capítulo
+                val part = if (Speech.units.size > 1) (Speech.idx / (Speech.units.size - 1f)).coerceIn(0f, 1f) else 0f
+                drawCircle(Brush.radialGradient(listOf(Color(90, 160, 255).copy(alpha = 0.40f), Color(90, 160, 255).copy(alpha = 0f)), c, rr * 1.9f), rr * 1.9f, c)
+                drawCircle(Color(10, 20, 68).copy(alpha = 0.82f), rr, c)
+                drawCircle(Color(180, 214, 255).copy(alpha = 0.30f), rr, c, style = Stroke(1.4.dp.toPx()))
+                val box = Offset(c.x - rr, c.y - rr); val sz = Size(rr * 2, rr * 2); val sweep = 360f * part * far
+                drawArc(glow.copy(alpha = 0.22f), -90f, sweep, false, box, sz, style = Stroke(7.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(Color(176, 226, 255), -90f, sweep, false, box, sz, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round))
+                val an = (sweep - 90f) * PI.toFloat() / 180f
+                artFlying(Offset(c.x + cos(an) * rr, c.y + sin(an) * rr), rr * 0.36f, 0.42f + 0.7f * sin(st.phase), if (part < 0.5f) 1f else -1f, -0.1f, 1f, true)
             }
+            @Composable fun key(i: Int, icon: Int, label: String, size: Dp, tap: () -> Unit) =
+                IconButton(onClick = tap, enabled = open, modifier = Modifier.offset(w * STAR_X[i] - 28.dp, w * STAR_Y[i] + top - 28.dp).size(56.dp)) { Icon(painterResource(icon), label, tint = Color(0xFFEAF5FF), modifier = Modifier.size(size)) }
+            key(0, R.drawable.ic_n_prev, L("Capítulo anterior", "Previous chapter"), 23.dp) { Speech.chapterSkip(-1) }
+            key(1, R.drawable.ic_n_rew, L("Frase anterior", "Previous sentence"), 25.dp) { Speech.skip(-1) }
+            key(2, if (Speech.playing) R.drawable.ic_n_pause else R.drawable.ic_n_play, L("Reproducir o pausar", "Play or pause"), 34.dp) { Speech.toggle() }
+            key(3, R.drawable.ic_n_ff, L("Frase siguiente", "Next sentence"), 25.dp) { Speech.skip(1) }
+            key(4, R.drawable.ic_n_next, L("Capítulo siguiente", "Next chapter"), 23.dp) { Speech.chapterSkip(1) }
+            if (Speech.units.isNotEmpty()) Text("${Speech.idx + 1} / ${Speech.units.size}", Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp), fontFamily = Garamond, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color(205, 226, 255).copy(alpha = 0.85f))
         }
     }
 }
@@ -235,18 +299,21 @@ private fun DrawScope.drawFlight(st: FlightState, k: Float, measurer: TextMeasur
             drawLine(line.copy(alpha = 0.08f * al), a, e, 6f * k, StrokeCap.Round); drawLine(line.copy(alpha = 0.55f * al), a, e, 1.2f * k, StrokeCap.Round)
         }
         for (s in shown) {
-            val c = at(s); val over = if (s.over >= 0f) t - s.over else -1f; val gone = if (live) fade(over) else 1f
+            val c = at(s); val over = if (s.over >= 0f) t - s.over else -1f; val gone = if (live) fade(over * 2.2f * st.pace) else 1f
             sparkle(c, 3.6f * k, Color(200, 232, 255), 0.75f * al * gone)
             if (live && gone < 0.99f) {
                 val lay = big.getOrPut(s.text) { measurer.measure(s.text, bigStyle, maxLines = 1, softWrap = false) }
                 val fit = min(1f, (size.width - 28f * k) / lay.size.width)
-                val z = fit * (0.74f + 0.26f * pop(t - s.at)) * (1f - 0.4f * gone); val hw = lay.size.width * z / 2
+                val z = fit * (0.74f + 0.26f * pop((t - s.at) * st.pace)) * (1f - 0.4f * gone); val hw = lay.size.width * z / 2
                 val x = c.x.coerceIn(14f * k + hw, maxOf(14f * k + hw, size.width - 14f * k - hw)); val y = c.y - 84f * k
-                withTransform({ translate(x - hw, y - lay.firstBaseline * z); scale(z, z, Offset.Zero) }) { drawText(lay, alpha = (fade((t - s.at) * 1.6f) * (1f - gone)).coerceIn(0f, 1f)) }
+                withTransform({ translate(x - hw, y - lay.firstBaseline * z); scale(z, z, Offset.Zero) }) { drawText(lay, alpha = (fade((t - s.at) * 2f * st.pace) * (1f - gone)).coerceIn(0f, 1f)) }
             }
             if (gone > 0.01f) {
                 val lay = small.getOrPut(s.text) { measurer.measure(s.text, smallStyle, maxLines = 1, softWrap = false) }
-                drawText(lay, topLeft = Offset(c.x + 7f * k, c.y + 5f * k), alpha = (al * gone * 0.92f).coerceIn(0f, 1f))
+                // baja mientras la mariposa está encima, para que no la tape
+                val mid = s.x + 7f + lay.size.width / (2f * k); val dx = (abs(mid - st.x) - lay.size.width / (2f * k)).coerceAtLeast(0f); val dy = abs(s.y - st.y)
+                val near = ease(1f - (dx - 48f) / 40f) * ease(1f - (dy - 45f) / 45f)
+                drawText(lay, topLeft = Offset(c.x + 7f * k, c.y + (5f + 58f * near) * k), alpha = (al * gone * 0.92f).coerceIn(0f, 1f))
             }
         }
     }

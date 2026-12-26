@@ -23,7 +23,7 @@ vivo(){ timeout 20 adb shell true || { echo "== EL EMULADOR SE CAYÓ en $1"; exi
 start 20; pref '<string name=\"liveBg\">0</string>'; start 15
 echo "== escuchar"; t Escuchar 0 6; shot 03-reproductor
 t "Reproducir o pausar" -1 40; shot 04-reproduciendo; t "Ver las palabras volar" 0 6; shot 05-vuelo; sleep 2; shot 06-vuelo; sleep 2; shot 07-vuelo; sleep 15; shot 07b-vuelo; vivo vuelo
-adb shell input tap 360 700; sleep 1; shot 08-vuelo-controles; back 3; shot 09-reproductor
+adb shell input tap 360 700; sleep 2; shot 08-vuelo-controles; t "Frase siguiente" 0 1; shot 08b-siguiente; t "Reproducir o pausar" 0 2; shot 08c-pausa; t "Capítulo siguiente" 0 12; shot 08d-capitulo; adb shell input swipe 360 500 360 1000 300; sleep 3; shot 09-reproductor
 adb shell input swipe 90 1300 560 1160 1200; sleep 4; shot 10-saltar; t "Voz y temporizador" 0 4; shot 11-voz; back 2; t Detener 0 3; shot 12-detenido; vivo reproductor
 echo "== modo día y pantalla ancha"; pref '<string name=\"themeMode\">claro</string>'; start 12; t Escuchar 0 5; shot 13-dia; adb shell wm size 1600x1100; sleep 6; shot 14-ancha; adb shell wm size 720x1600; sleep 5; shot 15-vuelta; vivo ancha
 echo "== carrusel"; adb shell am force-stop $P; adb shell "sed -i 's#<string name=.themeMode.>claro</string>##; s#<string name=.liveBg.>0</string>##' $D/shared_prefs/shorekeeper.xml"; start 15; shot 01-inicio; sleep 3; shot 01b-fondo; sleep 3; shot 01c-fondo; vivo fondo
