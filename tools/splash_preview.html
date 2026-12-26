@@ -156,44 +156,56 @@ const NS = 420, SIL = (() => { const L=[],R=[]; for(let i=0;i<=NS;i++){ const y=
   L.push(a); R.push(b); } return [L,R]; })();
 // Hebras de seda: curvas que cruzan el capullo en diagonal
 const SILK = (() => { const r=rng(61); return Array.from({length:74},()=>[r()*2.3-1.15, (r()*2-1)*0.55, (r()*2-1)*0.30, 0.25+0.75*r()]); })();
-const SHELLW = y => { const a=Math.abs(y); return a>=1 ? 0 : Math.pow(1-Math.pow(a,2.5),0.62); };   // ancho del capullo a cada altura (0..1)
+const SHELLW = y => { const a=Math.abs(y); return a>=1 ? 0 : y<0 ? Math.pow(1-Math.pow(a,2.0),0.66) : Math.pow(1-Math.pow(a,2.4),0.55); };   // ancho del capullo a cada altura (0..1): más fino arriba, de donde cuelga
+// Pelusa de seda en la orilla
+const FUZZ = (() => { const r=rng(77); return Array.from({length:64},()=>[r()*1.84-0.92, r()<0.5?-1:1, 0.02+0.055*r(), (r()-0.5)*0.10, 0.3+0.7*r()]); })();
 // Se rompe desde el centro hacia arriba y abajo, en dos tirones
 function gapAt(y, t0){ const a=Math.abs(y)*2, q=clamp01((t0-0.62-a*0.42)/0.44); return q<=0?0: q<0.4 ? 0.34*easeOut(q/0.4) : 0.34+0.66*easeOut((q-0.4)/0.6); }
 function drawCocoon(g, t0, w, h){
-  const seen = easeOut(seg(t0,0.0,0.45)), open = easeInOut(seg(t0,1.52,2.60)), gone = 1-seg(t0,2.35,2.62);
+  const seen = easeOut(seg(t0,0.0,0.45)), open = easeInOut(seg(t0,1.52,2.55)), gone = 1-seg(t0,2.05,2.55);
   if (gone <= 0) return;
-  const cx=w/2, cy=h*0.47, H=h*0.76, W=w*0.82, MH=h*0.86, beat = Math.pow(Math.max(0,Math.sin(t0*7.2+0.7)),5)*(1-open);
-  const lum = 0.30+0.30*beat+0.75*seg(t0,0.62,1.45), shake = bell(t0,0.62,0.72,1.0)*0.006+bell(t0,1.25,1.48,1.56)*0.010, z = 1+0.035*seg(t0,0,1.5);
-  g.save(); g.translate(cx+Math.sin(t0*95)*shake*w, cy+Math.cos(t0*81)*shake*w); g.scale(z,z);
+  const cx=w/2, cy=h*0.45, W=Math.min(w*0.335,h*0.155), H=W*2.12, MH=H*1.96, beat = Math.pow(Math.max(0,Math.sin(t0*7.2+0.7)),5)*(1-open);
+  const lum = 0.30+0.30*beat+0.75*seg(t0,0.62,1.45), shake = bell(t0,0.62,0.72,1.0)*0.006+bell(t0,1.25,1.48,1.56)*0.010, z = 1+0.018*beat;
+  const out = new Path2D(); out.moveTo(0,-H); for (const sd of [-1,1]) for(let i=0;i<=60;i++){ const y = sd*Math.cos(Math.PI*i/60); out.lineTo(sd*W*SHELLW(y), y*H); } out.closePath();
+  g.save(); g.translate(cx,0); g.rotate(0.022*Math.sin(t0*2.6+0.5)*(1-open)); g.translate(Math.sin(t0*95)*shake*w, cy+Math.cos(t0*81)*shake*w);
+  // resplandor alrededor y el hilo del que cuelga
+  const ha = seen*gone, hr = H*1.45, hg = g.createRadialGradient(0,0,W*0.5,0,0,hr); hg.addColorStop(0,rgba([90,160,255],(0.34+0.22*lum)*ha)); hg.addColorStop(0.45,rgba([60,110,240],0.16*ha)); hg.addColorStop(1,rgba([40,80,220],0)); g.fillStyle=hg; g.fillRect(-hr,-hr,2*hr,2*hr);
+  g.lineCap='round'; g.lineJoin='round';
+  for (const [lw,al] of [[0.016,0.10],[0.0065,0.55],[0.0025,0.95]]){ g.strokeStyle=rgba([206,234,255],al*ha); g.lineWidth=w*lw; g.beginPath(); g.moveTo(0,-cy-w*0.1); g.quadraticCurveTo(-w*0.012,-H-(cy-H)*0.5,0,-H*0.985); g.stroke(); }
+  for (const k of [-3,-2,-1,1,2,3]){ g.strokeStyle=rgba([196,228,255],0.42*ha*(1-open)); g.lineWidth=w*0.0026; g.beginPath(); g.moveTo(0,-H-H*0.13); g.quadraticCurveTo(k*W*0.03,-H*1.02,k*W*0.155,-H*(0.955-0.028*Math.abs(k))); g.stroke(); }
+  g.scale(z,z);
+  // la luz de dentro, solo dentro de la silueta
+  if (open < 1){ g.save(); g.clip(out); const li = g.createRadialGradient(0,0,0,0,0,H); li.addColorStop(0,rgba([255,255,255],seen*Math.pow(1-open,3))); li.addColorStop(0.4,rgba([190,230,255],seen*Math.pow(1-open,3))); li.addColorStop(1,rgba([110,180,255],seen*Math.pow(1-open,3))); g.fillStyle=li; g.fillRect(-W,-H,2*W,2*H); g.restore(); }
   for (const [k,sd] of [[0,-1],[1,1]]){
-    const S = SIL[k], a = seen*gone;
-    g.save(); g.translate(sd*open*w*0.98, open*open*h*0.02); g.rotate(sd*open*0.16); g.scale(1+0.10*open,1+0.10*open);
-    // mitad: borde de afuera + borde roto
-    const P = new Path2D(), E = new Path2D();
-    P.moveTo(0,-H); for(let i=1;i<=60;i++){ const y=-1+i/30; P.lineTo(sd*W*SHELLW(y), y*H); }
-    for(let i=NS;i>=0;i--){ const y=-0.5+i/NS, x=S[i]*MH*gapAt(y,t0); P.lineTo(x,y*MH); i===NS?E.moveTo(x,y*MH):E.lineTo(x,y*MH); }
+    const S = SIL[k], a = ha;
+    // cada mitad cuelga del hilo y se aparta como una puerta
+    g.save(); g.translate(sd*open*W*0.55, open*open*H*0.10-H); g.rotate(-sd*open*0.62); g.translate(0,H);
+    const P = new Path2D(), E = new Path2D(), O = new Path2D();
+    P.moveTo(0,-H); O.moveTo(0,-H); for(let i=1;i<=60;i++){ const y=-Math.cos(Math.PI*i/60); P.lineTo(sd*W*SHELLW(y), y*H); O.lineTo(sd*W*SHELLW(y), y*H); }
+    for(let i=NS;i>=0;i--){ const y=(-0.5+i/NS)*MH, lim=W*SHELLW(y/H)*0.86, x=Math.max(-lim,Math.min(lim,S[i]*MH*0.95*gapAt(y/MH,t0))); P.lineTo(x,y); i===NS?E.moveTo(x,y):E.lineTo(x,y); }
     P.closePath();
-    const f = g.createRadialGradient(0,-h*0.02,0,0,0,H*1.02); f.addColorStop(0,rgba([158,220,255],(0.62+0.38*lum)*a)); f.addColorStop(0.22,rgba([84,156,242],a)); f.addColorStop(0.52,rgba([44,78,204],a)); f.addColorStop(0.80,rgba([32,38,140],a)); f.addColorStop(1,rgba([18,18,84],a));
+    const f = g.createRadialGradient(-W*0.12,-H*0.06,0,-W*0.12,-H*0.06,H*1.02); f.addColorStop(0,rgba([190,228,255],a)); f.addColorStop(0.20,rgba([136,196,252],a)); f.addColorStop(0.48,rgba([74,122,230],a)); f.addColorStop(0.80,rgba([48,66,184],a)); f.addColorStop(1,rgba([34,40,136],a));
     g.fillStyle=f; g.fill(P); g.save(); g.clip(P);
     // alas plegadas que se adivinan dentro
-    g.save(); g.globalAlpha *= 1; drawButterfly(g,0,-h*0.02,w*0.36,0.42,0,(0.10+0.16*lum)*a,false,0.46); g.restore();
-    // hebras de seda y anillos
-    g.lineCap='round';
-    for (const [y0,sl,bow,al] of SILK){ g.strokeStyle=rgba([186,226,255],0.17*al*a); g.lineWidth=w*0.0024*(0.5+al); g.beginPath(); g.moveTo(-W,(y0-sl)*H); g.quadraticCurveTo(0,(y0+bow)*H,W,(y0+sl)*H); g.stroke(); }
-    for (let i=0;i<9;i++){ const y=-0.62+i*0.155, ww=W*SHELLW(y); g.strokeStyle=rgba([150,206,255],0.26*a); g.lineWidth=w*0.0032; g.beginPath(); g.moveTo(-ww,y*H-h*0.018); g.quadraticCurveTo(0,y*H+h*0.040,ww,y*H-h*0.018); g.stroke(); g.strokeStyle=rgba([10,14,70],0.17*a); g.lineWidth=w*0.014; g.beginPath(); g.moveTo(-ww,y*H-h*0.012); g.quadraticCurveTo(0,y*H+h*0.047,ww,y*H-h*0.012); g.stroke(); }
+    drawButterfly(g,0,H*0.05,W*0.62,0.36,0,(0.14+0.20*lum)*a,false,0.42);
+    // sombra hacia la orilla, para que se vea redondo
+    const vg = g.createLinearGradient(0,0,sd*W,0); vg.addColorStop(0,'rgba(10,14,70,0)'); vg.addColorStop(0.5,rgba([10,14,70],0.16*a)); vg.addColorStop(1,rgba([10,14,70],0.80*a)); g.fillStyle=vg; g.fillRect(-W,-H,2*W,2*H);
+    // vueltas de seda: hebras cruzadas y pliegues
+    for (const [y0,sl,bow,al] of SILK){ g.strokeStyle=rgba([222,242,255],0.42*al*a); g.lineWidth=w*0.0026*(0.5+al); g.beginPath(); g.moveTo(-W,(y0-sl*0.62)*H); g.quadraticCurveTo(0,(y0+Math.abs(bow)*0.7)*H,W,(y0+sl*0.62)*H); g.stroke(); }
+    for (let i=0;i<11;i++){ const y=-0.86+i*0.165, ww=W*SHELLW(y), d=(i%2?1:-1)*H*0.022; for (const [dy,c,al,lw] of [[H*0.014,[14,20,90],0.34,0.012],[0,[214,238,255],0.60,0.0040]]){ g.strokeStyle=rgba(c,al*a); g.lineWidth=w*lw; g.beginPath(); g.moveTo(-ww,y*H-d+dy); g.quadraticCurveTo(0,y*H+H*0.095+dy,ww,y*H+d+dy); g.stroke(); } }
     // puntos dorados, como los de una crisálida
-    for (const y of [-0.47,-0.37,-0.27,0.24,0.34]){ const x=sd*W*SHELLW(y)*0.52; star(g,x,y*H,w*0.0085,STAR,0.95*a); }
-    // sombra hacia la orilla, para dar volumen
-    const vg = g.createLinearGradient(0,0,sd*W,0); vg.addColorStop(0.30,'rgba(6,8,46,0)'); vg.addColorStop(1,rgba([6,8,46],0.95*a)); g.fillStyle=vg; g.fillRect(-W,-H,2*W,2*H);
+    for (const y of [-0.52,-0.36,-0.20,0.40,0.54]){ star(g,sd*W*SHELLW(y)*0.70,y*H,w*0.0075,STAR,0.95*a); }
     // luz que se cuela por la rotura
-    const gl = seg(t0,0.62,1.2)*a; if (gl>0) for(const [lw,al] of [[0.13,0.05],[0.075,0.08],[0.035,0.14],[0.014,0.30]]){ g.strokeStyle=rgba([150,220,255],al*gl); g.lineWidth=w*lw; g.lineJoin='round'; g.stroke(E); }
+    const gl = seg(t0,0.62,1.2)*a; if (gl>0) for(const [lw,al] of [[0.09,0.07],[0.05,0.11],[0.025,0.18],[0.011,0.34]]){ g.strokeStyle=rgba([170,228,255],al*gl); g.lineWidth=w*lw; g.stroke(E); }
     g.restore();
-    g.lineJoin='round';
-    const ed = seg(t0,0.60,0.80)*a; if (ed>0){ g.strokeStyle=rgba([244,252,255],0.95*ed); g.lineWidth=w*0.0052; g.stroke(E); }
+    // orilla iluminada y pelusa de seda
+    g.strokeStyle=rgba([170,216,255],0.16*a); g.lineWidth=w*0.018; g.stroke(O); g.strokeStyle=rgba([212,238,255],0.85*a); g.lineWidth=w*0.0042; g.stroke(O);
+    for (const [y,s0,ln,dy,al] of FUZZ) if (s0===sd){ const x=sd*W*SHELLW(y); g.strokeStyle=rgba([206,234,255],0.5*al*a); g.lineWidth=w*0.0018; g.beginPath(); g.moveTo(x*0.94,y*H); g.quadraticCurveTo(x+sd*ln*w*0.8,(y+dy)*H,x+sd*ln*w,(y+dy*2.2)*H); g.stroke(); }
+    const ed = seg(t0,0.60,0.80)*a; if (ed>0){ g.strokeStyle=rgba([244,252,255],0.95*ed); g.lineWidth=w*0.0050; g.stroke(E); }
     g.restore();
   }
   // esquirlas
-  const f=seg(t0,0.72,1.75); if(f>0&&f<1){ const r=rng(431); for(let k=0;k<46;k++){ const sd=r()<0.5?-1:1, y=(r()-0.5)*MH*0.86, X=sd*(0.02+easeOut(f)*(0.06+0.46*r()))*w, Y=y+(r()*2-1)*f*w*0.12+f*f*w*0.10, q=w*(0.004+0.011*r()), an=r()*6.28+f*6;
+  const f=seg(t0,0.72,1.75); if(f>0&&f<1){ const r=rng(431); for(let k=0;k<46;k++){ const sd=r()<0.5?-1:1, y=(r()-0.5)*MH*0.86, X=sd*(0.02+easeOut(f)*(0.05+0.36*r()))*w, Y=y+(r()*2-1)*f*w*0.12+f*f*w*0.10, q=w*(0.004+0.009*r()), an=r()*6.28+f*6;
     g.fillStyle=rgba([196,232,255],(1-f)*gone); g.beginPath(); g.moveTo(X+Math.cos(an)*q*1.8,Y+Math.sin(an)*q*1.8); g.lineTo(X+Math.cos(an+2.3)*q*0.7,Y+Math.sin(an+2.3)*q*0.7); g.lineTo(X+Math.cos(an-2.3)*q*0.7,Y+Math.sin(an-2.3)*q*0.7); g.fill(); } }
   g.restore();
 }
@@ -220,10 +232,10 @@ function render(t0){
 
   const bs = u*0.27;                               // tamaño de la mariposa
   const by = cy - u*0.02 - u*0.10*easeInOut(seg(t, 2.85, 3.5));
-  // ── 1. luz dentro del capullo: se ve por la rotura y sale al abrirse ──
-  const inside = 1-easeInOut(seg(t0,1.75,2.70)), wide = easeInOut(seg(t0,1.5,2.2));
+  // ── 1. al abrirse, la luz de dentro sale y se apaga ──
+  const inside = bell(t0,1.45,1.85,2.70);
   if (inside > 0){
-    const fl = ctx.createRadialGradient(cx,h*0.47,0,cx,h*0.47,h*(0.62-0.10*wide)); fl.addColorStop(0, rgba([255,255,255], inside*(1-0.25*wide))); fl.addColorStop(0.24-0.10*wide, rgba([196,234,255], (0.96-0.30*wide)*inside)); fl.addColorStop(0.55, rgba([84,160,255], (0.92-0.62*wide)*inside)); fl.addColorStop(1, rgba([60,120,250], (0.85-0.85*wide)*inside));
+    const R = u*(0.45+0.55*easeOut(seg(t0,1.45,2.3))), fl = ctx.createRadialGradient(cx,h*0.45,0,cx,h*0.45,R); fl.addColorStop(0, rgba([255,255,255], 0.95*inside)); fl.addColorStop(0.22, rgba([196,234,255], 0.70*inside)); fl.addColorStop(0.55, rgba([84,160,255], 0.28*inside)); fl.addColorStop(1, rgba([60,120,250], 0));
     ctx.fillStyle = fl; ctx.fillRect(0,0,w,h);
   }
   const burst = bell(t0, 1.50, 1.95, 2.95);

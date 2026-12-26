@@ -256,6 +256,7 @@ private class SplashModel {
     val kids: List<FloatArray>
     val motes: List<FloatArray>
     val silk: List<FloatArray>
+    val fuzz: List<FloatArray>
     /** Borde izquierdo y derecho de la marca a cada altura: los bordes rotos de las dos mitades. */
     val left = FloatArray(NS + 1)
     val right = FloatArray(NS + 1)
@@ -265,6 +266,7 @@ private class SplashModel {
         val r3 = Lcg(21); kids = List(6) { floatArrayOf(r3.next() * 6.283f, 0.55f + r3.next() * 0.5f, 0.25f + r3.next() * 0.2f, r3.next() * 6.28f) }
         val r4 = Lcg(88); motes = List(110) { floatArrayOf(r4.next() * 6.283f, 0.12f + r4.next() * 0.62f, r4.next(), r4.next(), 0.5f + r4.next()) }
         val r5 = Lcg(61); silk = List(74) { floatArrayOf(r5.next() * 2.3f - 1.15f, (r5.next() * 2 - 1) * 0.55f, (r5.next() * 2 - 1) * 0.30f, 0.25f + 0.75f * r5.next()) }
+        val r6 = Lcg(77); fuzz = List(64) { floatArrayOf(r6.next() * 1.84f - 0.92f, if (r6.next() < 0.5f) -1f else 1f, 0.02f + 0.055f * r6.next(), (r6.next() - 0.5f) * 0.10f, 0.3f + 0.7f * r6.next()) }
         for (i in 0..NS) {
             val y = -0.5f + i / NS.toFloat(); var a = 0f; var b = 0f; var hit = false
             for (p in MARK) {
@@ -283,8 +285,8 @@ private class SplashModel {
     }
 }
 
-/** Ancho del capullo a cada altura (0..1). */
-private fun shellWidth(y: Float): Float { val a = abs(y); return if (a >= 1f) 0f else (1f - a.pow(2.5f)).pow(0.62f) }
+/** Ancho del capullo a cada altura (0..1): más fino arriba, de donde cuelga. */
+private fun shellWidth(y: Float): Float { val a = abs(y); return if (a >= 1f) 0f else if (y < 0f) (1f - a * a).pow(0.66f) else (1f - a.pow(2.4f)).pow(0.55f) }
 
 /** La rotura corre desde el centro hacia arriba y abajo, en dos tirones. */
 private fun gapAt(y: Float, t0: Float): Float {
@@ -292,68 +294,93 @@ private fun gapAt(y: Float, t0: Float): Float {
     return if (q <= 0f) 0f else if (q < 0.4f) 0.34f * easeOut(q / 0.4f) else 0.34f + 0.66f * easeOut((q - 0.4f) / 0.6f)
 }
 
-private val BREAK_GLOW = listOf(0.13f to 0.05f, 0.075f to 0.08f, 0.035f to 0.14f, 0.014f to 0.30f)
+private val BREAK_GLOW = listOf(0.09f to 0.07f, 0.05f to 0.11f, 0.025f to 0.18f, 0.011f to 0.34f)
+private val THREAD = listOf(0.016f to 0.10f, 0.0065f to 0.55f, 0.0025f to 0.95f)
 
+/** El capullo ovalado, colgado de un hilo de seda. Late, se rompe por la marca y sus dos mitades se apartan. */
 private fun DrawScope.drawCocoon(m: SplashModel, t0: Float) {
     val w = size.width; val h = size.height
-    val seen = easeOut(seg(t0, 0f, 0.45f)); val open = easeInOut(seg(t0, 1.52f, 2.60f)); val gone = 1f - seg(t0, 2.35f, 2.62f)
+    val seen = easeOut(seg(t0, 0f, 0.45f)); val open = easeInOut(seg(t0, 1.52f, 2.55f)); val gone = 1f - seg(t0, 2.05f, 2.55f)
     if (gone <= 0f || seen <= 0f) return
-    val hh = h * 0.76f; val ww = w * 0.82f; val mh = h * 0.86f
+    val cy = h * 0.45f; val ww = min(w * 0.335f, h * 0.155f); val hh = ww * 2.12f; val mh = hh * 1.96f
     val beat = max(0f, sin(t0 * 7.2f + 0.7f)).pow(5) * (1 - open)
     val lum = 0.30f + 0.30f * beat + 0.75f * seg(t0, 0.62f, 1.45f)
     val shake = bell(t0, 0.62f, 0.72f, 1.0f) * 0.006f + bell(t0, 1.25f, 1.48f, 1.56f) * 0.010f
-    val z = 1f + 0.035f * seg(t0, 0f, 1.5f); val a = seen * gone
+    val z = 1f + 0.018f * beat; val a = seen * gone
     fun c(r: Int, g: Int, b: Int, al: Float) = Color(r, g, b).copy(alpha = clamp01(al))
-    withTransform({ translate(w / 2 + sin(t0 * 95) * shake * w, h * 0.47f + cos(t0 * 81) * shake * w); scale(z, z, Offset.Zero) }) {
-        for (sd in floatArrayOf(-1f, 1f)) {
-            val sil = if (sd < 0f) m.left else m.right
-            withTransform({ translate(sd * open * w * 0.98f, open * open * h * 0.02f); rotate(sd * open * 9.17f, Offset.Zero); scale(1 + 0.10f * open, 1 + 0.10f * open, Offset.Zero) }) {
-                val shell = Path(); val edge = Path()
-                shell.moveTo(0f, -hh)
-                for (i in 1..60) { val y = -1f + i / 30f; shell.lineTo(sd * ww * shellWidth(y), y * hh) }
-                for (i in NS downTo 0) {
-                    val y = -0.5f + i / NS.toFloat(); val x = sil[i] * mh * gapAt(y, t0)
-                    shell.lineTo(x, y * mh); if (i == NS) edge.moveTo(x, y * mh) else edge.lineTo(x, y * mh)
-                }
-                shell.close()
-                drawPath(shell, Brush.radialGradient(0f to c(158, 220, 255, (0.62f + 0.38f * lum) * a), 0.22f to c(84, 156, 242, a), 0.52f to c(44, 78, 204, a),
-                    0.80f to c(32, 38, 140, a), 1f to c(18, 18, 84, a), center = Offset(0f, -h * 0.02f), radius = hh * 1.02f))
-                clipPath(shell) {
-                    // alas plegadas que se adivinan dentro
-                    artButterfly(Offset(0f, -h * 0.02f), w * 0.36f, 0.42f, 0f, (0.10f + 0.16f * lum) * a, false, 0.46f)
-                    // hebras de seda y anillos
-                    for (q in m.silk) {
-                        val p = Path().apply { moveTo(-ww, (q[0] - q[1]) * hh); quadraticBezierTo(0f, (q[0] + q[2]) * hh, ww, (q[0] + q[1]) * hh) }
-                        drawPath(p, c(186, 226, 255, 0.17f * q[3] * a), style = Stroke(w * 0.0024f * (0.5f + q[3])))
-                    }
-                    for (i in 0 until 9) {
-                        val y = -0.62f + i * 0.155f; val r = ww * shellWidth(y)
-                        fun ring(d: Float) = Path().apply { moveTo(-r, y * hh - h * (0.018f - d)); quadraticBezierTo(0f, y * hh + h * (0.040f + d), r, y * hh - h * (0.018f - d)) }
-                        drawPath(ring(0f), c(150, 206, 255, 0.26f * a), style = Stroke(w * 0.0032f))
-                        drawPath(ring(0.007f), c(10, 14, 70, 0.17f * a), style = Stroke(w * 0.014f))
-                    }
-                    for (y in floatArrayOf(-0.47f, -0.37f, -0.27f, 0.24f, 0.34f)) sparkle(Offset(sd * ww * shellWidth(y) * 0.52f, y * hh), w * 0.0085f, STAR, 0.95f * a)
-                    // sombra hacia la orilla, para dar volumen
-                    drawRect(Brush.linearGradient(0.30f to c(6, 8, 46, 0f), 1f to c(6, 8, 46, 0.95f * a), start = Offset.Zero, end = Offset(sd * ww, 0f)), Offset(-ww, -hh), Size(ww * 2, hh * 2))
-                    val leak = seg(t0, 0.62f, 1.2f) * a
-                    if (leak > 0f) for ((lw, al) in BREAK_GLOW) drawPath(edge, c(150, 220, 255, al * leak), style = Stroke(w * lw, join = StrokeJoin.Round))
-                }
-                val ed = seg(t0, 0.60f, 0.80f) * a
-                if (ed > 0f) drawPath(edge, c(244, 252, 255, 0.95f * ed), style = Stroke(w * 0.0052f, join = StrokeJoin.Round))
+    fun line(k: Float) = Stroke(w * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    // orilla de cada lado, con más puntos en las puntas para que salgan redondas
+    val ys = FloatArray(61) { -cos(PI.toFloat() * it / 60f) }
+    withTransform({ translate(w / 2, 0f); rotate(1.26f * sin(t0 * 2.6f + 0.5f) * (1 - open), Offset.Zero); translate(sin(t0 * 95) * shake * w, cy + cos(t0 * 81) * shake * w) }) {
+        // resplandor alrededor y el hilo del que cuelga
+        val hr = hh * 1.45f; val r0 = ww * 0.5f / hr
+        drawCircle(Brush.radialGradient(r0 to c(90, 160, 255, (0.34f + 0.22f * lum) * a), r0 + (1 - r0) * 0.45f to c(60, 110, 240, 0.16f * a), 1f to c(40, 80, 220, 0f), center = Offset.Zero, radius = hr), hr, Offset.Zero)
+        val thread = Path().apply { moveTo(0f, -cy - w * 0.1f); quadraticBezierTo(-w * 0.012f, -hh - (cy - hh) * 0.5f, 0f, -hh * 0.985f) }
+        for ((lw, al) in THREAD) drawPath(thread, c(206, 234, 255, al * a), style = line(lw))
+        for (k in -3..3) if (k != 0) drawPath(Path().apply { moveTo(0f, -hh * 1.13f); quadraticBezierTo(k * ww * 0.03f, -hh * 1.02f, k * ww * 0.155f, -hh * (0.955f - 0.028f * abs(k))) },
+            c(196, 228, 255, 0.42f * a * (1 - open)), style = line(0.0026f))
+        withTransform({ scale(z, z, Offset.Zero) }) {
+            // la luz de dentro, solo dentro de la silueta
+            if (open < 1f) {
+                val out = Path().apply { moveTo(0f, -hh); for (y in ys) lineTo(-ww * shellWidth(y), y * hh); for (i in 60 downTo 0) lineTo(ww * shellWidth(ys[i]), ys[i] * hh); close() }
+                val li = seen * (1 - open).pow(3)
+                drawPath(out, Brush.radialGradient(0f to c(255, 255, 255, li), 0.4f to c(190, 230, 255, li), 1f to c(110, 180, 255, li), center = Offset.Zero, radius = hh))
             }
-        }
-        // esquirlas que saltan
-        val f = seg(t0, 0.72f, 1.75f)
-        if (f > 0f && f < 1f) {
-            val r = Lcg(431)
-            repeat(46) {
-                val sd = if (r.next() < 0.5f) -1f else 1f; val y = (r.next() - 0.5f) * mh * 0.86f
-                val x = sd * (0.02f + easeOut(f) * (0.06f + 0.46f * r.next())) * w; val yy = y + (r.next() * 2 - 1) * f * w * 0.12f + f * f * w * 0.10f
-                val q = w * (0.004f + 0.011f * r.next()); val an = r.next() * 6.28f + f * 6
-                drawPath(Path().apply {
-                    moveTo(x + cos(an) * q * 1.8f, yy + sin(an) * q * 1.8f); lineTo(x + cos(an + 2.3f) * q * 0.7f, yy + sin(an + 2.3f) * q * 0.7f)
-                    lineTo(x + cos(an - 2.3f) * q * 0.7f, yy + sin(an - 2.3f) * q * 0.7f); close()
-                }, c(196, 232, 255, (1 - f) * gone))
+            for (sd in floatArrayOf(-1f, 1f)) {
+                val sil = if (sd < 0f) m.left else m.right
+                // cada mitad cuelga del hilo y se aparta como una puerta
+                withTransform({ translate(sd * open * ww * 0.55f, open * open * hh * 0.10f - hh); rotate(-sd * open * 35.5f, Offset.Zero); translate(0f, hh) }) {
+                    val shell = Path(); val edge = Path(); val rim = Path()
+                    shell.moveTo(0f, -hh); rim.moveTo(0f, -hh)
+                    for (i in 1..60) { val x = sd * ww * shellWidth(ys[i]); shell.lineTo(x, ys[i] * hh); rim.lineTo(x, ys[i] * hh) }
+                    for (i in NS downTo 0) {
+                        val f = -0.5f + i / NS.toFloat(); val y = f * mh; val lim = ww * shellWidth(y / hh) * 0.86f
+                        val x = (sil[i] * mh * 0.95f * gapAt(f, t0)).coerceIn(-lim, lim)
+                        shell.lineTo(x, y); if (i == NS) edge.moveTo(x, y) else edge.lineTo(x, y)
+                    }
+                    shell.close()
+                    drawPath(shell, Brush.radialGradient(0f to c(190, 228, 255, a), 0.20f to c(136, 196, 252, a), 0.48f to c(74, 122, 230, a), 0.80f to c(48, 66, 184, a), 1f to c(34, 40, 136, a),
+                        center = Offset(-ww * 0.12f, -hh * 0.06f), radius = hh * 1.02f))
+                    clipPath(shell) {
+                        // alas plegadas que se adivinan dentro
+                        artButterfly(Offset(0f, hh * 0.05f), ww * 0.62f, 0.36f, 0f, (0.14f + 0.20f * lum) * a, false, 0.42f)
+                        // sombra hacia la orilla, para que se vea redondo
+                        drawRect(Brush.linearGradient(0f to c(10, 14, 70, 0f), 0.5f to c(10, 14, 70, 0.16f * a), 1f to c(10, 14, 70, 0.80f * a), start = Offset.Zero, end = Offset(sd * ww, 0f)), Offset(-ww, -hh), Size(ww * 2, hh * 2))
+                        // vueltas de seda: hebras cruzadas y pliegues
+                        for (q in m.silk) drawPath(Path().apply { moveTo(-ww, (q[0] - q[1] * 0.62f) * hh); quadraticBezierTo(0f, (q[0] + abs(q[2]) * 0.7f) * hh, ww, (q[0] + q[1] * 0.62f) * hh) },
+                            c(222, 242, 255, 0.42f * q[3] * a), style = Stroke(w * 0.0026f * (0.5f + q[3])))
+                        for (i in 0 until 11) {
+                            val y = -0.86f + i * 0.165f; val r = ww * shellWidth(y); val d = (if (i % 2 == 1) 1f else -1f) * hh * 0.022f
+                            fun fold(dy: Float) = Path().apply { moveTo(-r, y * hh - d + dy); quadraticBezierTo(0f, y * hh + hh * 0.095f + dy, r, y * hh + d + dy) }
+                            drawPath(fold(hh * 0.014f), c(14, 20, 90, 0.34f * a), style = Stroke(w * 0.012f)); drawPath(fold(0f), c(214, 238, 255, 0.60f * a), style = Stroke(w * 0.0040f))
+                        }
+                        for (y in floatArrayOf(-0.52f, -0.36f, -0.20f, 0.40f, 0.54f)) sparkle(Offset(sd * ww * shellWidth(y) * 0.70f, y * hh), w * 0.0075f, STAR, 0.95f * a)
+                        val leak = seg(t0, 0.62f, 1.2f) * a
+                        if (leak > 0f) for ((lw, al) in BREAK_GLOW) drawPath(edge, c(170, 228, 255, al * leak), style = line(lw))
+                    }
+                    // orilla iluminada y pelusa de seda
+                    drawPath(rim, c(170, 216, 255, 0.16f * a), style = line(0.018f)); drawPath(rim, c(212, 238, 255, 0.85f * a), style = line(0.0042f))
+                    for (q in m.fuzz) if (q[1] == sd) {
+                        val x = sd * ww * shellWidth(q[0])
+                        drawPath(Path().apply { moveTo(x * 0.94f, q[0] * hh); quadraticBezierTo(x + sd * q[2] * w * 0.8f, (q[0] + q[3]) * hh, x + sd * q[2] * w, (q[0] + q[3] * 2.2f) * hh) }, c(206, 234, 255, 0.5f * q[4] * a), style = line(0.0018f))
+                    }
+                    val ed = seg(t0, 0.60f, 0.80f) * a
+                    if (ed > 0f) drawPath(edge, c(244, 252, 255, 0.95f * ed), style = line(0.0050f))
+                }
+            }
+            // esquirlas que saltan
+            val f = seg(t0, 0.72f, 1.75f)
+            if (f > 0f && f < 1f) {
+                val r = Lcg(431)
+                repeat(46) {
+                    val sd = if (r.next() < 0.5f) -1f else 1f; val y = (r.next() - 0.5f) * mh * 0.86f
+                    val x = sd * (0.02f + easeOut(f) * (0.05f + 0.36f * r.next())) * w; val yy = y + (r.next() * 2 - 1) * f * w * 0.12f + f * f * w * 0.10f
+                    val q = w * (0.004f + 0.009f * r.next()); val an = r.next() * 6.28f + f * 6
+                    drawPath(Path().apply {
+                        moveTo(x + cos(an) * q * 1.8f, yy + sin(an) * q * 1.8f); lineTo(x + cos(an + 2.3f) * q * 0.7f, yy + sin(an + 2.3f) * q * 0.7f)
+                        lineTo(x + cos(an - 2.3f) * q * 0.7f, yy + sin(an - 2.3f) * q * 0.7f); close()
+                    }, c(196, 232, 255, (1 - f) * gone))
+                }
             }
         }
     }
@@ -388,12 +415,10 @@ fun SplashScreen(onDone: () -> Unit) {
 
             val bs = u * 0.27f
             val by = cy - u * 0.02f - u * 0.10f * easeInOut(seg(t, 2.85f, 3.5f))
-            // 1. la luz de dentro del capullo: se ve por la rotura y sale al abrirse
-            val inside = 1f - easeInOut(seg(t0, 1.75f, 2.70f)); val wide = easeInOut(seg(t0, 1.5f, 2.2f))
-            if (inside > 0f) drawRect(Brush.radialGradient(0f to Color.White.copy(alpha = inside * (1 - 0.25f * wide)),
-                0.24f - 0.10f * wide to Color(196, 234, 255).copy(alpha = (0.96f - 0.30f * wide) * inside),
-                0.55f to Color(84, 160, 255).copy(alpha = (0.92f - 0.62f * wide) * inside),
-                1f to Color(60, 120, 250).copy(alpha = (0.85f - 0.85f * wide) * inside), center = Offset(cx, h * 0.47f), radius = h * (0.62f - 0.10f * wide)))
+            // 1. al abrirse, la luz de dentro sale y se apaga
+            val inside = bell(t0, 1.45f, 1.85f, 2.70f)
+            if (inside > 0f) drawRect(Brush.radialGradient(0f to Color.White.copy(alpha = 0.95f * inside), 0.22f to Color(196, 234, 255).copy(alpha = 0.70f * inside),
+                0.55f to Color(84, 160, 255).copy(alpha = 0.28f * inside), 1f to Color(60, 120, 250).copy(alpha = 0f), center = Offset(cx, h * 0.45f), radius = u * (0.45f + 0.55f * easeOut(seg(t0, 1.45f, 2.3f)))))
             val burst = bell(t0, 1.50f, 1.95f, 2.95f)
             if (burst > 0f) for (ray in model.rays) {
                 val len = u * ray[1] * (0.4f + 1.1f * burst)
