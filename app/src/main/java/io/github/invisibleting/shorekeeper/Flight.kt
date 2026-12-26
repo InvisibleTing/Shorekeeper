@@ -198,10 +198,11 @@ fun FlightScreen(onClose: () -> Unit) {
             Box(Modifier.width(38.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.35f)))
             Gap(14)
             Text(Speech.novelTitle.uppercase(), style = SkType.Strap, color = Color(205, 226, 255).copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(Speech.chapterName, Modifier.padding(top = 4.dp), fontFamily = Garamond, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, fontSize = 14.sp, color = Color(205, 226, 255).copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             if (Speech.loading || Speech.status.isNotBlank()) { Gap(8); Text(if (Speech.loading) L("Preparando el capítulo…", "Preparing chapter…") else Speech.status, color = Color(0xFF9FDCFF), fontSize = 12.sp, textAlign = TextAlign.Center) }
         }
         AnimatedVisibility(!controls, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            Text((Speech.chapterName + "  ·  " + L("toca para ver los controles", "tap for controls")).uppercase(), Modifier.navigationBarsPadding().padding(horizontal = 32.dp, vertical = 22.dp),
+            Text(L("toca para ver los controles", "tap for controls").uppercase(), Modifier.navigationBarsPadding().padding(horizontal = 32.dp, vertical = 22.dp),
                 style = SkType.Strap.copy(fontSize = 9.sp), color = Color(205, 226, 255).copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
         AnimatedVisibility(controls, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {

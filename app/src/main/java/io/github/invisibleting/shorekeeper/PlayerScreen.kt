@@ -104,12 +104,12 @@ fun PlayerScreen(key: String) {
                         }
                     }
                     if (n == null) { ErrorBox(L("La novela ya no está", "Novel no longer exists")); return@Column }
-                    // La portada ocupa lo que quede libre.
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    @Composable fun Art(mod: Modifier) = BoxWithConstraints(mod.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                         val w: Dp = minOf(maxWidth * 0.60f, maxHeight * 0.7f, 340.dp)
                         Cover(n.cover, n.title, Modifier.width(w).shadow(34.dp, RoundedCornerShape(22.dp), ambientColor = Color(0xFF3C8CFF), spotColor = Color(0xFF3C8CFF))
                             .border(1.dp, Color(190, 225, 255).copy(alpha = 0.35f), RoundedCornerShape(22.dp)).clickable(enabled = here) { flight = true }, corner = 22)
                     }
+                    @Composable fun Controls() {
                     Text(n.title, Modifier.padding(horizontal = 22.dp), fontFamily = Script, fontSize = if (n.title.length > 26) 28.sp else 36.sp, lineHeight = 40.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val chapter = if (here) Speech.chapterName else if (n.lastChapter >= 0) L("Continúa en: ", "Continues at: ") + (Library.chapters(key).getOrNull(n.lastChapter)?.name ?: "") else L("Escúchala desde el principio", "Listen from the start")
                     Text(chapter, Modifier.padding(horizontal = 26.dp, vertical = 4.dp), fontFamily = Garamond, fontStyle = FontStyle.Italic, fontSize = 16.sp, color = SOFT.copy(alpha = 0.9f), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -122,6 +122,14 @@ fun PlayerScreen(key: String) {
                     }
                     Dial(here, onPlay = { if (here) Speech.toggle() else Speech.play(n, n.lastChapter.coerceAtLeast(0), null, n.lastPos, Prefs.autoTranslate) },
                         onWords = { flight = true }, onVoice = { sheet = true })
+                    }
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        // Con el teléfono acostado (o en tableta), la portada va a un lado.
+                        if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            Art(Modifier.weight(0.8f).fillMaxSize())
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { Controls() }
+                        } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) { Art(Modifier.weight(1f).fillMaxWidth()); Controls() }
+                    }
                 }
             }
         }
@@ -147,7 +155,7 @@ private fun Dial(here: Boolean, onPlay: () -> Unit, onWords: () -> Unit, onVoice
         if (here && Speech.playing) { val s = withFrameNanos { it }; var last = 0f; while (true) withFrameNanos { val t = (it - s) / 1e9f; if (t - last > 0.031f) { last = t; value = 0.45f + 0.8f * sin(t * 8f) } } }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.TopCenter) {
-        val w = minOf(maxWidth, 460.dp)
+        val w = minOf(maxWidth, 460.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.78f).dp)
         Box(Modifier.width(w).height(w * 0.69f)) {
             Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
                 val cx = size.width / 2f; val cy = size.width * 0.63f; val r = size.width * 0.485f
