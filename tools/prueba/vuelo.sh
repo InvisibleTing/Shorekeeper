@@ -19,19 +19,18 @@ U=$(adb shell stat -c %U $D)
 adb shell "cp -r /data/local/tmp/semilla/* $D/ && chown -R $U:$U $D/files $D/shared_prefs && chmod -R u+rwX,go-rwx $D/files $D/shared_prefs && restorecon -R $D"
 adb logcat -c
 pref(){ adb shell am force-stop $P; adb shell "sed -i 's#<map>#<map>$1#' $D/shared_prefs/shorekeeper.xml"; }
-rec(){ (adb shell screenrecord --bit-rate 6000000 --time-limit $2 /sdcard/$1.mp4 &); sleep 1.5; }
-sacar(){ sleep 3; adb pull /sdcard/$1.mp4 salida/$1.mp4 >/dev/null; }
-adb shell settings put global animator_duration_scale 1
-start 20
-echo "== entrada"; adb shell am force-stop $P; adb shell "grep -o '[^<]*splash[^/]*' $D/shared_prefs/shorekeeper.xml; sed -i 's#name=.splash. value=.false.#name=\"splash\" value=\"true\"#' $D/shared_prefs/shorekeeper.xml"
-rec entrada 25; adb shell am start -n $P/.MainActivity >/dev/null; sleep 25; sacar entrada
-echo "== inicio y carrusel"; shot 01-inicio; rec fondo 12; sleep 11; sacar fondo
-t Biblioteca 0 4; shot 02-biblioteca; rec carrusel 14; for i in 1 2 3; do adb shell input swipe 600 620 200 620 900; done; sleep 6; sacar carrusel
-echo "== escuchar"; pref '<string name=\"liveBg\">0</string>'; start 15; t Escuchar 0 6; shot 03-reproductor
-t "Reproducir o pausar" -1 40; shot 04-reproduciendo; t "Ver las palabras volar" 0 6; shot 05-vuelo; sleep 2; shot 06-vuelo; sleep 2; shot 07-vuelo; rec vuelo 20; sleep 20; sacar vuelo
+vivo(){ timeout 20 adb shell true || { echo "== EL EMULADOR SE CAYÓ en $1"; exit 0; }; }
+start 20; pref '<string name=\"liveBg\">0</string>'; start 15
+echo "== escuchar"; t Escuchar 0 6; shot 03-reproductor
+t "Reproducir o pausar" -1 40; shot 04-reproduciendo; t "Ver las palabras volar" 0 6; shot 05-vuelo; sleep 2; shot 06-vuelo; sleep 2; shot 07-vuelo; sleep 15; shot 07b-vuelo; vivo vuelo
 adb shell input tap 360 700; sleep 1; shot 08-vuelo-controles; back 3; shot 09-reproductor
-adb shell input swipe 90 1300 560 1160 1200; sleep 4; shot 10-saltar; t "Voz y temporizador" 0 4; shot 11-voz; back 2; t Detener 0 3; shot 12-detenido
-echo "== modo día y pantalla ancha"; pref '<string name=\"themeMode\">claro</string>'; start 12; t Escuchar 0 5; shot 13-dia; adb shell wm size 1600x1100; sleep 6; shot 14-ancha; adb shell wm size 720x1600; sleep 5; shot 15-vuelta
+adb shell input swipe 90 1300 560 1160 1200; sleep 4; shot 10-saltar; t "Voz y temporizador" 0 4; shot 11-voz; back 2; t Detener 0 3; shot 12-detenido; vivo reproductor
+echo "== modo día y pantalla ancha"; pref '<string name=\"themeMode\">claro</string>'; start 12; t Escuchar 0 5; shot 13-dia; adb shell wm size 1600x1100; sleep 6; shot 14-ancha; adb shell wm size 720x1600; sleep 5; shot 15-vuelta; vivo ancha
+echo "== carrusel"; adb shell am force-stop $P; adb shell "sed -i 's#<string name=.themeMode.>claro</string>##; s#<string name=.liveBg.>0</string>##' $D/shared_prefs/shorekeeper.xml"; start 15; shot 01-inicio; sleep 3; shot 01b-fondo; sleep 3; shot 01c-fondo; vivo fondo
+t Biblioteca 0 4; shot 02-biblioteca; (adb shell input swipe 600 620 150 620 6000 &); sleep 1; for i in a b c d; do shot 02$i-carrusel; done; sleep 4; vivo carrusel
+echo "== entrada en cámara lenta"; adb shell am force-stop $P; adb shell settings put global animator_duration_scale 10; adb shell "sed -i 's#name=.splash. value=.false.#name=\"splash\" value=\"true\"#' $D/shared_prefs/shorekeeper.xml"
+adb shell am start -n $P/.MainActivity >/dev/null; for i in $(seq -w 1 26); do shot 30-entrada-$i; sleep 1.2; done; vivo entrada
+adb shell settings put global animator_duration_scale 1; adb shell am force-stop $P; adb shell "sed -i 's#name=.splash. value=.false.#name=\"splash\" value=\"true\"#' $D/shared_prefs/shorekeeper.xml"; adb shell dumpsys gfxinfo $P reset >/dev/null; adb shell am start -n $P/.MainActivity >/dev/null; sleep 15; shot 40-tras-entrada
 adb logcat -d > salida/logcat.txt; grep -E "FATAL EXCEPTION|ANR in|Fatal signal" -A22 salida/logcat.txt | grep -E "AndroidRuntime|ANR in|Fatal signal|DEBUG" > salida/fallos.txt; adb shell "cat $D/files/errores.log $D/files/cierre.log" > salida/errores.txt 2>&1
 echo "== FALLOS"; head -60 salida/fallos.txt; echo "== ERRORES APP"; head -70 salida/errores.txt; echo "== FIN"
 exit 0
