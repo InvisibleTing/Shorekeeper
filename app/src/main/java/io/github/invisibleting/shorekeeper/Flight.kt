@@ -191,11 +191,12 @@ fun FlightScreen(onClose: () -> Unit) {
     val st = remember { FlightState() }
     var frame by remember { mutableLongStateOf(0L) }
     var controls by remember { mutableStateOf(false) }
+    var used by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         while (true) withFrameNanos { val dt = ((it - last) / 1e9f).coerceIn(0f, 0.1f); last = it; st.step(dt); frame = it }
     }
-    LaunchedEffect(controls, Speech.playing) { if (controls && Speech.playing) { delay(5000); controls = false } }
+    LaunchedEffect(controls, Speech.playing, used) { if (controls && Speech.playing) { delay(5000); controls = false } }
     val measurer = rememberTextMeasurer(0)
     // Deslizar hacia abajo vuelve al reproductor.
     val close by rememberUpdatedState(onClose)
@@ -227,7 +228,7 @@ fun FlightScreen(onClose: () -> Unit) {
             Text(L("toca para ver los controles", "tap for controls").uppercase(), Modifier.navigationBarsPadding().padding(horizontal = 32.dp, vertical = 22.dp),
                 style = SkType.Strap.copy(fontSize = 9.sp), color = Color(205, 226, 255).copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
-        StarControls(st, controls) { frame }
+        StarControls(st, controls, { used++ }) { frame }
     }
 }
 
@@ -236,7 +237,7 @@ private val STAR_Y = floatArrayOf(0.075f, 0.022f, 0.065f, 0.018f, 0.075f)   // e
 
 /** Los controles del vuelo: estrellas unidas por un hilo, y un anillo que muestra el avance del capítulo. */
 @Composable
-private fun BoxScope.StarControls(st: FlightState, open: Boolean, frame: () -> Long) {
+private fun BoxScope.StarControls(st: FlightState, open: Boolean, onUse: () -> Unit, frame: () -> Long) {
     val show by animateFloatAsState(if (open) 1f else 0f, tween(if (open) 700 else 260, easing = LinearEasing), label = "controles")
     if (!open && show == 0f) return
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(330.dp).graphicsLayer { alpha = min(1f, show * 2.5f) }
@@ -273,7 +274,7 @@ private fun BoxScope.StarControls(st: FlightState, open: Boolean, frame: () -> L
                 artFlying(Offset(c.x + cos(an) * rr, c.y + sin(an) * rr), rr * 0.36f, 0.42f + 0.7f * sin(st.phase), if (part < 0.5f) 1f else -1f, -0.1f, 1f, true)
             }
             @Composable fun key(i: Int, icon: Int, label: String, size: Dp, tap: () -> Unit) =
-                IconButton(onClick = tap, enabled = open, modifier = Modifier.offset(w * STAR_X[i] - 28.dp, w * STAR_Y[i] + top - 28.dp).size(56.dp)) { Icon(painterResource(icon), label, tint = Color(0xFFEAF5FF), modifier = Modifier.size(size)) }
+                IconButton(onClick = { onUse(); tap() }, enabled = open, modifier = Modifier.offset(w * STAR_X[i] - 28.dp, w * STAR_Y[i] + top - 28.dp).size(56.dp)) { Icon(painterResource(icon), label, tint = Color(0xFFEAF5FF), modifier = Modifier.size(size)) }
             key(0, R.drawable.ic_n_prev, L("Capítulo anterior", "Previous chapter"), 23.dp) { Speech.chapterSkip(-1) }
             key(1, R.drawable.ic_n_rew, L("Frase anterior", "Previous sentence"), 25.dp) { Speech.skip(-1) }
             key(2, if (Speech.playing) R.drawable.ic_n_pause else R.drawable.ic_n_play, L("Reproducir o pausar", "Play or pause"), 34.dp) { Speech.toggle() }
