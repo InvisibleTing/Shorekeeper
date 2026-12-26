@@ -30,6 +30,7 @@ t "Tareas •" 0 1; for i in $(seq 20); do [ "$(adb shell "ls $D/files/novels/*/
 adb shell am force-stop $P; start 14; t Actividad 0 4; shot 25-pausada-tras-cerrar; t Continuar 0 15; shot 26-continua; est; t Cancelar 0 6; shot 27-cancelada; est
 echo "== navegador"; t Explorar 0 4; t Sitios 0 5; adb shell input tap 360 260; sleep 2; adb shell input text "https://es.wikipedia.org/wiki/Luna"; adb shell input keyevent ENTER; sleep 25; shot 31-google
 t "文→EN" 0 3; t Microsoft 0 25; shot 32-microsoft; t "文→EN" 0 3; t "Sin traducir" 0 12; shot 33-original; t Traducir 0 3; t "Teléfono (sin internet)" 0 60; shot 34-telefono
+echo "== plugin"; adb shell am force-stop $P; start 12; t Explorar 0 4; t Plugins 0 15; adb shell input tap 360 330; sleep 2; adb shell input text "Royal"; sleep 4; t Instalar 0 15; adb shell am force-stop $P; start 12; t Explorar 0 4; for i in 1 2; do adb shell input swipe 360 1100 360 500 400; sleep 2; done; shot 41-explorar; t "Royal Road" 0 35; shot 42-fuente; adb shell input tap 180 700; sleep 20; shot 43-novela-plugin
 adb logcat -d > salida/logcat.txt; grep -E "FATAL EXCEPTION|ANR in|Fatal signal" -A22 salida/logcat.txt | grep -E "AndroidRuntime|ANR in|Fatal signal|DEBUG" > salida/fallos.txt; adb shell "cat $D/files/errores.log $D/files/cierre.log" > salida/errores.txt 2>&1
 echo "== FALLOS"; head -60 salida/fallos.txt; echo "== ERRORES APP"; head -70 salida/errores.txt; echo "== FIN"
 exit 0
