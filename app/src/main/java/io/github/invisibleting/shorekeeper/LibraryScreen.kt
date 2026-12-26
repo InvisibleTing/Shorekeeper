@@ -269,7 +269,7 @@ fun LibraryScreen() {
                             Icon(Icons.Default.Refresh, L("Buscar capítulos nuevos", "Check new chapters"))
                         }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, null) }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, L("Más opciones", "More options")) }
                     DropdownMenu(menu, { menu = false }) {
                         Text(L("Ordenar por", "Sort by"), Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
                         for ((id, label) in listOf("lastRead" to L("Última lectura", "Last read"), "added" to L("Añadidas", "Added"),
