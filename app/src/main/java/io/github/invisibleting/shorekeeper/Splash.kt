@@ -77,10 +77,18 @@ private class Lcg(seed: Long) {
     fun next(): Float { s = (s * 1664525L + 1013904223L) and 0xFFFFFFFFL; return (s.toDouble() / 4294967296.0).toFloat() }
 }
 
-// ── La mariposa del fondo: alas delanteras anchas en la base y con la punta alargada; traseras en punta hacia abajo ──
-private val FORE = floatArrayOf(0.03f, -0.06f, 0.22f, -0.42f, 0.70f, -0.92f, 1.30f, -1.12f, 1.26f, -0.80f, 1.10f, -0.30f, 0.50f, -0.02f, 0.30f, 0.02f, 0.12f, 0.02f, 0.03f, 0.0f)
-private val HIND = floatArrayOf(0.03f, 0.03f, 0.48f, 0.02f, 0.80f, 0.22f, 0.72f, 0.48f, 0.64f, 0.64f, 0.58f, 0.76f, 0.52f, 0.92f, 0.36f, 0.64f, 0.16f, 0.36f, 0.03f, 0.14f)
-private val INNER = floatArrayOf(0.14f, -0.12f, 0.34f, -0.40f, 0.72f, -0.78f, 1.10f, -0.95f, 1.02f, -0.66f, 0.86f, -0.30f, 0.44f, -0.10f, 0.30f, -0.08f, 0.20f, -0.10f, 0.14f, -0.12f)
+// ── La mariposa del fondo: alas delanteras largas con punta fina; traseras onduladas con una colita en gota ──
+// (mismos números que tools/splash_preview.html)
+private val FORE = floatArrayOf(0.04f, -0.05f, 0.13f, -0.52f, 0.66f, -1.2f, 1.4f, -1.5f, 1.27f, -1.24f, 1.13f, -0.98f, 1.05f, -0.74f, 1.02f, -0.61f, 0.94f, -0.53f, 0.83f, -0.51f, 0.81f, -0.38f, 0.69f, -0.29f, 0.57f, -0.28f, 0.42f, -0.1f, 0.2f, -0.01f, 0.04f, 0f)
+private val HIND = floatArrayOf(0.026f, 0.01f, 0.264f, -0.104f, 0.546f, -0.062f, 0.686f, 0.125f, 0.766f, 0.208f, 0.748f, 0.312f, 0.669f, 0.354f, 0.704f, 0.458f, 0.651f, 0.541f, 0.572f, 0.551f, 0.581f, 0.645f, 0.51f, 0.728f, 0.422f, 0.707f, 0.264f, 0.645f, 0.088f, 0.354f, 0.026f, 0.104f)
+private val TAIL = floatArrayOf(0.49f, 0.62f, 0.53f, 0.8f, 0.58f, 0.94f, 0.645f, 1.08f, 0.735f, 1.15f, 0.77f, 1.28f, 0.745f, 1.42f, 0.65f, 1.34f, 0.59f, 1.22f, 0.615f, 1.1f, 0.545f, 0.97f, 0.47f, 0.82f, 0.42f, 0.66f)
+private val PALE_F = floatArrayOf(0.07f, -0.08f, 0.15f, -0.4f, 0.4f, -0.8f, 0.73f, -1.08f, 0.69f, -0.94f, 0.73f, -0.85f, 0.83f, -0.8f, 0.7f, -0.71f, 0.63f, -0.61f, 0.66f, -0.48f, 0.5f, -0.43f, 0.36f, -0.2f, 0.07f, -0.04f)
+private val PALE_H = floatArrayOf(0.062f, 0.042f, 0.229f, -0.021f, 0.405f, 0.021f, 0.51f, 0.146f, 0.475f, 0.208f, 0.475f, 0.27f, 0.51f, 0.354f, 0.422f, 0.354f, 0.387f, 0.416f, 0.387f, 0.52f, 0.246f, 0.437f, 0.106f, 0.25f, 0.062f, 0.094f)
+/** Nervaduras: control y final de cada curva. */
+private val VEIN_F = floatArrayOf(0.42f, -0.64f, 1.08f, -1.24f, 0.44f, -0.46f, 0.96f, -0.78f, 0.36f, -0.25f, 0.71f, -0.42f)
+private val VEIN_H = floatArrayOf(0.32f, 0.02f, 0.63f, 0.25f, 0.28f, 0.15f, 0.58f, 0.48f, 0.18f, 0.23f, 0.44f, 0.64f)
+/** Manchas blancas: centro y radios. */
+private val SPOTS = floatArrayOf(1.05f, -1.16f, 0.026f, 0.092f, 0.92f, -0.94f, 0.02f, 0.058f, 1.2f, -1.33f, 0.012f, 0.04f)
 
 private fun wingPath(p: FloatArray, side: Float): Path = Path().apply {
     moveTo(side * p[0], p[1])
@@ -96,31 +104,68 @@ private fun androidWing(p: FloatArray, side: Float, k: Float): android.graphics.
     close()
 }
 
-private val WINGS: List<Path> by lazy { listOf(-1f, 1f).flatMap { s -> listOf(wingPath(FORE, s), wingPath(HIND, s)) } }
-private val INNERS: List<Path> by lazy { listOf(wingPath(INNER, -1f), wingPath(INNER, 1f)) }
+private fun both(p: FloatArray) = listOf(wingPath(p, -1f), wingPath(p, 1f))
+private val FORES by lazy { both(FORE) }
+private val HINDS by lazy { both(HIND) }
+private val TAILS by lazy { both(TAIL) }
+private val PALES_F by lazy { both(PALE_F) }
+private val PALES_H by lazy { both(PALE_H) }
+private fun veins(v: FloatArray, y0: Float) = Path().apply {
+    for (s in listOf(-1f, 1f)) for (i in v.indices step 4) { moveTo(s * 0.06f, y0); quadraticBezierTo(s * v[i], v[i + 1], s * v[i + 2], v[i + 3]) }
+}
+private val VEINS_F by lazy { veins(VEIN_F, -0.07f) }
+private val VEINS_H by lazy { veins(VEIN_H, 0.05f) }
+private val ANTENNAE by lazy { Path().apply { for (s in listOf(-1f, 1f)) { moveTo(0f, -0.22f); quadraticBezierTo(s * 0.04f, -0.60f, s * 0.22f, -0.92f) } } }
+
+private val INDIGO = Color(66, 58, 206)
+private val GLOW = listOf(0.26f to 0.025f, 0.20f to 0.035f, 0.14f to 0.05f, 0.09f to 0.07f, 0.05f to 0.10f)
 
 /**
- * Dibuja una mariposa como las de la imagen de fondo. [size] es la mitad del ancho del ala;
- * [flap] la abre o la cierra (1 = abierta). La usan la animación de entrada y el fondo vivo.
+ * Dibuja una mariposa como las de la imagen de fondo. [size] es la escala (el ala mide unas 1,4 veces eso);
+ * [flap] abre o cierra las alas delanteras (1 = abiertas) y [hind] las traseras, que van un poco retrasadas;
+ * [shine] de 0 a 1 pasa un reflejo del cuerpo a las puntas. La usan la animación de entrada y el fondo vivo.
  */
-fun DrawScope.artButterfly(center: Offset, size: Float, flap: Float, angleDeg: Float, alpha: Float, glow: Boolean) {
+fun DrawScope.artButterfly(center: Offset, size: Float, flap: Float, angleDeg: Float, alpha: Float, glow: Boolean, hind: Float = flap, shine: Float = -1f) {
     if (alpha <= 0.01f || size <= 0f) return
+    val lw = 1f / size
+    val detail = glow || size > 40f          // en las pequeñas del fondo no se notan las nervaduras
+    fun DrawScope.wing(k: Float, paths: List<Path>, pale: List<Path>, vein: Path?, radius: Float, tail: Boolean) = scale(size * k, size, Offset.Zero) {
+        if (glow) for ((w, a) in GLOW) for (p in paths) drawPath(p, CYAN.copy(alpha = a * alpha), style = Stroke(w, join = StrokeJoin.Round))
+        if (tail) for (p in paths) drawPath(p, Color(112, 214, 255).copy(alpha = 0.92f * alpha))
+        else {
+            val fill = Brush.radialGradient(0f to Color(240, 252, 255).copy(alpha = 0.97f * alpha), 0.28f to Color(188, 236, 255).copy(alpha = 0.94f * alpha),
+                0.55f to Color(96, 186, 250).copy(alpha = 0.90f * alpha), 0.80f to Color(64, 112, 236).copy(alpha = 0.88f * alpha),
+                1f to INDIGO.copy(alpha = 0.86f * alpha), center = Offset.Zero, radius = radius)
+            for (p in paths) drawPath(p, fill)
+            if (detail) {
+                for (p in pale) drawPath(p, Color(246, 253, 255).copy(alpha = 0.52f * alpha))
+                if (vein != null) drawPath(vein, Color(52, 120, 214).copy(alpha = 0.50f * alpha), style = Stroke(1.1f * lw))
+            }
+        }
+        for (p in paths) drawPath(p, Color(176, 226, 255).copy(alpha = 0.75f * alpha), style = Stroke(1.2f * lw, join = StrokeJoin.Round))
+    }
+    fun DrawScope.sweep(k: Float, paths: List<Path>) = scale(size * k, size, Offset.Zero) {
+        val b = sin(shine * PI.toFloat()); val outer = 0.2f + shine * 2.1f; val inner = max(0f, outer - 0.38f)
+        val g = Brush.radialGradient(0f to Color.Transparent, inner / outer to Color.White.copy(alpha = 0f), (inner + (outer - inner) * 0.7f) / outer to Color.White.copy(alpha = clamp01(0.75f * b * alpha)),
+            1f to Color.White.copy(alpha = 0f), center = Offset.Zero, radius = outer)
+        for (p in paths) drawPath(p, g)
+    }
     translate(center.x, center.y) {
         rotate(angleDeg, Offset.Zero) {
-            scale(size * flap, size, Offset.Zero) {
-                val lw = 1f / size
-                if (glow) for ((w, a) in listOf(0.20f to 0.07f, 0.11f to 0.12f, 0.05f to 0.22f))
-                    for (p in WINGS) drawPath(p, CYAN.copy(alpha = a * alpha), style = Stroke(w, join = StrokeJoin.Round))
-                val fill = Brush.radialGradient(0f to ICE.copy(alpha = 0.95f * alpha), 0.35f to CYAN.copy(alpha = 0.85f * alpha),
-                    1f to DEEP.copy(alpha = 0.55f * alpha), center = Offset(0f, -0.1f), radius = 1.45f)
-                for (p in WINGS) drawPath(p, fill)
-                for (p in INNERS) drawPath(p, Color(210, 240, 255).copy(alpha = 0.35f * alpha))
-                for (p in WINGS) drawPath(p, Color.White.copy(alpha = 0.75f * alpha), style = Stroke(1.4f * lw))
-                drawOval(Color(240, 250, 255).copy(alpha = alpha), Offset(-0.035f, -0.25f), Size(0.07f, 0.60f))
-                for (s in listOf(-1f, 1f)) {
-                    val ant = Path().apply { moveTo(0f, -0.22f); quadraticBezierTo(s * 0.10f, -0.48f, s * 0.24f, -0.56f) }
-                    drawPath(ant, Color(240, 250, 255).copy(alpha = 0.8f * alpha), style = Stroke(1.2f * lw))
+            wing(hind, TAILS, emptyList(), null, 1.35f, true)
+            wing(hind, HINDS, PALES_H, VEINS_H, 1.12f, false)
+            wing(flap, FORES, PALES_F, VEINS_F, 2.05f, false)
+            if (detail) scale(size * flap, size, Offset.Zero) {
+                for (s in listOf(-1f, 1f)) for (i in SPOTS.indices step 4) {
+                    val c = Offset(s * SPOTS[i], SPOTS[i + 1])
+                    rotate(s * 35.5f, c) { drawOval(Color.White.copy(alpha = 0.92f * alpha), Offset(c.x - SPOTS[i + 2], c.y - SPOTS[i + 3]), Size(SPOTS[i + 2] * 2, SPOTS[i + 3] * 2)) }
                 }
+            }
+            if (shine in 0f..1f) { sweep(hind, TAILS + HINDS); sweep(flap, FORES) }
+            scale(size, size, Offset.Zero) {
+                drawOval(Color(92, 176, 236).copy(alpha = alpha), Offset(-0.028f, -0.24f), Size(0.056f, 0.68f))
+                drawOval(Color(232, 248, 255).copy(alpha = 0.9f * alpha), Offset(-0.013f, -0.20f), Size(0.026f, 0.44f))
+                drawPath(ANTENNAE, Color(214, 240, 255).copy(alpha = 0.85f * alpha), style = Stroke(1.1f * lw))
             }
         }
     }
@@ -154,14 +199,14 @@ private class SplashModel {
         val k = 1000f
         val region = android.graphics.Region()
         val clip = android.graphics.Region(-2000, -2000, 2000, 2000)
-        for (s in listOf(-1f, 1f)) for (w in listOf(FORE, HIND)) {
+        for (s in listOf(-1f, 1f)) for (w in listOf(FORE, HIND, TAIL)) {
             val r = android.graphics.Region(); r.setPath(androidWing(w, s, k), clip); region.op(r, android.graphics.Region.Op.UNION)
         }
         val r0 = Lcg(77)
         val d = ArrayList<FloatArray>()
         var guard = 0
-        while (d.size < 520 && guard++ < 20000) {
-            val x = (r0.next() * 2 - 1) * 1.4f; val y = r0.next() * 2.3f - 1.25f
+        while (d.size < 640 && guard++ < 20000) {
+            val x = (r0.next() * 2 - 1) * 1.45f; val y = r0.next() * 3.0f - 1.55f
             if (region.contains((x * k).toInt(), (y * k).toInt())) d += floatArrayOf(x, y, r0.next(), r0.next(), r0.next())
         }
         dots = d
@@ -249,7 +294,7 @@ fun SplashScreen(onDone: () -> Unit) {
             }
 
             // 4. las partículas forman la mariposa
-            val bs = u * 0.30f
+            val bs = u * 0.27f
             val by = cy - u * 0.02f - u * 0.10f * easeInOut(seg(t, 2.85f, 3.5f))
             val form = seg(t, 1.5f, 2.55f)
             val solid = easeOut(seg(t, 2.3f, 2.85f))
@@ -264,13 +309,17 @@ fun SplashScreen(onDone: () -> Unit) {
             // arco fino, como los del fondo
             val ring = easeOut(seg(t, 2.2f, 3.0f))
             if (ring > 0f) {
-                val rr = bs * 1.55f
+                val rr = bs * 1.72f
                 drawArc(Color(220, 230, 255).copy(alpha = 0.45f * ring), -171f, 342f * ring, false, Offset(cx - rr, by - rr), Size(rr * 2, rr * 2), style = Stroke(1.1f))
                 val sa = (-PI * 0.95 + PI * 1.9 * ring).toFloat()
                 sparkle(Offset(cx + cos(sa) * rr, by + sin(sa) * rr), u * 0.012f, STAR, ring)
                 sparkle(Offset(cx + cos(-2.2f) * rr, by + sin(-2.2f) * rr), u * 0.008f, STAR, ring * 0.8f)
             }
-            if (solid > 0f) artButterfly(Offset(cx, by), bs * (0.92f + 0.08f * solid), 0.78f + 0.22f * cos((t - 2.3f) * 5.5f), 0f, solid, true)
+            if (solid > 0f) {
+                val ft = (t - 2.3f) * 5f; val shine = seg(t, 2.55f, 3.15f)
+                artButterfly(Offset(cx, by - u * 0.006f * sin(ft)), bs * (0.94f + 0.06f * solid), 0.84f + 0.16f * cos(ft), 0f, solid, true,
+                    hind = 0.88f + 0.12f * cos(ft - 0.7f), shine = if (shine < 1f) shine else -1f)
+            }
             // mariposas pequeñas que salen volando
             val fly = seg(t, 2.75f, 4.0f)
             if (fly > 0f) for (kd in model.kids) {
@@ -285,7 +334,7 @@ fun SplashScreen(onDone: () -> Unit) {
                 val style = TextStyle(fontFamily = Script, fontSize = (u * 0.15f / density).sp, color = Color(0xFFF2F7FF),
                     shadow = Shadow(CYAN.copy(alpha = 0.8f), Offset.Zero, 18f))
                 val lay = measurer.measure("Shorekeeper", style)
-                val ty = by + bs * 1.62f + u * 0.10f
+                val ty = by + bs * 1.80f + u * 0.10f
                 val left = cx - lay.size.width / 2f
                 val top = ty - lay.firstBaseline
                 clipRect(left - 10f, top - u * 0.1f, left - 10f + (lay.size.width + 20f) * easeInOut(name), top + lay.size.height + u * 0.1f) {
@@ -307,6 +356,6 @@ fun SplashScreen(onDone: () -> Unit) {
 /** La mariposa del fondo como trazo de Android (para dibujarla en imágenes, como la tarjeta de perfil). */
 fun butterflyAndroid(k: Float): android.graphics.Path {
     val p = android.graphics.Path()
-    for (s in listOf(-1f, 1f)) for (w in listOf(FORE, HIND)) p.addPath(androidWing(w, s, k))
+    for (s in listOf(-1f, 1f)) for (w in listOf(FORE, HIND, TAIL)) p.addPath(androidWing(w, s, k))
     return p
 }

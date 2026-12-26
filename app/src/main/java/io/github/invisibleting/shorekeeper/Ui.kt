@@ -139,7 +139,7 @@ fun Cover(url: String?, title: String, modifier: Modifier = Modifier, corner: In
             val w = size.width; val h = size.height
             drawCircle(Brush.radialGradient(listOf(Color(0x557FD4FF), Color.Transparent), androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.3f), w * 0.7f),
                 w * 0.7f, androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.3f))
-            artButterfly(androidx.compose.ui.geometry.Offset(w * 0.5f, h * (if (label) 0.27f else 0.45f)), w * 0.2f, 0.92f, 0f, 0.95f, true)
+            artButterfly(androidx.compose.ui.geometry.Offset(w * 0.5f, h * (if (label) 0.27f else 0.45f)), w * 0.18f, 0.95f, 0f, 0.95f, true)
         }
         if (label) Text(
             title, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 14.dp), maxLines = 4, overflow = TextOverflow.Ellipsis,

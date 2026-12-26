@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8">
 <style>
 @font-face { font-family: 'Pinyon'; src: url('../app/src/main/res/font/pinyon_script.ttf'); }
-@font-face { font-family: 'Mont'; src: url('../app/src/main/res/font/montserrat.ttf'); }
+@font-face { font-family: 'Mont'; src: url('../app/src/main/res/font/montserrat_500.ttf'); }
 html,body{margin:0;background:#000}
 canvas{display:block}
 </style></head>
@@ -12,7 +12,7 @@ canvas{display:block}
 <script>
 // Vista previa de la animación de entrada de Shorekeeper. Misma matemática que Splash.kt.
 const TOTAL = 4.2;
-const BG0 = '#04050f', BLUE = [58,123,255], CYAN = [127,212,255], DEEP = [30,60,200], STAR = [243,217,160];
+const BG0 = '#04050f', BLUE = [58,123,255], CYAN = [127,212,255], DEEP = [30,60,200], STAR = [243,217,160], ICE = [240,252,255];
 const rgba = (c,a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0,Math.min(1,a))})`;
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const seg = (t,a,b) => clamp01((t-a)/(b-a));
@@ -23,44 +23,66 @@ const bell = (t,a,m,b) => t<a||t>b ? 0 : (t<m ? (t-a)/(m-a) : 1-(t-m)/(b-m));
 // Generador repetible (igual que en Kotlin)
 function rng(seed){ let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
 
-// ── Mariposa como las del fondo: alas delanteras largas y puntiagudas, traseras en punta hacia abajo ──
-function wingPaths(){
-  const fore = [[0.03,-0.06],[0.22,-0.42, 0.70,-0.92, 1.30,-1.12],[1.26,-0.80, 1.10,-0.30, 0.50,-0.02],[0.30,0.02, 0.12,0.02, 0.03,0.0]];
-  const hind = [[0.03,0.03],[0.48,0.02, 0.80,0.22, 0.72,0.48],[0.64,0.64, 0.58,0.76, 0.52,0.92],[0.36,0.64, 0.16,0.36, 0.03,0.14]];
-  const innerF = [[0.14,-0.12],[0.34,-0.40, 0.72,-0.78, 1.10,-0.95],[1.02,-0.66, 0.86,-0.30, 0.44,-0.10],[0.30,-0.08, 0.20,-0.10, 0.14,-0.12]];
-  return {fore, hind, innerF};
-}
+// ── Mariposa como las del fondo: alas delanteras largas con punta fina, traseras onduladas con una colita en gota ──
+const FORE = [0.04,-0.05, 0.13,-0.52, 0.66,-1.20, 1.40,-1.50, 1.27,-1.24, 1.13,-0.98, 1.05,-0.74, 1.02,-0.61, 0.94,-0.53, 0.83,-0.51, 0.81,-0.38, 0.69,-0.29, 0.57,-0.28, 0.42,-0.10, 0.20,-0.01, 0.04,0.00];
+const HIND = [0.026,0.010, 0.264,-0.104, 0.546,-0.062, 0.686,0.125, 0.766,0.208, 0.748,0.312, 0.669,0.354, 0.704,0.458, 0.651,0.541, 0.572,0.551, 0.581,0.645, 0.510,0.728, 0.422,0.707, 0.264,0.645, 0.088,0.354, 0.026,0.104];
+const TAIL = [0.49,0.62, 0.53,0.80, 0.58,0.94, 0.645,1.08, 0.735,1.15, 0.77,1.28, 0.745,1.42, 0.65,1.34, 0.59,1.22, 0.615,1.10, 0.545,0.97, 0.47,0.82, 0.42,0.66];
+const PALE_F = [0.07,-0.08, 0.15,-0.40, 0.40,-0.80, 0.73,-1.08, 0.69,-0.94, 0.73,-0.85, 0.83,-0.80, 0.70,-0.71, 0.63,-0.61, 0.66,-0.48, 0.50,-0.43, 0.36,-0.20, 0.07,-0.04];
+const PALE_H = [0.062,0.042, 0.229,-0.021, 0.405,0.021, 0.510,0.146, 0.475,0.208, 0.475,0.270, 0.510,0.354, 0.422,0.354, 0.387,0.416, 0.387,0.520, 0.246,0.437, 0.106,0.250, 0.062,0.094];
+const VEIN_F = [[0.42,-0.64,1.08,-1.24],[0.44,-0.46,0.96,-0.78],[0.36,-0.25,0.71,-0.42]];
+const VEIN_H = [[0.32,0.02,0.63,0.25],[0.28,0.15,0.58,0.48],[0.18,0.23,0.44,0.64]];
+const SPOTS = [[1.05,-1.16,0.026,0.092],[0.92,-0.94,0.020,0.058],[1.20,-1.33,0.012,0.040]];
 function buildPath(p, side){
-  const P = new Path2D();
-  P.moveTo(side*p[0][0], p[0][1]);
-  for (let i=1;i<p.length;i++){ const q=p[i]; P.bezierCurveTo(side*q[0],q[1],side*q[2],q[3],side*q[4],q[5]); }
+  const P = new Path2D(); P.moveTo(side*p[0], p[1]);
+  for (let i=2;i+5<p.length;i+=6) P.bezierCurveTo(side*p[i],p[i+1],side*p[i+2],p[i+3],side*p[i+4],p[i+5]);
   P.closePath(); return P;
 }
-const W = wingPaths();
-const PATHS = [];
-for (const s of [-1,1]) PATHS.push(buildPath(W.fore,s), buildPath(W.hind,s));
-const INNER = [buildPath(W.innerF,-1), buildPath(W.innerF,1)];
+const both = p => [buildPath(p,-1), buildPath(p,1)];
+const F2 = both(FORE), H2 = both(HIND), T2 = both(TAIL), PF2 = both(PALE_F), PH2 = both(PALE_H);
+const PATHS = [...F2, ...H2, ...T2];
+const INDIGO = [66,58,206], SKYB = [96,186,250], PALE = [188,236,255], EDGE = [176,226,255];
 
-function drawButterfly(ctx, x, y, size, flap, angle, alpha, glow){
+// flap abre o cierra las alas delanteras; las traseras (hind) van un poco retrasadas, como en una mariposa real.
+function drawButterfly(ctx, x, y, size, flap, angle, alpha, glow, hind = flap, shine = -1){
   if (alpha <= 0.01) return;
-  ctx.save(); ctx.translate(x,y); ctx.rotate(angle); ctx.scale(size*flap, size);
-  const lw = 1/size;
-  if (glow){
-    for (const [w,a] of [[0.20,0.07],[0.11,0.12],[0.05,0.22]]){
-      ctx.strokeStyle = rgba(CYAN, a*alpha); ctx.lineWidth = w; ctx.lineJoin='round';
-      for (const p of PATHS) ctx.stroke(p);
+  const lw = 1/size, detail = glow || size > 40;
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const wing = (k, paths, pale, veins, R, tail) => {
+    ctx.save(); ctx.scale(size*k, size);
+    if (glow) for (const [w,a] of [[0.26,0.025],[0.20,0.035],[0.14,0.05],[0.09,0.07],[0.05,0.10]]){ ctx.strokeStyle = rgba(CYAN, a*alpha); ctx.lineWidth = w; for (const p of paths) ctx.stroke(p); }
+    const g = ctx.createRadialGradient(0,0,0, 0,0,R);
+    g.addColorStop(0, rgba(ICE, 0.97*alpha)); g.addColorStop(0.28, rgba(PALE, 0.94*alpha)); g.addColorStop(0.55, rgba(SKYB, 0.90*alpha)); g.addColorStop(0.80, rgba([64,112,236], 0.88*alpha)); g.addColorStop(1, rgba(INDIGO, 0.86*alpha));
+    ctx.fillStyle = tail ? rgba([112,214,255], 0.92*alpha) : g; for (const p of paths) ctx.fill(p);
+    if (detail && !tail){
+      ctx.fillStyle = rgba([246,253,255], 0.52*alpha); for (const p of pale) ctx.fill(p);
+      ctx.strokeStyle = rgba([52,120,214], 0.50*alpha); ctx.lineWidth = 1.1*lw;
+      for (const s of [-1,1]) for (const v of veins){ ctx.beginPath(); ctx.moveTo(s*0.06, R > 1.6 ? -0.07 : 0.05); ctx.quadraticCurveTo(s*v[0],v[1],s*v[2],v[3]); ctx.stroke(); }
     }
+    ctx.strokeStyle = rgba(EDGE, 0.75*alpha); ctx.lineWidth = 1.2*lw; for (const p of paths) ctx.stroke(p);
+    ctx.restore();
+  };
+  wing(hind, T2, [], [], 1.35, true);
+  wing(hind, H2, PH2, VEIN_H, 1.12);
+  wing(flap, F2, PF2, VEIN_F, 2.05);
+  if (detail){
+    ctx.save(); ctx.scale(size*flap, size); ctx.fillStyle = rgba([255,255,255], 0.92*alpha);
+    for (const s of [-1,1]) for (const o of SPOTS){ ctx.beginPath(); ctx.ellipse(s*o[0], o[1], o[2], o[3], s*0.62, 0, 6.283); ctx.fill(); }
+    ctx.restore();
   }
-  const g = ctx.createRadialGradient(0,-0.1,0.05, 0,-0.1,1.45);
-  g.addColorStop(0, rgba([235,248,255], 0.95*alpha)); g.addColorStop(0.35, rgba(CYAN, 0.85*alpha)); g.addColorStop(1, rgba(DEEP, 0.55*alpha));
-  ctx.fillStyle = g; for (const p of PATHS) ctx.fill(p);
-  ctx.fillStyle = rgba([210,240,255], 0.35*alpha); for (const p of INNER) ctx.fill(p);
-  ctx.strokeStyle = rgba([255,255,255], 0.75*alpha); ctx.lineWidth = 1.4*lw; for (const p of PATHS) ctx.stroke(p);
-  // cuerpo y antenas
-  ctx.fillStyle = rgba([240,250,255], alpha); ctx.beginPath(); ctx.ellipse(0,0.05,0.035,0.30,0,0,Math.PI*2); ctx.fill();
-  ctx.strokeStyle = rgba([240,250,255], 0.8*alpha); ctx.lineWidth = 1.2*lw;
-  for (const s of [-1,1]){ ctx.beginPath(); ctx.moveTo(0,-0.22); ctx.quadraticCurveTo(s*0.10,-0.48, s*0.24,-0.56); ctx.stroke(); }
-  ctx.restore();
+  // reflejo que recorre las alas del cuerpo a la punta
+  if (shine >= 0) for (const [k, paths] of [[hind, [...T2, ...H2]], [flap, F2]]){
+    const r = 0.1 + shine*2.1, b = Math.sin(shine*Math.PI);
+    ctx.save(); ctx.scale(size*k, size);
+    const g = ctx.createRadialGradient(0,0,Math.max(0,r-0.28), 0,0,r+0.10); g.addColorStop(0, rgba([255,255,255],0)); g.addColorStop(0.7, rgba([255,255,255],0.75*b*alpha)); g.addColorStop(1, rgba([255,255,255],0));
+    ctx.fillStyle = g; for (const p of paths) ctx.fill(p); ctx.restore();
+  }
+  // cuerpo delgado y antenas largas
+  ctx.save(); ctx.scale(size, size);
+  ctx.fillStyle = rgba([92,176,236], alpha); ctx.beginPath(); ctx.ellipse(0,0.10,0.028,0.34,0,0,6.283); ctx.fill();
+  ctx.fillStyle = rgba([232,248,255], 0.9*alpha); ctx.beginPath(); ctx.ellipse(0,0.02,0.013,0.22,0,0,6.283); ctx.fill();
+  ctx.strokeStyle = rgba([214,240,255], 0.85*alpha); ctx.lineWidth = 1.1*lw;
+  for (const s of [-1,1]){ ctx.beginPath(); ctx.moveTo(0,-0.22); ctx.quadraticCurveTo(s*0.04,-0.60, s*0.22,-0.92); ctx.stroke(); }
+  ctx.restore(); ctx.restore();
 }
 
 function star(ctx, x, y, r, col, a){
@@ -76,8 +98,8 @@ function star(ctx, x, y, r, col, a){
 const off = document.createElement('canvas').getContext('2d');
 const R0 = rng(77);
 const DOTS = [];
-while (DOTS.length < 520){
-  const x = (R0()*2-1)*1.4, y = R0()*2.3-1.25;
+while (DOTS.length < 640){
+  const x = (R0()*2-1)*1.45, y = R0()*3.0-1.55;
   if (PATHS.some(p => off.isPointInPath(p, x, y))) DOTS.push([x, y, R0(), R0(), R0()]);
 }
 const R1 = rng(5); const SKY = []; for (let i=0;i<70;i++) SKY.push([R1(), R1(), 0.4+R1(), R1()*6.28, 0.6+R1()*1.6]);
@@ -159,7 +181,7 @@ function render(t){
   }
 
   // ── 4. partículas: salen del destello y forman la mariposa (como el logo de AETHER) ──
-  const bs = u*0.30;                               // tamaño de la mariposa
+  const bs = u*0.27;                               // tamaño de la mariposa
   const by = cy - u*0.02 - u*0.10*easeInOut(seg(t, 2.85, 3.5));
   const form = seg(t, 1.5, 2.55);
   const solid = easeOut(seg(t, 2.3, 2.85));
@@ -178,14 +200,14 @@ function render(t){
   const ring = easeOut(seg(t, 2.2, 3.0));
   if (ring > 0){
     ctx.strokeStyle = rgba([220,230,255], 0.45*ring); ctx.lineWidth = 1.1;
-    ctx.beginPath(); ctx.arc(cx, by, bs*1.55, -Math.PI*0.95, -Math.PI*0.95 + Math.PI*1.9*ring); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, by, bs*1.72, -Math.PI*0.95, -Math.PI*0.95 + Math.PI*1.9*ring); ctx.stroke();
     const sa = -Math.PI*0.95 + Math.PI*1.9*ring;
-    star(ctx, cx + Math.cos(sa)*bs*1.55, by + Math.sin(sa)*bs*1.55, u*0.012, STAR, ring);
-    star(ctx, cx + Math.cos(-2.2)*bs*1.55, by + Math.sin(-2.2)*bs*1.55, u*0.008, STAR, ring*0.8);
+    star(ctx, cx + Math.cos(sa)*bs*1.72, by + Math.sin(sa)*bs*1.72, u*0.012, STAR, ring);
+    star(ctx, cx + Math.cos(-2.2)*bs*1.72, by + Math.sin(-2.2)*bs*1.72, u*0.008, STAR, ring*0.8);
   }
   if (solid > 0){
-    const flap = 0.78 + 0.22*Math.cos((t-2.3)*5.5);
-    drawButterfly(ctx, cx, by, bs*(0.92+0.08*solid), flap, 0, solid, true);
+    const ft = t-2.3, flap = 0.84 + 0.16*Math.cos(ft*5.0), hind = 0.88 + 0.12*Math.cos(ft*5.0 - 0.7);
+    drawButterfly(ctx, cx, by - u*0.006*Math.sin(ft*5.0), bs*(0.94+0.06*solid), flap, 0, solid, true, hind, seg(t, 2.55, 3.15) < 1 ? seg(t, 2.55, 3.15) : -1);
   }
   // mariposas pequeñas que salen volando
   const fly = seg(t, 2.75, 4.0);
@@ -199,7 +221,7 @@ function render(t){
   const name = seg(t, 2.7, 3.45);
   if (name > 0){
     ctx.font = `${u*0.15}px Pinyon`; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
-    const ty = by + bs*1.62 + u*0.10; const tw = ctx.measureText('Shorekeeper').width;
+    const ty = by + bs*1.80 + u*0.10; const tw = ctx.measureText('Shorekeeper').width;
     ctx.save(); ctx.beginPath(); ctx.rect(cx - tw/2 - 10, ty - u*0.2, (tw+20)*easeInOut(name), u*0.3); ctx.clip();
     ctx.shadowColor = rgba(CYAN, 0.8); ctx.shadowBlur = 18; ctx.fillStyle = '#f2f7ff'; ctx.fillText('Shorekeeper', cx, ty); ctx.restore();
     const sub = seg(t, 3.15, 3.6);

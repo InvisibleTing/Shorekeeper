@@ -294,7 +294,7 @@ private fun profileMetal(ctx: Context, name: String, black: Boolean): Bitmap {
     val cx = w / 2f
     // mariposa en relieve
     c.save(); c.translate(cx, 330f)
-    val bp = butterflyAndroid(150f)
+    val bp = butterflyAndroid(125f)
     c.translate(0f, 3f); c.drawPath(bp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = light })
     c.translate(0f, -3f)
     c.drawPath(bp, Paint(Paint.ANTI_ALIAS_FLAG).apply {
