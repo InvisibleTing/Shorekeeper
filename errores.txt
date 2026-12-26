@@ -1,0 +1,2 @@
+cat: /data/data/io.github.invisibleting.shorekeeper/files/errores.log: No such file or directory
+cat: /data/data/io.github.invisibleting.shorekeeper/files/cierre.log: No such file or directory
