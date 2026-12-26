@@ -57,7 +57,7 @@ import kotlin.math.sin
  * usa la misma matemática.
  */
 
-const val SPLASH_TOTAL = 4.7f
+const val SPLASH_TOTAL = 5.75f
 
 private val BG0 = Color(0xFF04050F)
 private val BLUE = Color(58, 123, 255)
@@ -225,6 +225,51 @@ fun DrawScope.artFlying(center: Offset, size: Float, beat: Float, dir: Float, pi
 }
 private val FLY_GLOW = listOf(0.24f to 0.03f, 0.15f to 0.05f, 0.07f to 0.09f)
 
+/** Patitas con las que se agarra a la seda. */
+private val LEGS by lazy { Path().apply {
+    val q = floatArrayOf(0.24f, -0.20f, 0.20f, -0.52f, 0.32f, -0.06f, 0.40f, -0.34f, 0.26f, 0.10f, 0.42f, -0.06f)
+    for (s in listOf(-1f, 1f)) for (i in q.indices step 4) { moveTo(0f, -0.10f); quadraticBezierTo(s * q[i], q[i + 1], s * q[i + 2], q[i + 3]) }
+} }
+
+/**
+ * La mariposa recién salida del capullo, con cada ala por su lado. [kr] y [kl]: apertura del ala derecha e izquierda
+ * (1 y -1 = abiertas; [kl] positiva = plegada sobre la otra). [sweep]: cuánto cuelgan las alas, en radianes.
+ */
+private fun DrawScope.artHatch(center: Offset, size: Float, kr: Float, kl: Float, sweep: Float, angle: Float, alpha: Float, legs: Float) {
+    if (alpha <= 0.01f || size <= 0f) return
+    val lw = 1f / size
+    fun DrawScope.side(k: Float, dim: Float) {
+        if (abs(k) < 0.02f) return
+        fun c(r: Int, g: Int, b: Int) = Color((r * dim).toInt(), (g * dim).toInt(), (b * dim).toInt()).copy(alpha = alpha)
+        for (back in listOf(true, false)) withTransform({ scale(k, 1f, Offset.Zero); rotate(sweep * 57.29578f * (if (back) 0.30f else 1f), Offset.Zero) }) {
+            val paths = if (back) listOf(TAILS[1], HINDS[1]) else listOf(FORES[1])
+            for ((w, g) in FLY_GLOW) for (p in paths) drawPath(p, CYAN.copy(alpha = g * alpha), style = Stroke(w, join = StrokeJoin.Round))
+            val fill = Brush.radialGradient(0f to c(240, 252, 255), 0.28f to c(188, 236, 255), 0.55f to c(96, 186, 250), 0.80f to c(64, 112, 236), 1f to c(66, 58, 206),
+                center = Offset.Zero, radius = if (back) 1.12f else 2.05f)
+            paths.forEachIndexed { i, p ->
+                if (back && i == 0) drawPath(p, c(112, 214, 255)) else drawPath(p, fill)
+                drawPath(p, Color(176, 226, 255).copy(alpha = 0.75f * alpha), style = Stroke(1.2f * lw, join = StrokeJoin.Round))
+            }
+            drawPath(if (back) PALES_H[1] else PALES_F[1], Color(246, 253, 255).copy(alpha = 0.52f * alpha * dim))
+            drawPath(if (back) INNER_LINES_H else INNER_LINES_F, Color(52, 120, 214).copy(alpha = 0.5f * alpha), style = Stroke(1.1f * lw))
+            if (!back) for (i in SPOTS.indices step 4) {
+                val o = Offset(SPOTS[i], SPOTS[i + 1])
+                rotate(35.5f, o) { drawOval(Color.White.copy(alpha = 0.92f * alpha * dim), Offset(o.x - SPOTS[i + 2], o.y - SPOTS[i + 3]), Size(SPOTS[i + 2] * 2, SPOTS[i + 3] * 2)) }
+            }
+        }
+    }
+    fun DrawScope.body() {
+        drawOval(Color(92, 176, 236).copy(alpha = alpha), Offset(-0.034f, -0.24f), Size(0.068f, 0.68f))
+        drawOval(Color(232, 248, 255).copy(alpha = 0.9f * alpha), Offset(-0.013f, -0.20f), Size(0.026f, 0.44f))
+        drawPath(ANTENNAE, Color(214, 240, 255).copy(alpha = 0.85f * alpha), style = Stroke(1.1f * lw))
+    }
+    withTransform({ translate(center.x, center.y); rotate(angle * 57.29578f, Offset.Zero); scale(size, size, Offset.Zero) }) {
+        if (legs > 0f) drawPath(LEGS, Color(190, 226, 255).copy(alpha = clamp01(0.8f * alpha * legs)), style = Stroke(1.3f * lw, cap = StrokeCap.Round))
+        side(kr, 0.80f + 0.20f * clamp01((kr - 0.5f) * 2))
+        if (kl > 0f) { body(); side(kl, 0.92f) } else { side(kl, 1f); body() }
+    }
+}
+
 internal fun DrawScope.sparkle(c: Offset, r: Float, col: Color, a: Float) {
     if (a <= 0.01f) return
     drawCircle(Brush.radialGradient(listOf(col.copy(alpha = a * 0.5f), Color.Transparent), c, r * 3f), r * 3f, c)
@@ -301,7 +346,8 @@ private val THREAD = listOf(0.016f to 0.10f, 0.0065f to 0.55f, 0.0025f to 0.95f)
 /** El capullo ovalado, colgado de un hilo de seda. Late, se rompe por la marca y sus dos mitades se apartan. */
 private fun DrawScope.drawCocoon(m: SplashModel, t0: Float) {
     val w = size.width; val h = size.height
-    val seen = easeOut(seg(t0, 0f, 0.45f)); val open = easeInOut(seg(t0, 1.52f, 2.55f)); val gone = 1f - seg(t0, 2.05f, 2.55f)
+    val seen = easeOut(seg(t0, 0f, 0.45f)); val open = 0.46f * easeInOut(seg(t0, 1.52f, 2.45f)) + 0.54f * easeInOut(seg(t0, 3.40f, 4.10f))
+    val gone = (1f - 0.30f * seg(t0, 2.2f, 2.8f)) * (1f - seg(t0, 3.45f, 4.10f))
     if (gone <= 0f || seen <= 0f) return
     val cy = h * 0.45f; val ww = min(w * 0.335f, h * 0.155f); val hh = ww * 2.12f; val mh = hh * 1.96f
     val beat = max(0f, sin(t0 * 7.2f + 0.7f)).pow(5) * (1 - open)
@@ -321,16 +367,23 @@ private fun DrawScope.drawCocoon(m: SplashModel, t0: Float) {
         for (k in -3..3) if (k != 0) drawPath(Path().apply { moveTo(0f, -hh * 1.13f); quadraticBezierTo(k * ww * 0.03f, -hh * 1.02f, k * ww * 0.155f, -hh * (0.955f - 0.028f * abs(k))) },
             c(196, 228, 255, 0.42f * a * (1 - open)), style = line(0.0026f))
         withTransform({ scale(z, z, Offset.Zero) }) {
-            // la luz de dentro, solo dentro de la silueta
-            if (open < 1f) {
+            if (t0 > 0.6f) {
                 val out = Path().apply { moveTo(0f, -hh); for (y in ys) lineTo(-ww * shellWidth(y), y * hh); for (i in 60 downTo 0) lineTo(ww * shellWidth(ys[i]), ys[i] * hh); close() }
-                val li = seen * (1 - open).pow(3)
-                drawPath(out, Brush.radialGradient(0f to c(255, 255, 255, li), 0.4f to c(190, 230, 255, li), 1f to c(110, 180, 255, li), center = Offset.Zero, radius = hh))
+                // el interior: la pared de seda del fondo, de donde se agarra la mariposa
+                drawPath(out, Brush.radialGradient(0f to c(58, 108, 214, a), 0.5f to c(30, 52, 150, a), 1f to c(14, 20, 84, a), center = Offset(0f, -hh * 0.05f), radius = hh))
+                clipPath(out) {
+                    for (i in m.silk.indices step 2) { val q = m.silk[i]
+                        drawPath(Path().apply { moveTo(-ww, (q[0] + q[1] * 0.7f) * hh); quadraticBezierTo(0f, (q[0] - abs(q[2]) * 0.6f) * hh, ww, (q[0] - q[1] * 0.7f) * hh) }, c(170, 212, 255, 0.34f * q[3] * a), style = Stroke(w * 0.0028f)) }
+                }
+                drawPath(out, c(150, 200, 255, 0.45f * a), style = line(0.003f))
+                // la luz de dentro, solo dentro de la silueta
+                val li = seen * (1 - seg(t0, 1.60f, 2.30f)).pow(2)
+                if (li > 0f) drawPath(out, Brush.radialGradient(0f to c(255, 255, 255, li), 0.4f to c(190, 230, 255, li), 1f to c(110, 180, 255, li), center = Offset.Zero, radius = hh))
             }
             for (sd in floatArrayOf(-1f, 1f)) {
                 val sil = if (sd < 0f) m.left else m.right
                 // cada mitad cuelga del hilo y se aparta como una puerta
-                withTransform({ translate(sd * open * ww * 0.55f, open * open * hh * 0.10f - hh); rotate(-sd * open * 35.5f, Offset.Zero); translate(0f, hh) }) {
+                withTransform({ translate(sd * open * ww * 0.16f, open * open * hh * 0.06f - hh); rotate(-sd * open * 26.4f, Offset.Zero); translate(0f, hh) }) {
                     val shell = Path(); val edge = Path(); val rim = Path()
                     shell.moveTo(0f, -hh); rim.moveTo(0f, -hh)
                     for (i in 1..60) { val x = sd * ww * shellWidth(ys[i]); shell.lineTo(x, ys[i] * hh); rim.lineTo(x, ys[i] * hh) }
@@ -398,16 +451,16 @@ fun SplashScreen(onDone: () -> Unit) {
     val model = remember { SplashModel() }
     val measurer = rememberTextMeasurer()
     // El tiempo solo se lee al dibujar: la pantalla no se recompone en cada cuadro.
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - seg(anim.value, 4.35f, SPLASH_TOTAL) }.background(BG0)
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - seg(anim.value, 5.40f, SPLASH_TOTAL) }.background(BG0)
         .pointerInput(Unit) { detectTapGestures { scope.launch { anim.stop(); onDone() } } }) {
         Canvas(Modifier.fillMaxSize()) {
             drawRect(Brush.radialGradient(listOf(Color(20, 30, 90).copy(alpha = 0.9f), Color.Transparent), Offset(size.width / 2, size.height * 0.43f), size.maxDimension * 0.7f))
         }
         // El fondo de la app aparece al final.
-        Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxSize().graphicsLayer { alpha = 0.38f * easeInOut(seg(anim.value, 3.55f, 4.4f)) },
+        Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxSize().graphicsLayer { alpha = 0.38f * easeInOut(seg(anim.value, 4.60f, 5.45f)) },
             contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
         Canvas(Modifier.fillMaxSize()) {
-            val t0 = anim.value; val t = t0 - 0.5f
+            val t0 = anim.value; val t = t0 - 1.55f
             val w = size.width; val h = size.height; val u = min(w, h); val cx = w / 2; val cy = h * 0.43f
 
             // estrellas del cielo
@@ -415,7 +468,7 @@ fun SplashScreen(onDone: () -> Unit) {
             for (s in model.sky) { val tw = 0.5f + 0.5f * sin(t * s[4] * 2 + s[3]); sparkle(Offset(s[0] * w, s[1] * h), s[2] * u * 0.0045f, Color(220, 230, 255), skyA * tw * 0.8f) }
 
             val bs = u * 0.27f
-            val by = cy - u * 0.02f - u * 0.10f * easeInOut(seg(t, 2.85f, 3.5f))
+            val by = cy - u * 0.12f
             // 1. al abrirse, la luz de dentro sale y se apaga
             val inside = bell(t0, 1.45f, 1.85f, 2.70f)
             if (inside > 0f) drawRect(Brush.radialGradient(0f to Color.White.copy(alpha = 0.95f * inside), 0.22f to Color(196, 234, 255).copy(alpha = 0.70f * inside),
@@ -439,17 +492,24 @@ fun SplashScreen(onDone: () -> Unit) {
                 sparkle(Offset(cx + cos(sa) * rr, by + sin(sa) * rr), u * 0.012f, STAR, ring)
                 sparkle(Offset(cx + cos(-2.2f) * rr, by + sin(-2.2f) * rr), u * 0.008f, STAR, ring * 0.8f)
             }
-            // 2. la mariposa sale con las alas plegadas y las extiende, con un pequeño rebote
-            val solid = easeOut(seg(t0, 1.62f, 2.00f))
-            if (solid > 0f) {
-                val un = seg(t0, 1.85f, 2.75f); val spread = if (un < 1f) 0.10f + 0.90f * (1f - (1f - un).pow(3) * cos(un * 7.5f)) else 1f
-                val ft = max(0f, t0 - 2.75f); val idle = min(1f, ft * 2f); val shine = seg(t0, 2.85f, 3.5f)
-                artButterfly(Offset(cx, by - u * 0.006f * sin(ft * 5f)), bs * (0.42f + 0.58f * easeOut(seg(t0, 1.62f, 2.60f))),
-                    spread * (1f - 0.16f * idle * (0.5f - 0.5f * cos(ft * 5f))), 0f, solid, true,
-                    hind = spread * (1f - 0.12f * idle * (0.5f - 0.5f * cos(max(0f, ft * 5f - 0.7f)))), shine = if (shine > 0f && shine < 1f) shine else -1f)
-            }
-            // 3. las dos mitades del capullo, por delante
+            // 2. el capullo, abierto, se queda colgado detrás
             drawCocoon(model, t0)
+            // 3. la mariposa sale colgada con las alas plegadas, abre una, luego la otra, y echa a volar
+            val solid = easeOut(seg(t0, 1.66f, 2.05f)); val up = 4.10f
+            if (solid > 0f && t0 < up) {
+                val o1 = easeInOut(seg(t0, 2.38f, 2.95f)); val o2 = easeInOut(seg(t0, 2.62f, 3.22f)); val lift = easeInOut(seg(t0, 3.38f, up)); val out = easeInOut(seg(t0, 1.66f, 2.40f))
+                val beats = seg(t0, 3.36f, up); val pi = PI.toFloat()
+                // dos aleteos al despegar y un temblor suave mientras cuelga
+                val fl = 1f - 0.52f * sin(pi * 2 * beats).pow(2)
+                val y0 = h * 0.45f - u * 0.16f + u * 0.12f * out
+                artHatch(Offset(cx + u * 0.03f * sin(pi * lift), y0 + (by - y0) * lift + u * 0.02f * sin(pi * 4 * beats) * (1 - lift)), bs * (0.72f + 0.20f * out + 0.08f * lift),
+                    (0.66f + 0.34f * o1) * fl + 0.02f * sin(t0 * 17) * (1 - o1), (0.60f - 1.60f * o2) * fl, 1.62f - 0.46f * o1 - 0.46f * o2 - 0.70f * lift,
+                    0.34f * (1 - o2) * out + 0.05f * sin(t0 * 5) * (1 - lift), solid, (1 - seg(t0, 3.30f, 3.45f)) * out)
+            } else if (solid > 0f) {
+                val ft = t0 - up; val idle = min(1f, ft * 2f); val shine = seg(t0, 4.35f, 5.0f)
+                artButterfly(Offset(cx, by - u * 0.006f * sin(ft * 5f)), bs, 1f - 0.16f * idle * (0.5f - 0.5f * cos(ft * 5f)), 0f, solid, true,
+                    hind = 1f - 0.12f * idle * (0.5f - 0.5f * cos(max(0f, ft * 5f - 0.7f))), shine = if (shine > 0f && shine < 1f) shine else -1f)
+            }
             // mariposas pequeñas que salen volando
             val fly = seg(t, 2.75f, 4.0f)
             if (fly > 0f) for (kd in model.kids) {

@@ -11,7 +11,7 @@ canvas{display:block}
 <img id="fondo" src="../app/src/main/res/drawable-nodpi/fondo.webp" style="display:none">
 <script>
 // Vista previa de la animación de entrada de Shorekeeper. Misma matemática que Splash.kt.
-const TOTAL = 4.7;
+const TOTAL = 5.75;
 const BG0 = '#04050f', BLUE = [58,123,255], CYAN = [127,212,255], DEEP = [30,60,200], STAR = [243,217,160], ICE = [240,252,255];
 const rgba = (c,a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0,Math.min(1,a))})`;
 const clamp01 = x => Math.max(0, Math.min(1, x));
@@ -83,6 +83,41 @@ function drawButterfly(ctx, x, y, size, flap, angle, alpha, glow, hind = flap, s
   ctx.strokeStyle = rgba([214,240,255], 0.85*alpha); ctx.lineWidth = 1.1*lw;
   for (const s of [-1,1]){ ctx.beginPath(); ctx.moveTo(0,-0.22); ctx.quadraticCurveTo(s*0.04,-0.60, s*0.22,-0.92); ctx.stroke(); }
   ctx.restore(); ctx.restore();
+}
+
+// ── Recién salida del capullo: cada ala por su lado. kr y kl: apertura del ala derecha e izquierda (1 y -1 = abiertas;
+// kl positiva = plegada sobre la otra). sweep: cuánto cuelgan las alas hacia abajo (radianes). legs: patitas que se agarran ──
+function drawHatch(ctx, x, y, size, kr, kl, sweep, angle, alpha, legs){
+  if (alpha <= 0.01) return;
+  const lw = 1/size;
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle); ctx.scale(size,size); ctx.lineJoin='round'; ctx.lineCap='round';
+  if (legs > 0){ ctx.strokeStyle = rgba([190,226,255],0.8*alpha*legs); ctx.lineWidth = 1.3*lw; for (const s of [-1,1]) for (const q of [[0.24,-0.20,0.20,-0.52],[0.32,-0.06,0.40,-0.34],[0.26,0.10,0.42,-0.06]]){ ctx.beginPath(); ctx.moveTo(0,-0.10); ctx.quadraticCurveTo(s*q[0],q[1],s*q[2],q[3]); ctx.stroke(); } }
+  const side = (k, dim) => {
+    if (Math.abs(k) < 0.02) return;
+    for (const back of [true,false]){
+      ctx.save(); ctx.scale(k,1); ctx.rotate(sweep*(back ? 0.30 : 1));
+      const paths = back ? [T2[1],H2[1]] : [F2[1]], R = back ? 1.12 : 2.05;
+      for (const [w,a] of [[0.24,0.03],[0.15,0.05],[0.07,0.09]]){ ctx.strokeStyle=rgba(CYAN,a*alpha); ctx.lineWidth=w; for (const P of paths) ctx.stroke(P); }
+      paths.forEach((P,i) => {
+        const m = c => c.map(v=>v*dim), g = ctx.createRadialGradient(0,0,0,0,0,R); g.addColorStop(0,rgba(m(ICE),alpha)); g.addColorStop(0.28,rgba(m(PALE),alpha)); g.addColorStop(0.55,rgba(m(SKYB),alpha)); g.addColorStop(0.80,rgba(m([64,112,236]),alpha)); g.addColorStop(1,rgba(m(INDIGO),alpha));
+        ctx.fillStyle = back && i===0 ? rgba(m([112,214,255]),alpha) : g; ctx.fill(P); ctx.strokeStyle = rgba(EDGE,0.75*alpha); ctx.lineWidth = 1.2*lw; ctx.stroke(P); });
+      ctx.fillStyle = rgba([246,253,255],0.52*alpha*dim); ctx.fill(back ? PH2[1] : PF2[1]);
+      ctx.strokeStyle = rgba([52,120,214],0.5*alpha); ctx.lineWidth = 1.1*lw;
+      for (const v of (back ? VEIN_H : VEIN_F)){ ctx.beginPath(); ctx.moveTo(0.06, back?0.05:-0.07); ctx.quadraticCurveTo(v[0],v[1],v[2],v[3]); ctx.stroke(); }
+      if (!back){ ctx.fillStyle = rgba([255,255,255],0.92*alpha*dim); for (const o of SPOTS){ ctx.beginPath(); ctx.ellipse(o[0],o[1],o[2],o[3],0.62,0,6.283); ctx.fill(); } }
+      ctx.restore();
+    }
+  };
+  side(kr, 0.80+0.20*Math.min(1,Math.max(0,kr-0.5)*2)); 
+  const body = () => {
+    ctx.fillStyle = rgba([92,176,236],alpha); ctx.beginPath(); ctx.ellipse(0,0.10,0.034,0.34,0,0,6.283); ctx.fill();
+    ctx.fillStyle = rgba([232,248,255],0.9*alpha); ctx.beginPath(); ctx.ellipse(0,0.02,0.013,0.22,0,0,6.283); ctx.fill();
+    ctx.strokeStyle = rgba([214,240,255],0.85*alpha); ctx.lineWidth = 1.1*lw;
+    for (const s of [-1,1]){ ctx.beginPath(); ctx.moveTo(0,-0.22); ctx.quadraticCurveTo(s*0.04,-0.60,s*0.22,-0.92); ctx.stroke(); } };
+  if (kl > 0) body();
+  side(kl, kl>0 ? 0.92 : 1);
+  if (kl <= 0) body();
+  ctx.restore();
 }
 
 function star(ctx, x, y, r, col, a){
@@ -162,7 +197,7 @@ const FUZZ = (() => { const r=rng(77); return Array.from({length:64},()=>[r()*1.
 // Se rompe desde el centro hacia arriba y abajo, en dos tirones
 function gapAt(y, t0){ const a=Math.abs(y)*2, q=clamp01((t0-0.62-a*0.42)/0.44); return q<=0?0: q<0.4 ? 0.34*easeOut(q/0.4) : 0.34+0.66*easeOut((q-0.4)/0.6); }
 function drawCocoon(g, t0, w, h){
-  const seen = easeOut(seg(t0,0.0,0.45)), open = easeInOut(seg(t0,1.52,2.55)), gone = 1-seg(t0,2.05,2.55);
+  const seen = easeOut(seg(t0,0.0,0.45)), open = 0.46*easeInOut(seg(t0,1.52,2.45)) + 0.54*easeInOut(seg(t0,3.40,4.10)), gone = (1-0.30*seg(t0,2.2,2.8))*(1-seg(t0,3.45,4.10));
   if (gone <= 0) return;
   const cx=w/2, cy=h*0.45, W=Math.min(w*0.335,h*0.155), H=W*2.12, MH=H*1.96, beat = Math.pow(Math.max(0,Math.sin(t0*7.2+0.7)),5)*(1-open);
   const lum = 0.30+0.30*beat+0.75*seg(t0,0.62,1.45), shake = bell(t0,0.62,0.72,1.0)*0.006+bell(t0,1.25,1.48,1.56)*0.010, z = 1+0.018*beat;
@@ -174,12 +209,16 @@ function drawCocoon(g, t0, w, h){
   for (const [lw,al] of [[0.016,0.10],[0.0065,0.55],[0.0025,0.95]]){ g.strokeStyle=rgba([206,234,255],al*ha); g.lineWidth=w*lw; g.beginPath(); g.moveTo(0,-cy-w*0.1); g.quadraticCurveTo(-w*0.012,-H-(cy-H)*0.5,0,-H*0.985); g.stroke(); }
   for (const k of [-3,-2,-1,1,2,3]){ g.strokeStyle=rgba([196,228,255],0.42*ha*(1-open)); g.lineWidth=w*0.0026; g.beginPath(); g.moveTo(0,-H-H*0.13); g.quadraticCurveTo(k*W*0.03,-H*1.02,k*W*0.155,-H*(0.955-0.028*Math.abs(k))); g.stroke(); }
   g.scale(z,z);
+  // el interior: la pared de seda del fondo, de donde se agarra la mariposa
+  if (t0 > 0.6){ g.save(); g.clip(out); const bk = g.createRadialGradient(0,-H*0.05,0,0,0,H); bk.addColorStop(0,rgba([58,108,214],ha)); bk.addColorStop(0.5,rgba([30,52,150],ha)); bk.addColorStop(1,rgba([14,20,84],ha)); g.fillStyle=bk; g.fillRect(-W,-H,2*W,2*H);
+    SILK.forEach(([y0,sl,bow,al],i) => { if (i%2) return; g.strokeStyle=rgba([170,212,255],0.34*al*ha); g.lineWidth=w*0.0028; g.beginPath(); g.moveTo(-W,(y0+sl*0.7)*H); g.quadraticCurveTo(0,(y0-Math.abs(bow)*0.6)*H,W,(y0-sl*0.7)*H); g.stroke(); });
+    g.restore(); g.strokeStyle=rgba([150,200,255],0.45*ha); g.lineWidth=w*0.003; g.stroke(out); }
   // la luz de dentro, solo dentro de la silueta
-  if (open < 1){ g.save(); g.clip(out); const li = g.createRadialGradient(0,0,0,0,0,H); li.addColorStop(0,rgba([255,255,255],seen*Math.pow(1-open,3))); li.addColorStop(0.4,rgba([190,230,255],seen*Math.pow(1-open,3))); li.addColorStop(1,rgba([110,180,255],seen*Math.pow(1-open,3))); g.fillStyle=li; g.fillRect(-W,-H,2*W,2*H); g.restore(); }
+  if (t0 < 2.30){ g.save(); g.clip(out); const li = g.createRadialGradient(0,0,0,0,0,H); li.addColorStop(0,rgba([255,255,255],seen*Math.pow(1-seg(t0,1.60,2.30),2))); li.addColorStop(0.4,rgba([190,230,255],seen*Math.pow(1-seg(t0,1.60,2.30),2))); li.addColorStop(1,rgba([110,180,255],seen*Math.pow(1-seg(t0,1.60,2.30),2))); g.fillStyle=li; g.fillRect(-W,-H,2*W,2*H); g.restore(); }
   for (const [k,sd] of [[0,-1],[1,1]]){
     const S = SIL[k], a = ha;
     // cada mitad cuelga del hilo y se aparta como una puerta
-    g.save(); g.translate(sd*open*W*0.55, open*open*H*0.10-H); g.rotate(-sd*open*0.62); g.translate(0,H);
+    g.save(); g.translate(sd*open*W*0.16, open*open*H*0.06-H); g.rotate(-sd*open*0.46); g.translate(0,H);
     const P = new Path2D(), E = new Path2D(), O = new Path2D();
     P.moveTo(0,-H); O.moveTo(0,-H); for(let i=1;i<=60;i++){ const y=-Math.cos(Math.PI*i/60); P.lineTo(sd*W*SHELLW(y), y*H); O.lineTo(sd*W*SHELLW(y), y*H); }
     for(let i=NS;i>=0;i--){ const y=(-0.5+i/NS)*MH, lim=W*SHELLW(y/H)*0.86, x=Math.max(-lim,Math.min(lim,S[i]*MH*0.95*gapAt(y/MH,t0))); P.lineTo(x,y); i===NS?E.moveTo(x,y):E.lineTo(x,y); }
@@ -213,7 +252,7 @@ function drawCocoon(g, t0, w, h){
 const MOTES = (() => { const r=rng(88); return Array.from({length:110},()=>[r()*6.283,0.12+r()*0.62,r(),r(),0.5+r()]); })();
 
 function render(t0){
-  const t = t0 - 0.5;            // del destello en adelante
+  const t = t0 - 1.55;           // del vuelo en adelante
   const cv = document.getElementById('c'), ctx = cv.getContext('2d');
   const w = cv.width, h = cv.height, u = Math.min(w,h), cx = w/2, cy = h*0.43;
   const exit = seg(t, 3.85, 4.2);
@@ -231,7 +270,7 @@ function render(t0){
   for (const s of SKY){ const tw = 0.5+0.5*Math.sin(t*s[4]*2+s[3]); star(ctx, s[0]*w, s[1]*h, s[2]*u*0.0045, [220,230,255], skyA*tw*0.8); }
 
   const bs = u*0.27;                               // tamaño de la mariposa
-  const by = cy - u*0.02 - u*0.10*easeInOut(seg(t, 2.85, 3.5));
+  const by = cy - u*0.12;
   // ── 1. al abrirse, la luz de dentro sale y se apaga ──
   const inside = bell(t0,1.45,1.85,2.70);
   if (inside > 0){
@@ -251,17 +290,24 @@ function render(t0){
     star(ctx, cx + Math.cos(sa)*bs*1.72, by + Math.sin(sa)*bs*1.72, u*0.012, STAR, ring);
     star(ctx, cx + Math.cos(-2.2)*bs*1.72, by + Math.sin(-2.2)*bs*1.72, u*0.008, STAR, ring*0.8);
   }
-  // ── 3. la mariposa sale con las alas plegadas y las extiende ──
-  const solid = easeOut(seg(t0, 1.62, 2.00));
-  if (solid > 0){
-    const un = seg(t0, 1.85, 2.75), spread = un<1 ? 0.10+0.90*(1-Math.pow(1-un,3)*Math.cos(un*7.5)) : 1;   // se abre con un pequeño rebote
-    const ft = Math.max(0,t0-2.75), idle = Math.min(1,ft*2);
-    const flap = spread*(1-0.16*idle*(0.5-0.5*Math.cos(ft*5.0))), hind = spread*(1-0.12*idle*(0.5-0.5*Math.cos(Math.max(0,ft*5.0-0.7))));
-    const sh = seg(t0, 2.85, 3.5);
-    drawButterfly(ctx, cx, by - u*0.006*Math.sin(ft*5.0), bs*(0.42+0.58*easeOut(seg(t0,1.62,2.60))), flap, 0, solid, true, hind, sh>0&&sh<1 ? sh : -1);
-  }
-  // ── 2. las dos mitades, por delante ──
+  // ── 2. el capullo, abierto, se queda colgado detrás ──
   drawCocoon(ctx, t0, w, h);
+  // ── 3. la mariposa sale colgada con las alas plegadas, abre una, luego la otra, y echa a volar ──
+  const solid = easeOut(seg(t0, 1.66, 2.05)), UP = 4.10;
+  if (solid > 0){
+    if (t0 < UP){
+      const o1 = easeInOut(seg(t0,2.38,2.95)), o2 = easeInOut(seg(t0,2.62,3.22)), lift = easeInOut(seg(t0,3.38,UP)), out = easeInOut(seg(t0,1.66,2.40));
+      // dos aleteos al despegar y un temblor suave mientras cuelga
+      const fl = 1 - 0.52*Math.pow(Math.sin(Math.PI*2*seg(t0,3.36,UP)),2);
+      const kr = (0.66+0.34*o1)*fl + 0.02*Math.sin(t0*17)*(1-o1), kl = (0.60-1.60*o2)*fl;
+      const sw = 1.62 - 0.92*o1*0.5 - 0.92*o2*0.5 - 0.70*lift, sway = 0.05*Math.sin(t0*5)*(1-lift);
+      const y0 = h*0.45 - u*0.16 + u*0.12*out, X = cx + u*0.03*Math.sin(Math.PI*lift), Y = y0 + (by-y0)*lift + u*0.02*Math.sin(Math.PI*4*seg(t0,3.36,UP))*(1-lift);
+      drawHatch(ctx, X, Y, bs*(0.72+0.20*out+0.08*lift), kr, kl, sw, 0.34*(1-o2)*out + sway, solid, (1-seg(t0,3.30,3.45))*out);
+    } else {
+      const ft = t0-UP, idle = Math.min(1,ft*2), sh = seg(t0, 4.35, 5.0);
+      drawButterfly(ctx, cx, by - u*0.006*Math.sin(ft*5.0), bs, 1-0.16*idle*(0.5-0.5*Math.cos(ft*5.0)), 0, solid, true, 1-0.12*idle*(0.5-0.5*Math.cos(Math.max(0,ft*5.0-0.7))), sh>0&&sh<1 ? sh : -1);
+    }
+  }
   // mariposas pequeñas que salen volando
   const fly = seg(t, 2.75, 4.0);
   if (fly > 0) for (const k of KIDS){
