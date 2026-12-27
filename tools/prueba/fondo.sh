@@ -19,7 +19,7 @@ U=$(adb shell stat -c %U $D)
 adb shell "cp -r /data/local/tmp/semilla/* $D/ && chown -R $U:$U $D/files $D/shared_prefs && chmod -R u+rwX,go-rwx $D/files $D/shared_prefs && restorecon -R $D"
 adb logcat -c
 start 25; shot 01-inicio; sleep 3; shot 02-inicio
-for d in 0.0 1.0; do adb shell am force-stop $P; adb shell "sed -i '/artDistance/d; s#</map>#<float name=\"artDistance\" value=\"$d\" /></map>#' $D/shared_prefs/shorekeeper.xml"; start 15; shot 03-distancia-$d; done
+for d in 0.0 1.0; do adb shell am force-stop $P; adb shell "sed -i 's#<float name=.artDistance. value=.[0-9.]*. */>##; s#</map>#<float name=\"artDistance\" value=\"$d\" /></map>#' $D/shared_prefs/shorekeeper.xml"; start 15; shot 03-distancia-$d; done
 adb shell am force-stop $P; adb shell "sed -i 's#<float name=.artDistance. value=.[0-9.]*. />##; s#</map>#<string name=\"liveMove\">0</string></map>#' $D/shared_prefs/shorekeeper.xml"; start 15; shot 04-quieto
 t Ajustes 0 4; t "Tu perfil de lector" 0 5; shot 05-perfil; back 3; t Traducción 0 5; shot 06-traduccion; t Automático 0 3; shot 07-automatico; back 3; t Apariencia 0 4; shot 08-apariencia
 adb logcat -d > salida/logcat.txt; grep -E "FATAL EXCEPTION|ANR in|Fatal signal" -A22 salida/logcat.txt | grep -E "AndroidRuntime|ANR in|Fatal signal|DEBUG" > salida/fallos.txt; adb shell "cat $D/files/errores.log $D/files/cierre.log" > salida/errores.txt 2>&1

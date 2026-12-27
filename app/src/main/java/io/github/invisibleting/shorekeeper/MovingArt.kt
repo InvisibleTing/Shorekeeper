@@ -95,7 +95,7 @@ internal object ArtMesh {
         wave(2f, water, 0f, 1.2f) { x, _ -> x * 0.05f }
         part({ 0.035f * sin(TAU * it / 8f) }, zone(500f, 120f, 270f, 190f, 0.2f), { x, _ -> x - 575f }, { _, y -> (y - 210f) * 0.6f })
         // Mariposas: x, y, radios, fase y aleteos en 8 segundos
-        for (b in listOf(floatArrayOf(585f, 412f, 72f, 60f, 0f, 11f), floatArrayOf(695f, 622f, 70f, 70f, 1.7f, 9f), floatArrayOf(257f, 218f, 42f, 36f, 0.6f, 13f), floatArrayOf(182f, 884f, 50f, 48f, 2.2f, 10f), floatArrayOf(711f, 928f, 30f, 28f, 4f, 12f),
+        for (b in listOf(floatArrayOf(585f, 412f, 72f, 60f, 0f, 11f), floatArrayOf(494f, 250f, 40f, 44f, 3.1f, 10f), floatArrayOf(695f, 622f, 70f, 70f, 1.7f, 9f), floatArrayOf(257f, 218f, 42f, 36f, 0.6f, 13f), floatArrayOf(182f, 884f, 50f, 48f, 2.2f, 10f), floatArrayOf(711f, 928f, 30f, 28f, 4f, 12f),
             floatArrayOf(36f, 482f, 28f, 30f, 5f, 11f))) {
             val z = zone(b[0], b[1], b[2] * 1.3f, b[3] * 1.3f, 0.15f)
             part({ 0.5f + 0.5f * sin(TAU * it * b[5] / 8f + b[4]) }, z, { x, _ -> -(x - b[0]) * 0.22f }, { _, y -> (y - b[1]) * 0.06f })
