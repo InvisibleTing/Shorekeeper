@@ -100,9 +100,10 @@ object SkType {
 
 /** Resortes como los de Apple (respuesta en segundos y amortiguación), en vez de animaciones de duración fija. */
 object Fluid {
-    fun <T> spring(response: Float = 0.45f, damping: Float = 0.86f): androidx.compose.animation.core.SpringSpec<T> {
+    /** [stop] = a qué distancia se da por terminada (en píxeles, para lo que se desliza). */
+    fun <T> spring(response: Float = 0.45f, damping: Float = 0.86f, stop: T? = null): androidx.compose.animation.core.SpringSpec<T> {
         val w = 2f * kotlin.math.PI.toFloat() / response
-        return androidx.compose.animation.core.spring(dampingRatio = damping, stiffness = w * w)
+        return androidx.compose.animation.core.spring(dampingRatio = damping, stiffness = w * w, visibilityThreshold = stop)
     }
     /** Un toque más elástico, para lo que se toca con el dedo. */
     fun <T> bouncy(): androidx.compose.animation.core.SpringSpec<T> = spring(0.4f, 0.72f)

@@ -181,8 +181,8 @@ private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, de
         alpha = a
         scaleX = 1.08f; scaleY = 1.08f
         val tilt = 12f * density
-        translationX = -Live.tx * tilt
-        translationY = Live.ty * tilt
+        // La copia quieta que lee el cristal no se inclina si encima va la animada: así el cristal no se recalcula al mover el teléfono.
+        if (moving || !Live.move) { translationX = -Live.tx * tilt; translationY = Live.ty * tilt }
     }
     if (moving) LivingArt(Modifier.fillMaxSize().background(bg).then(m)) else StillArt(Modifier.fillMaxSize().background(bg).then(m))
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
@@ -307,7 +307,7 @@ fun Main() {
     }
     AnimatedContent(targetState = entry, transitionSpec = {
         val fwd = Nav.stack.size >= lastDepth
-        val move = Fluid.spring<androidx.compose.ui.unit.IntOffset>(0.5f, 0.9f)
+        val move = Fluid.spring<androidx.compose.ui.unit.IntOffset>(0.45f, 0.95f, androidx.compose.ui.unit.IntOffset(1, 1))
         if (fwd) (slideInHorizontally(move) { it / 3 } + fadeIn(tween(320))) togetherWith
             (slideOutHorizontally(move) { -it / 8 } + fadeOut(tween(260)))
         else (slideInHorizontally(move) { -it / 8 } + fadeIn(tween(320))) togetherWith
@@ -339,14 +339,22 @@ fun Main() {
 fun Home() {
     val pager = rememberPagerState(initialPage = Nav.tab) { 5 }
     // La barra y el deslizador siempre van de acuerdo.
+    // Mientras la mueve un toque de la barra, [auto] evita que una parada intermedia cambie la pestaña pedida.
+    val auto = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     LaunchedEffect(Nav.tab) {
-        if (pager.currentPage != Nav.tab || pager.currentPageOffsetFraction != 0f)
-            pager.animateScrollToPage(Nav.tab, animationSpec = Fluid.spring(0.5f, 0.88f))
+        if (pager.currentPage != Nav.tab || pager.currentPageOffsetFraction != 0f) {
+            auto.incrementAndGet()
+            // Termina al llegar a medio píxel. Antes seguía «moviéndose» sin que se viera un par de segundos,
+            // y el primer toque en la pantalla solo servía para frenarla.
+            try { pager.animateScrollToPage(Nav.tab, animationSpec = Fluid.spring(0.42f, 0.95f, 1f)) } finally { auto.decrementAndGet() }
+        }
     }
+    LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { ArtPace.hold = it } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ArtPace.hold = false } }
     val hctx = LocalContext.current
     LaunchedEffect(pager) {
         var first = true
-        snapshotFlow { pager.settledPage }.collect { Nav.tab = it }
+        snapshotFlow { pager.settledPage }.collect { if (auto.get() == 0) Nav.tab = it }
     }
     LaunchedEffect(pager) {
         var first = true
@@ -356,7 +364,6 @@ fun Home() {
 
     Box(Modifier.fillMaxSize()) {
         // Fuera de la Biblioteca el fondo se atenúa poco a poco según se desliza.
-        val pos = Nav.pagerPos.coerceIn(0f, 4f)
         // En Inicio la imagen se ve completa; en las demás pestañas se atenúa suavemente.
         // La barra flotante difumina el fondo y, encima, el contenido (portadas y texto que pasan por debajo).
         // Las mariposas no se graban: si se grabaran, la barra se recalcularía en cada cuadro sin parar.
@@ -364,7 +371,7 @@ fun Home() {
         val pageGlass = io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.rememberLayerBackdrop()
         val barGlass = if (artGlass != null) io.github.invisibleting.shorekeeper.glass.backdrop.backdrops.rememberCombinedBackdrop(artGlass.layer, pageGlass) else pageGlass
         val pageSlot = remember(barGlass) { GlassSlot(pageGlass, barGlass).also { it.active = true } }
-        ArtBackground(pos.coerceAtMost(1f))
+        HomeArt()
       Box(Modifier.fillMaxSize().layerBackdrop(pageGlass)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
             Box(Modifier.fillMaxSize().then(StopBringIntoView).graphicsLayer {
@@ -386,11 +393,17 @@ fun Home() {
         androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides pageSlot) {
             Column(Modifier.align(androidx.compose.ui.Alignment.BottomCenter)) {
                 MiniPlayer()
-                FloatingNav(pos) { Nav.tab = it }
+                HomeNav()
             }
         }
     }
 }
+
+// Cada una lee la posición por su cuenta: así, al deslizar, se recalculan solo ellas y no todas las pantallas.
+@Composable
+private fun HomeArt() { ArtBackground(Nav.pagerPos.coerceIn(0f, 1f)) }
+@Composable
+private fun HomeNav() { FloatingNav(Nav.pagerPos.coerceIn(0f, 4f)) { Nav.tab = it } }
 
 /**
  * Barra de pestañas flotante de cristal. El resaltado es una lente (idea de AETHER) que sigue al

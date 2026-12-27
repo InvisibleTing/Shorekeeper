@@ -23,6 +23,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -173,6 +174,30 @@ private fun blinkAt(t: Float): Float {
     return 0f
 }
 
+/**
+ * Cuánto detalle y cuántos cuadros lleva el fondo vivo. La imagen mide 760×1024: calcularla a los 1440×3200 de algunas
+ * pantallas no añade detalle, solo trabajo. Se calcula a un tamaño cercano al suyo y la tarjeta gráfica la estira.
+ * Si aun así el teléfono no llega, baja un escalón (y no vuelve a subir hasta reabrir la app).
+ */
+internal object ArtPace {
+    private val detail = floatArrayOf(1.35f, 1.05f, 0.8f)      // puntos por cada punto de la imagen
+    private val wait = longArrayOf(25, 33, 42)                 // milisegundos entre cuadros
+    var level by mutableStateOf(0); private set
+    /** Mientras se desliza entre pestañas el fondo espera: la pantalla queda libre para seguir al dedo. */
+    var hold by mutableStateOf(false)
+    private var slow = 0
+
+    val step: Long get() = wait[level]
+    fun shrink(k: Float) = (k / detail[level]).coerceAtLeast(1f)
+
+    /** [gap] = nanosegundos que tardó el siguiente cuadro después de dibujar el fondo. */
+    fun drew(gap: Long) {
+        if (level == detail.lastIndex) return
+        slow = (slow + if (gap > 24_000_000L) 2 else -1).coerceAtLeast(0)
+        if (slow > 40) { slow = 0; level++; ErrorLog.note("Fondo vivo", "nivel $level") }
+    }
+}
+
 /** El fondo en movimiento que toca según el teléfono. */
 @Composable
 fun LivingArt(modifier: Modifier) { if (Build.VERSION.SDK_INT >= 33) ShaderArt(modifier) else MovingArt(modifier) }
@@ -192,16 +217,37 @@ private fun ShaderArt(modifier: Modifier) {
         while (true) { saving = pm.isPowerSaveMode; delay(5000) }
     }
     LaunchedEffect(saving) {
-        // 30 a 40 cuadros por segundo: se ve fluido y gasta menos que seguir a la pantalla.
-        if (!saving) while (true) withFrameNanos { val t = (System.nanoTime() - artStart) / 1e9f; if (t - clock >= 0.024f) clock = t }
+        // Entre cuadro y cuadro se duerme: antes despertaba a la pantalla 120 veces por segundo aunque no hubiera nada que dibujar.
+        if (!saving) while (true) {
+            if (!ArtPace.hold) {
+                val a = withFrameNanos { clock = (System.nanoTime() - artStart) / 1e9f; it }
+                ArtPace.drew(withFrameNanos { it } - a)
+            }
+            delay((ArtPace.step - 14).coerceAtLeast(8))
+        }
     }
     val paint = remember(sh) { Paint().apply { this.shader = sh } }
-    Canvas(modifier) {
+    Canvas(modifier.lowRes()) {
         val t = clock
         val f = artFrame(size.width, size.height, Prefs.artDistance)
         sh.setFloatUniform("T", t % 3600f); sh.setFloatUniform("BLINK", blinkAt(t)); sh.setFloatUniform("S", size.width, size.height)
         sh.setFloatUniform("K", f[0]); sh.setFloatUniform("O", f[1], f[2])
         paint.shader = sh
         drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint) }
+    }
+}
+
+/** Dibuja en una capa más pequeña y la estira hasta llenar el sitio. */
+private fun Modifier.lowRes(): Modifier = this.layout { m, c ->
+    val w = c.maxWidth; val h = c.maxHeight
+    val f = ArtPace.shrink(artFrame(w.toFloat(), h.toFloat(), Prefs.artDistance)[0])
+    val sw = (w / f).toInt().coerceAtLeast(1); val sh = (h / f).toInt().coerceAtLeast(1)
+    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(sw, sh))
+    layout(w, h) {
+        p.placeWithLayer(0, 0) {
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+            scaleX = w / sw.toFloat(); scaleY = h / sh.toFloat()
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        }
     }
 }

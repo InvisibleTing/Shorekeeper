@@ -192,7 +192,7 @@ fun MovingArt(modifier: Modifier) {
     LaunchedEffect(saving) {
         if (saving) return@LaunchedEffect
         val from = clock; val start = withFrameNanos { it }
-        while (true) withFrameNanos { val t = from + (it - start) / 1_000_000_000f; if (t - clock >= 0.031f) clock = t }
+        while (true) withFrameNanos { val t = from + (it - start) / 1_000_000_000f; if (t - clock >= 0.031f && !ArtPace.hold) clock = t }
     }
     val verts = remember { FloatArray(ArtMesh.size) }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG) }
