@@ -222,6 +222,19 @@ fun Root(showSplash: Boolean, sharedUrl: String?) {
         }
         if (Prefs.checkNewOnOpen && !Work.busy()) Downloads.checkNew()
     }
+    // También al volver a la app: si se quedó abierta en segundo plano, el aviso de versión nueva no salía nunca.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        var last = System.currentTimeMillis()
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            val now = System.currentTimeMillis()
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START && Prefs.autoUpdate && update == null && updating < 0f && now - last > 20 * 60_000L) {
+                last = now
+                scope.launch { try { update = withContext(Dispatchers.IO) { Updater.check(ctx) } } catch (x: Exception) { ErrorLog.note("Actualización", x.message ?: "") } }
+            }
+        }
+        owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) }
+    }
 
     Box(Modifier.fillMaxSize()) {
         if (!splash) {

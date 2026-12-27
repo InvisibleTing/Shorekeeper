@@ -33,7 +33,7 @@ import kotlin.math.sin
 /*
  * El fondo vivo: la imagen de siempre, separada en capas y movida punto por punto por la tarjeta gráfica.
  *  - fondo_capa: la imagen sin las mariposas · fondo_vuelo: solo la silueta de cada mariposa (se suma como luz).
- *    tools/prototipos/fondo/mariposas.py limpia las siluetas; la mariposa junto al ala grande se queda quieta en la capa.
+ *    tools/prototipos/fondo/mariposas.py limpia las siluetas; sin_flor.py quitó la que estaba pegada al ala grande.
  *  - fondo_zonas: qué se mueve y cuánto. Rojo = cercanía, verde = telas y listones, azul = cabello y velo.
  * Las capas y la vista previa salen de tools/prototipos/fondo. Necesita Android 13; en los anteriores se usa [MovingArt].
  */
@@ -61,7 +61,8 @@ vec3 moth(vec2 p,vec2 c,float r,float ax,float ph,float sp,float go){
   return FLY(c+turn(v,ax))*(1.+.18*beat)*(1.-ss(.85,1.,e));
 }
 
-vec3 scene(vec2 p){
+// p = punto de la imagen; v = el mismo punto sin reflejar, para que los rayos de luz bajen seguidos desde arriba
+vec3 scene(vec2 p,vec2 v){
   // la cámara deriva despacio: lo cercano se mueve más que el cielo. Se busca en tres pasos qué punto de la imagen cae aquí
   vec2 cam=vec2(sin(T*.33)+.35*sin(T*.71+1.),.6*sin(T*.27+.8))*10.5;
   vec3 k=MASK(p); vec2 d=cam*(k.r-.42); k=MASK(p-d); d=cam*(k.r-.42); k=MASK(p-d); d=cam*(k.r-.42); k=MASK(p-d);
@@ -99,8 +100,8 @@ vec3 scene(vec2 p){
   // resplandor del horizonte y rayos suaves
   float glow=exp(-pow((p.y-740.)/210.,2.))*(.5+.5*sin(T*.45+p.x*.004));
   c+=vec3(.05,.12,.22)*glow*(1.-.6*ss(.4,.8,dep))*.75;
-  vec2 rp=p-vec2(690.,-120.); float ra=atan(rp.x,rp.y); float ray=nz(vec2(ra*14.+T*.10,T*.13))*nz(vec2(ra*31.-T*.07,3.));
-  c+=vec3(.25,.42,.75)*ss(.18,.65,ray)*exp(-length(rp)/620.)*.62;
+  vec2 rp=v-vec2(720.,-420.); float ra=atan(rp.x,rp.y); float ray=nz(vec2(ra*21.+T*.10,T*.13))*nz(vec2(ra*46.-T*.07,3.));
+  c+=vec3(.25,.42,.75)*ss(.18,.65,ray)*exp(-length(rp)/760.)*.80;
   // destello que recorre las telas y el cabello con el viento
   c*=1.+(k.b+k.g)*.16*(gust-.9);
   c+=moth(p,vec2(588.,410.),84.,.30,0.,1.0,26.)+moth(p,vec2(699.,622.),82.,.10,1.7,.9,24.)
@@ -112,10 +113,10 @@ half4 main(float2 px){
   // K = escala de la imagen y O = su esquina, según la distancia elegida (ver artFrame). Arriba y abajo de la imagen
   // se ve su reflejo, más oscuro: el cielo sigue hacia arriba y el agua refleja hacia abajo.
   vec2 p=(px-O)/K;
-  float up=max(-p.y,0.), down=max(p.y-1024.,0.);
+  vec2 v=p; float up=max(-p.y,0.), down=max(p.y-1024.,0.);
   if(up>0.) p.y=-p.y;
   else if(down>0.){ p.y=2048.-p.y; p.x+=(2.+down*.03)*sin(down*.11-T*1.6)+1.5*sin(down*.043+p.x*.02+T*.9); }   // el reflejo ondula
-  vec3 c=scene(p);
+  vec3 c=scene(p,v);
   c=mix(c,vec3(.025,.04,.12),ss(0.,380.,up)*.72);
   c=mix(c,vec3(.03,.06,.15),ss(0.,420.,down)*.7);
   return half4(half3(clamp(c,0.,1.)),1.);
