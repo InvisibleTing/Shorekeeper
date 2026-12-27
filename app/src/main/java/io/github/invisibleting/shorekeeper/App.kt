@@ -95,6 +95,9 @@ object Prefs {
         targetLang = sp.getString("targetLang", "es")!!
         translator = sp.getString("translator", "google")!!
         phoneBackup = sp.getBoolean("phoneBackup", false)
+        autoEngines = sp.getString("autoEngines", "google,edge,ai")!!.split(',').filter { it.isNotBlank() }.toSet().ifEmpty { setOf("google", "edge", "ai") }
+        autoStart = sp.getString("autoStart", "web")!!
+        artDistance = sp.getFloat("artDistance", 0.6f)
         parallel = sp.getInt("parallel", 3)
         libraryColumns = sp.getInt("libraryColumns", 3)
         librarySort = sp.getString("librarySort", "lastRead")!!
@@ -159,6 +162,11 @@ object Prefs {
     var targetLang by mutableStateOf("es"); private set
     var translator by mutableStateOf("google"); private set
     var phoneBackup by mutableStateOf(false); private set
+    /** Modo automático de traducción: qué traductores puede usar (google, edge, ai) y con cuál empieza (web · ai). */
+    var autoEngines by mutableStateOf(setOf("google", "edge", "ai")); private set
+    var autoStart by mutableStateOf("web"); private set
+    /** Qué tan lejos se ve el fondo: 0 = como antes (llena la pantalla), 1 = se ve casi completo. */
+    var artDistance by mutableStateOf(0.6f); private set
     var parallel by mutableStateOf(3); private set
     var libraryColumns by mutableStateOf(3); private set
     var librarySort by mutableStateOf("lastRead"); private set
@@ -201,8 +209,11 @@ object Prefs {
     @JvmName("putAutoUpdate") fun setAutoUpdate(v: Boolean) { autoUpdate = v; put("autoUpdate", v) }
     @JvmName("putCheckNewOnOpen") fun setCheckNewOnOpen(v: Boolean) { checkNewOnOpen = v; put("checkNewOnOpen", v) }
     @JvmName("putTargetLang") fun setTargetLang(v: String) { targetLang = v; put("targetLang", v) }
-    @JvmName("putTranslator") fun setTranslator(v: String) { translator = v; put("translator", v); Translator.resetEdge() }
+    @JvmName("putTranslator") fun setTranslator(v: String) { translator = v; put("translator", v); Translator.resetEdge(); Translator.resetAuto() }
     @JvmName("putPhoneBackup") fun setPhoneBackup(v: Boolean) { phoneBackup = v; put("phoneBackup", v) }
+    @JvmName("putAutoEngines") fun setAutoEngines(v: Set<String>) { if (v.isEmpty()) return; autoEngines = v; put("autoEngines", v.joinToString(",")); Translator.resetAuto() }
+    @JvmName("putAutoStart") fun setAutoStart(v: String) { autoStart = v; put("autoStart", v); Translator.resetAuto() }
+    @JvmName("putArtDistance") fun setArtDistance(v: Float) { artDistance = v; put("artDistance", v) }
     @JvmName("putParallel") fun setParallel(v: Int) { parallel = v; put("parallel", v) }
     @JvmName("putLibraryColumns") fun setLibraryColumns(v: Int) { libraryColumns = v; put("libraryColumns", v) }
     @JvmName("putLibrarySort") fun setLibrarySort(v: String) { librarySort = v; put("librarySort", v) }

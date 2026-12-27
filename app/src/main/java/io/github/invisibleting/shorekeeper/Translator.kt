@@ -28,21 +28,79 @@ object Translator {
 
     /** Entrada principal. [engine]: google · edge · ai · phone. [phone] = usar ML Kit si los demás fallan. */
     suspend fun translate(paragraphs: List<String>, src: String, tgt: String, engine: String = Prefs.translator, phone: Boolean = Prefs.phoneBackup): List<String> =
-        if (engine == "ai" && AiTranslator.active().isNotEmpty()) AiTranslator.translate(paragraphs, src, tgt) { translateClassic(it, src, tgt, engine, phone) }
+        if (engine == "auto") translateAuto(paragraphs, src, tgt, phone)
+        else if (engine == "ai" && AiTranslator.active().isNotEmpty()) AiTranslator.translate(paragraphs, src, tgt) { translateClassic(it, src, tgt, engine, phone) }
         else translateClassic(paragraphs, src, tgt, engine, phone)
+
+    // ── Modo automático: empieza con los traductores web o con la IA y cambia al otro en cuanto uno se traba ──
+
+    /** true = ahora traduce la IA; null = aún no empieza (toma «Empezar con» de Ajustes). Se queda donde funciona. */
+    @Volatile private var autoOnAi: Boolean? = null
+    @Volatile var autoNote = ""
+    @Volatile var autoNoteAt = 0L
+    fun resetAuto() { autoOnAi = null }
+    /** Para las notificaciones: si el modo automático va con la IA en este momento. */
+    fun autoOnWeb() = autoOnAi == false
+
+    private fun autoSwitch(toAi: Boolean, why: String) {
+        autoOnAi = toAi
+        autoNote = (if (toAi) L("Ahora con IA — ", "Now with AI — ") else L("Ahora con Google / Microsoft — ", "Now with Google / Microsoft — ")) + why
+        autoNoteAt = System.currentTimeMillis()
+        ErrorLog.note("Traducción automática", autoNote)
+    }
+
+    private suspend fun translateAuto(paragraphs: List<String>, src: String, tgt: String, phone: Boolean): List<String> {
+        val set = Prefs.autoEngines
+        val web = setOf("google", "edge").intersect(set)
+        val first = if ("google" in web || web.isEmpty()) "google" else "edge"
+        val aiOk = "ai" in set && AiTranslator.active().isNotEmpty()
+        if (!aiOk) return translateClassic(paragraphs, src, tgt, first, phone, web.ifEmpty { setOf("google", "edge") })
+        if (web.isEmpty()) return AiTranslator.translate(paragraphs, src, tgt) { translateClassic(it, src, tgt, "google", phone) }
+        if (autoOnAi == null) autoOnAi = Prefs.autoStart == "ai"
+        val out = ArrayList<String>()
+        for (c in chunk(paragraphs)) {
+            var rest: List<String> = c; var flips = 0
+            while (rest.isNotEmpty()) {
+                if (flips >= 2) {
+                    // Los dos se trabaron en este trozo: se espera a la web con sus reintentos normales (y el teléfono, si está encendido).
+                    out += translateClassic(rest, src, tgt, first, phone, web); break
+                }
+                if (autoOnAi == true) {
+                    val got = AiTranslator.translatePrefix(rest, tgt) { translateClassic(it, src, tgt, first, phone, web) }
+                    out += got; rest = rest.drop(got.size)
+                    if (rest.isNotEmpty()) { autoSwitch(false, L("las IA llegaron a su límite", "the AIs hit their limit")); flips++ }
+                } else {
+                    try { out += webQuick(rest, src, tgt, first, web); rest = emptyList() }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        if (offline(e)) throw java.io.IOException(L("no hay internet", "no internet connection"), e)
+                        autoSwitch(true, L("Google / Microsoft se bloquearon", "Google / Microsoft got blocked")); flips++
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /** Un solo intento con los traductores web elegidos; si están en pausa por límite, falla al momento para pasar a la IA. */
+    private suspend fun webQuick(chunk: List<String>, src: String, tgt: String, engine: String, allow: Set<String>): List<String> {
+        if (cooldownUntil > System.currentTimeMillis()) throw java.io.IOException(L("Google en pausa por límite", "Google paused by rate limit"))
+        return googleWithRetry(chunk.joinToString("\n"), src, tgt, engine, allow, attempts = 1).split("\n").filter { it.isNotBlank() }
+    }
 
     private fun offline(e: Throwable) = generateSequence(e) { it.cause }.take(5).any { it is java.net.UnknownHostException }
 
     private suspend fun onPhone(chunk: List<String>, src: String, tgt: String): List<String> =
         timed(300_000, L("El traductor del teléfono no respondió", "On-device translator didn't respond")) { translateLocal(chunk, src, tgt) }
 
-    suspend fun translateClassic(paragraphs: List<String>, src: String, tgt: String, engine: String = Prefs.translator, phone: Boolean = Prefs.phoneBackup): List<String> {
+    suspend fun translateClassic(paragraphs: List<String>, src: String, tgt: String, engine: String = Prefs.translator, phone: Boolean = Prefs.phoneBackup,
+                                 allow: Set<String> = setOf("google", "edge")): List<String> {
         if (engine == "phone") return chunk(paragraphs).flatMap { onPhone(it, src, tgt) }
         val out = mutableListOf<String>()
         for (chunk in chunk(paragraphs)) {
             val text = chunk.joinToString("\n")
             val result: List<String> = try {
-                googleWithRetry(text, src, tgt, engine).split("\n").filter { it.isNotBlank() }
+                googleWithRetry(text, src, tgt, engine, allow).split("\n").filter { it.isNotBlank() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -284,7 +342,9 @@ object Translator {
     }
 
     /** Google y Microsoft se respaldan entre sí: si el elegido falla, se prueba el otro al momento. */
-    private suspend fun provide(text: String, src: String, tgt: String, engine: String): String {
+    private suspend fun provide(text: String, src: String, tgt: String, engine: String, allow: Set<String> = setOf("google", "edge")): String {
+        if ("google" !in allow) return edge(text, src, tgt).also { edgeFails = 0; edgeError = "" }
+        if ("edge" !in allow) return google(text, src, tgt)
         val edgeFirst = engine == "edge"
         var first: Exception? = null
         if (edgeFirst && edgeFails < 3) {
@@ -309,13 +369,13 @@ object Translator {
         return code == 429 || code >= 500
     }
 
-    private suspend fun googleWithRetry(text: String, src: String, tgt: String, engine: String): String {
+    private suspend fun googleWithRetry(text: String, src: String, tgt: String, engine: String, allow: Set<String> = setOf("google", "edge"), attempts: Int = 4): String {
         var last: Exception? = null
-        for (attempt in 0 until 4) {
+        for (attempt in 0 until attempts) {
             try {
                 val wait = cooldownUntil - System.currentTimeMillis()
                 if (wait > 0) delay(wait)
-                return gate.withPermit { provide(text, src, tgt, engine) }
+                return gate.withPermit { provide(text, src, tgt, engine, allow) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -330,6 +390,7 @@ object Translator {
                     cooldownUntil = maxOf(cooldownUntil, System.currentTimeMillis() + backoff)
                     useAlt = !useAlt
                 } else cooldownUntil = maxOf(cooldownUntil, System.currentTimeMillis() + pause / 2)
+                if (attempt == attempts - 1) break
                 delay(pause)
             }
         }

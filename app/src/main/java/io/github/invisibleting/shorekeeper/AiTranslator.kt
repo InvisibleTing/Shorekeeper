@@ -129,7 +129,7 @@ object AiTranslator {
 
     fun active(): List<AiProvider> = providers.filter { it.enabled && it.key.isNotBlank() && it.model.isNotBlank() }
 
-    fun ready(): Boolean = Prefs.translator == "ai" && active().isNotEmpty()
+    fun ready(): Boolean = (Prefs.translator == "ai" || (Prefs.translator == "auto" && "ai" in Prefs.autoEngines)) && active().isNotEmpty()
 
     /** Estado de cada IA para mostrar en Ajustes. */
     fun stateOf(id: String): String {
@@ -340,6 +340,24 @@ Return EVERY paragraph with its same marker, in the same order, one per line. Ou
                 else {
                     status = L("Todas las IA en pausa: usando Google / Microsoft", "All AIs paused: using Google / Microsoft")
                     out += classic(c)
+                }
+            }
+            out
+        }
+
+    /**
+     * Para el modo automático: traduce con IA desde el principio y se detiene en cuanto todas las IA
+     * están en pausa. Devuelve solo lo que alcanzó a traducir (puede ser menos que [paragraphs]).
+     */
+    suspend fun translatePrefix(paragraphs: List<String>, tgt: String, classic: suspend (List<String>) -> List<String>): List<String> =
+        withContext(Dispatchers.IO) {
+            val out = ArrayList<String>()
+            for (c in chunks(paragraphs)) {
+                val r = translateChunk(c, tgt) ?: break
+                out += r.mapIndexed { i, t ->
+                    if (t.isNotBlank() || c[i].isBlank()) t
+                    else try { classic(listOf(c[i])).joinToString(" ").ifBlank { c[i] } }
+                        catch (e: CancellationException) { throw e } catch (e: Exception) { c[i] }
                 }
             }
             out

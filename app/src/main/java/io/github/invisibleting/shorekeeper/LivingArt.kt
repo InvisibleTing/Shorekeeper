@@ -32,12 +32,13 @@ import kotlin.math.sin
 
 /*
  * El fondo vivo: la imagen de siempre, separada en capas y movida punto por punto por la tarjeta gráfica.
- *  - fondo_capa: la imagen sin las mariposas · fondo_vuelo: solo las mariposas (se suman como luz)
+ *  - fondo_capa: la imagen sin las mariposas · fondo_vuelo: solo la silueta de cada mariposa (se suma como luz).
+ *    tools/prototipos/fondo/mariposas.py limpia las siluetas; la mariposa junto al ala grande se queda quieta en la capa.
  *  - fondo_zonas: qué se mueve y cuánto. Rojo = cercanía, verde = telas y listones, azul = cabello y velo.
  * Las capas y la vista previa salen de tools/prototipos/fondo. Necesita Android 13; en los anteriores se usa [MovingArt].
  */
 private const val ART_SHADER = """
-uniform float T; uniform float BLINK; uniform float2 S;
+uniform float T; uniform float BLINK; uniform float2 S; uniform float K; uniform float2 O;
 uniform shader A; uniform shader M; uniform shader F;
 vec3 ART(vec2 p){ return A.eval(p).rgb; }
 vec3 MASK(vec2 p){ return M.eval(p*0.5).rgb; }
@@ -53,10 +54,11 @@ vec3 moth(vec2 p,vec2 c,float r,float ax,float ph,float sp,float go){
   float t=T*sp;
   vec2 at=c+go*vec2(sin(t*.41+ph)+.45*sin(t*.93+ph*2.),.8*sin(t*.53+ph*1.7)+.35*sin(t*1.21+ph));
   vec2 v=p-at; if(dot(v,v)>r*r*1.3) return vec3(0.);
-  float beat=sin(t*7.+ph+1.2*sin(t*.7+ph));
-  v=turn(v,-ax-.16*sin(t*.41+ph+1.)); v.x/=.66+.34*beat; v.y-=2.5*beat;   // aleteo: las alas se cierran sobre el cuerpo
+  float beat=sin(t*6.+ph+1.2*sin(t*.7+ph));
+  // aleteo: las alas se acercan al cuerpo sin cerrarse del todo (antes llegaban a un tercio y parecían pétalos)
+  v=turn(v,-ax-.10*sin(t*.41+ph+1.)); v.x/=.81+.19*beat; v.y-=1.2*beat;
   float e=length(v)/r; if(e>1.) return vec3(0.);
-  return FLY(c+turn(v,ax))*(1.05+.25*beat)*(1.-ss(.85,1.,e));
+  return FLY(c+turn(v,ax))*(1.+.18*beat)*(1.-ss(.85,1.,e));
 }
 
 vec3 scene(vec2 p){
@@ -101,14 +103,22 @@ vec3 scene(vec2 p){
   c+=vec3(.25,.42,.75)*ss(.18,.65,ray)*exp(-length(rp)/620.)*.62;
   // destello que recorre las telas y el cabello con el viento
   c*=1.+(k.b+k.g)*.16*(gust-.9);
-  c+=moth(p,vec2(588.,410.),84.,.30,0.,1.0,26.)+moth(p,vec2(699.,622.),82.,.10,1.7,.9,24.)+moth(p,vec2(492.,240.),66.,-.05,3.1,1.1,7.)
+  c+=moth(p,vec2(588.,410.),84.,.30,0.,1.0,26.)+moth(p,vec2(699.,622.),82.,.10,1.7,.9,24.)
     +moth(p,vec2(256.,216.),46.,.45,.6,1.2,34.)+moth(p,vec2(178.,886.),58.,.15,2.2,.95,22.)+moth(p,vec2(711.,927.),34.,.1,4.,1.1,18.)+moth(p,vec2(36.,478.),34.,-.3,5.,1.1,16.);
   return c;
 }
 
 half4 main(float2 px){
-  float k=max(S.x/760.,S.y/1024.); vec2 p=vec2((px.x-S.x*.5)/k+380.,px.y/k);
-  return half4(half3(clamp(scene(p),0.,1.)),1.);
+  // K = escala de la imagen y O = su esquina, según la distancia elegida (ver artFrame). Arriba y abajo de la imagen
+  // se ve su reflejo, más oscuro: el cielo sigue hacia arriba y el agua refleja hacia abajo.
+  vec2 p=(px-O)/K;
+  float up=max(-p.y,0.), down=max(p.y-1024.,0.);
+  if(up>0.) p.y=-p.y;
+  else if(down>0.){ p.y=2048.-p.y; p.x+=(2.+down*.03)*sin(down*.11-T*1.6)+1.5*sin(down*.043+p.x*.02+T*.9); }   // el reflejo ondula
+  vec3 c=scene(p);
+  c=mix(c,vec3(.025,.04,.12),ss(0.,380.,up)*.72);
+  c=mix(c,vec3(.03,.06,.15),ss(0.,420.,down)*.7);
+  return half4(half3(clamp(c,0.,1.)),1.);
 }
 """
 
@@ -161,7 +171,9 @@ private fun ShaderArt(modifier: Modifier) {
     val paint = remember(sh) { Paint().apply { this.shader = sh } }
     Canvas(modifier) {
         val t = clock
+        val f = artFrame(size.width, size.height, Prefs.artDistance)
         sh.setFloatUniform("T", t % 3600f); sh.setFloatUniform("BLINK", blinkAt(t)); sh.setFloatUniform("S", size.width, size.height)
+        sh.setFloatUniform("K", f[0]); sh.setFloatUniform("O", f[1], f[2])
         paint.shader = sh
         drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint) }
     }

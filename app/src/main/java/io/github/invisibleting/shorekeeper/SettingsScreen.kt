@@ -172,6 +172,10 @@ private fun Appearance() {
     if (Prefs.artBackground) {
         Text(L("Intensidad del fondo", "Background strength"), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.1f..1f)
+        Text(L("Distancia del fondo", "Background distance"), style = MaterialTheme.typography.labelLarge)
+        Slider(Prefs.artDistance, { Prefs.setArtDistance(it) }, valueRange = 0f..1f)
+        Text(L("A la izquierda se ve de cerca; a la derecha, lejos y casi completo, como la imagen original.", "Left: close up. Right: far away and almost whole, like the original picture."),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SwitchRow(L("Fondo en movimiento", "Moving background"), Live.move,
             L("Ella respira y parpadea; el viento mueve su cabello y las telas, y las mariposas vuelan. Gasta algo más de batería y se detiene con el ahorro de batería.",
                 "She breathes and blinks; hair and water sway. Uses a bit more battery and stops in battery saver.")) { Live.putMove(it) }
@@ -212,7 +216,7 @@ private fun TranslationSettings() {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Gap(12)
     TranslatorPicker()
-    if (Prefs.translator == "ai") AiProvidersSection()
+    if (Prefs.translator == "ai" || (Prefs.translator == "auto" && "ai" in Prefs.autoEngines)) AiProvidersSection()
 }
 
 @Composable

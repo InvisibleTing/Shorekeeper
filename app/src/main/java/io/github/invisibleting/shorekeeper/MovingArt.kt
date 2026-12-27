@@ -95,11 +95,10 @@ internal object ArtMesh {
         wave(2f, water, 0f, 1.2f) { x, _ -> x * 0.05f }
         part({ 0.035f * sin(TAU * it / 8f) }, zone(500f, 120f, 270f, 190f, 0.2f), { x, _ -> x - 575f }, { _, y -> (y - 210f) * 0.6f })
         // Mariposas: x, y, radios, fase y aleteos en 8 segundos
-        for (b in listOf(floatArrayOf(585f, 412f, 72f, 60f, 0f, 11f), floatArrayOf(695f, 622f, 70f, 70f, 1.7f, 9f), floatArrayOf(493f, 243f, 58f, 62f, 3.1f, 12f),
-            floatArrayOf(257f, 218f, 42f, 36f, 0.6f, 13f), floatArrayOf(182f, 884f, 50f, 48f, 2.2f, 10f), floatArrayOf(711f, 928f, 30f, 28f, 4f, 12f),
+        for (b in listOf(floatArrayOf(585f, 412f, 72f, 60f, 0f, 11f), floatArrayOf(695f, 622f, 70f, 70f, 1.7f, 9f), floatArrayOf(257f, 218f, 42f, 36f, 0.6f, 13f), floatArrayOf(182f, 884f, 50f, 48f, 2.2f, 10f), floatArrayOf(711f, 928f, 30f, 28f, 4f, 12f),
             floatArrayOf(36f, 482f, 28f, 30f, 5f, 11f))) {
             val z = zone(b[0], b[1], b[2] * 1.3f, b[3] * 1.3f, 0.15f)
-            part({ 0.5f + 0.5f * sin(TAU * it * b[5] / 8f + b[4]) }, z, { x, _ -> -(x - b[0]) * 0.33f }, { _, y -> (y - b[1]) * 0.06f })
+            part({ 0.5f + 0.5f * sin(TAU * it * b[5] / 8f + b[4]) }, z, { x, _ -> -(x - b[0]) * 0.22f }, { _, y -> (y - b[1]) * 0.06f })
             part({ sin(TAU * it / 4f + b[4]) }, z, { _, _ -> 0f }, { _, _ -> 2.5f })
         }
         // Parpadeo: los párpados se acercan en la dirección del ojo, que está inclinado.
@@ -130,6 +129,54 @@ internal object ArtMesh {
     }
 }
 
+/**
+ * Dónde va la imagen (760 × 1024) en una pantalla de [w] × [h]: escala, x e y de su esquina.
+ * [dist] 0 = llena la pantalla (de cerca); 1 = se ve casi todo el ancho, como la imagen original,
+ * y lo que sobra arriba y abajo se llena con su reflejo ([drawArtBands]).
+ */
+internal fun artFrame(w: Float, h: Float, dist: Float): FloatArray {
+    val fill = max(w / IW, h / IH)
+    val far = min(fill, w / (IW * 0.92f))
+    val k = fill + (far - fill) * dist.coerceIn(0f, 1f)
+    val oy = max(0f, h - IH * k) * 0.32f
+    return floatArrayOf(k, (w - IW * k) / 2f, oy)
+}
+
+private val topShade = Paint().apply {
+    shader = android.graphics.LinearGradient(0f, 0f, 0f, -380f, 0x00060A1F, 0xB8060A1F.toInt(), android.graphics.Shader.TileMode.CLAMP)
+}
+private val bottomShade = Paint().apply {
+    shader = android.graphics.LinearGradient(0f, IH, 0f, IH + 420f, 0x00080F26, 0x9E080F26.toInt(), android.graphics.Shader.TileMode.CLAMP)
+}
+
+/** El reflejo de la imagen arriba y abajo (ya con la escala de la imagen aplicada). Solo hace falta si sobra pantalla. */
+internal fun drawArtBands(c: android.graphics.Canvas, img: Bitmap, paint: Paint) {
+    c.save(); c.scale(1f, -1f); c.drawBitmap(img, 0f, 0f, paint); c.restore()
+    c.save(); c.translate(0f, 2 * IH); c.scale(1f, -1f); c.drawBitmap(img, 0f, 0f, paint); c.restore()
+    c.drawRect(0f, -IH, IW, 0f, topShade)
+    c.drawRect(0f, IH, IW, 2 * IH, bottomShade)
+}
+
+/** La imagen quieta, con la misma distancia que el fondo en movimiento. */
+@Composable
+fun StillArt(modifier: Modifier) {
+    val ctx = LocalContext.current
+    val image by produceState<Bitmap?>(null) { value = withContext(Dispatchers.Default) { ArtMesh.image(ctx) } }
+    val img = image ?: return
+    val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG) }
+    Canvas(modifier) {
+        val f = artFrame(size.width, size.height, Prefs.artDistance)
+        drawIntoCanvas {
+            val c = it.nativeCanvas
+            c.save(); c.clipRect(0f, 0f, size.width, size.height)
+            c.translate(f[1], f[2]); c.scale(f[0], f[0])
+            if (f[2] > 0f) drawArtBands(c, img, paint)
+            c.drawBitmap(img, 0f, 0f, paint)
+            c.restore()
+        }
+    }
+}
+
 /** La imagen de fondo moviéndose, a 30 cuadros por segundo. Se detiene con el ahorro de batería. */
 @Composable
 fun MovingArt(modifier: Modifier) {
@@ -151,13 +198,14 @@ fun MovingArt(modifier: Modifier) {
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG) }
     Canvas(modifier) {
         ArtMesh.at(clock, verts)
-        val k = max(size.width / IW, size.height / IH)
+        val f = artFrame(size.width, size.height, Prefs.artDistance)
         drawIntoCanvas {
             val c = it.nativeCanvas
             c.save()
             c.clipRect(0f, 0f, size.width, size.height)
-            c.translate((size.width - IW * k) / 2f, 0f)
-            c.scale(k, k)
+            c.translate(f[1], f[2])
+            c.scale(f[0], f[0])
+            if (f[2] > 0f) drawArtBands(c, img, paint)
             c.drawBitmapMesh(img, NX, NY, verts, 0, null, 0, paint)
             c.restore()
         }

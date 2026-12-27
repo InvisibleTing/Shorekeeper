@@ -304,8 +304,9 @@ class Progress(val task: Task) {
         }
         // Por qué tarda
         if (translating) {
-            if (ai && AiTranslator.status.isNotBlank()) sb.append("\n🤖 ").append(AiTranslator.status)
+            if (ai && !Translator.autoOnWeb() && AiTranslator.status.isNotBlank()) sb.append("\n🤖 ").append(AiTranslator.status)
             if (ai && now - AiTranslator.lastSwitchAt < 30_000) sb.append("\n⇄ ").append(L("Cambio de IA — ", "AI switched — ")).append(AiTranslator.lastSwitch)
+            if (now - Translator.autoNoteAt < 30_000) sb.append("\n⇄ ").append(Translator.autoNote)
             val w = Translator.waitSeconds()
             if (w > 0) sb.append("\n⏳ ").append(L("Google limitó las traducciones por ir muy rápido; reanuda en $w s",
                 "Google is rate-limiting translations; resuming in $w s"))
@@ -505,7 +506,7 @@ object Exporter {
             val results = arrayOfNulls<Chapter>(range.size)
             val failed = mutableListOf<String>()
             val pr = Progress(t)
-            pr.ai = engine == "ai" && AiTranslator.active().isNotEmpty()
+            pr.ai = (engine == "ai" || (engine == "auto" && "ai" in Prefs.autoEngines)) && AiTranslator.active().isNotEmpty()
             t.render = { pr.render() }
             val srcName = Sources.get(n.sourceId)?.name ?: n.sourceId
 

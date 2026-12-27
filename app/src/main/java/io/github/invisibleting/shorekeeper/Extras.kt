@@ -295,16 +295,19 @@ private fun profileMetal(ctx: Context, name: String, black: Boolean): Bitmap {
         p.color = ink; c.drawText(text, x, yy, p)
     }
     val cx = w / 2f
-    // mariposa en relieve
-    c.save(); c.translate(cx, 330f)
+    // mariposa en relieve, debajo del nombre de la app (antes el nombre quedaba encima de las alas)
     val bp = butterflyAndroid(125f)
+    val bb = android.graphics.RectF().also { bp.computeBounds(it, true) }
+    val wingTop = 178f; val wingBottom = 560f
+    val fit = minOf(1f, (wingBottom - wingTop) / bb.height().coerceAtLeast(1f))
+    c.save(); c.translate(cx - bb.centerX() * fit, wingTop - bb.top * fit); c.scale(fit, fit)
     c.translate(0f, 3f); c.drawPath(bp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = light })
     c.translate(0f, -3f)
     c.drawPath(bp, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = LinearGradient(-200f, -180f, 200f, 150f, if (black) intArrayOf(0xFF8FB8FF.toInt(), 0xFF3A5BAF.toInt()) else intArrayOf(0xFF5A6476.toInt(), 0xFF2A2F3A.toInt()), null, Shader.TileMode.CLAMP)
     })
     c.restore()
-    engrave("Shorekeeper", cx, 200f, 54f, script)
+    engrave("Shorekeeper", cx, 136f, 54f, script)
     engrave(name.ifBlank { L("Lector", "Reader") }, cx, 690f, if (name.length > 14) 84f else 108f, script)
     engrave(L("LECTOR DE SHOREKEEPER", "SHOREKEEPER READER"), cx, 760f, 28f, sans, 0.3f)
     engrave(L("Leyendo desde ", "Reading since ") + Stats.since, cx, 812f, 34f, serif)
