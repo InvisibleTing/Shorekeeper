@@ -116,7 +116,11 @@ fun LiveLayer(dark: Boolean) {
     val time = produceState(0f) {
         val start = withFrameNanos { it }
         // 30 cuadros por segundo bastan para mariposas lentas; entre uno y otro se duerme.
-        while (true) { if (!ArtPace.hold) withFrameNanos { value = (it - start) / 1_000_000_000f }; kotlinx.coroutines.delay(ArtPace.step - 3) }
+        var last = start
+        while (true) {
+            if (!ArtPace.hold) withFrameNanos { value += ((it - last) / 1_000_000_000f).coerceAtMost(0.1f) * Prefs.artSpeed; last = it }
+            kotlinx.coroutines.delay((ArtPace.step - 3).coerceAtLeast(20))
+        }
     }
     val colors = listOf(Color(0xFFB9D8FF), Color(0xFFCBB8FF), Color(0xFF9FE6FF))
     Canvas(Modifier.fillMaxSize().graphicsLayer { }) {

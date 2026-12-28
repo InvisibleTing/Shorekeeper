@@ -54,6 +54,8 @@ data class LibNovel(
     val origin: String = "",
     /** Dirección del archivo EPUB, PDF o TXT del que se importó. */
     val file: String = "",
+    /** Grupo de partes puesto a mano; "-" = no juntarla con otras. Vacío = automático (ver [Parts]). */
+    val group: String = "",
 ) {
     val unread: Int get() = (total - readCount).coerceAtLeast(0)
 }
@@ -198,7 +200,7 @@ object Library {
         .put("status", n.status).put("lib", n.inLibrary).put("cat", n.category).put("added", n.addedAt)
         .put("lastAt", n.lastReadAt).put("lastCh", n.lastChapter).put("lastPos", n.lastPos)
         .put("total", n.total).put("read", n.readCount).put("dl", n.downloaded).put("new", n.newCount)
-        .put("checked", n.checkedAt).put("origin", n.origin).put("file", n.file)
+        .put("checked", n.checkedAt).put("origin", n.origin).put("file", n.file).put("grp", n.group)
 
     private fun fromJson(o: JSONObject) = LibNovel(
         key = o.getString("key"), sourceId = o.getString("src"), path = o.getString("path"),
@@ -207,7 +209,7 @@ object Library {
         inLibrary = o.optBoolean("lib"), category = o.optString("cat"), addedAt = o.optLong("added"),
         lastReadAt = o.optLong("lastAt"), lastChapter = o.optInt("lastCh", -1), lastPos = o.optInt("lastPos"),
         total = o.optInt("total"), readCount = o.optInt("read"), downloaded = o.optInt("dl"),
-        newCount = o.optInt("new"), checkedAt = o.optLong("checked"), origin = o.optString("origin"), file = o.optString("file"),
+        newCount = o.optInt("new"), checkedAt = o.optLong("checked"), origin = o.optString("origin"), file = o.optString("file"), group = o.optString("grp"),
     )
 
     fun dir(key: String) = File(root, key).apply { mkdirs() }

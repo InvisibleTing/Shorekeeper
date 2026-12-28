@@ -145,7 +145,8 @@ fun Cover(url: String?, title: String, modifier: Modifier = Modifier, corner: In
             title, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 14.dp), maxLines = 4, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleSmall.copy(fontFamily = Garamond), textAlign = TextAlign.Center, color = Color(0xFFEFF5FF),
         )
-        if (!url.isNullOrBlank() && !url.startsWith("sk:")) {
+        // Las hojas blancas de «sin portada» que ponen algunos sitios se cambian por la de Shorekeeper.
+        if (!url.isNullOrBlank() && !url.startsWith("sk:") && !CoverCare.isBlank(url)) {
             AsyncImage(
                 model = ImageRequest.Builder(ctx).data(url).crossfade(true).addHeader("User-Agent", Http.UA).build(),
                 contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),

@@ -186,10 +186,32 @@ fun BrowserScreen(start: String) {
             (web.parent as? android.view.ViewGroup)?.removeView(web)
             (web.context as? android.content.MutableContextWrapper)?.baseContext = ctx.applicationContext
             // Solo se destruye si ya no está en el historial (cerraste el navegador).
-            if (Nav.stack.none { it is Screen.Browser && it.url == start }) BrowserKeep.drop(start)
+            if (Nav.stack.none { it is Screen.Browser && it.url == start }) { BrowserKeep.drop(start); CoverPick.target = null; CoverPick.found = null }
         }
     }
     BackHandler(enabled = canBack) { web.goBack() }
+    // Eligiendo portada: mantener pulsada una imagen la propone.
+    val picking = CoverPick.target != null
+    DisposableEffect(web, picking) {
+        if (picking) {
+            var x = 0f; var y = 0f
+            @SuppressLint("ClickableViewAccessibility")
+            fun listen() { web.setOnTouchListener { _, e -> x = e.x; y = e.y; false } }
+            listen()
+            web.setOnLongClickListener {
+                val hit = web.hitTestResult; val page = web.url.orEmpty()
+                val direct = hit.extra?.takeIf { hit.type == WebView.HitTestResult.IMAGE_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE }
+                web.evaluateJavascript(CoverPick.js(x, y)) { r ->
+                    val l = try { val a = org.json.JSONArray(org.json.JSONTokener(r).nextValue() as String); (0 until a.length()).map { a.getString(it) } } catch (e: Exception) { emptyList() }
+                    val all = (l + listOfNotNull(direct?.takeIf { it.startsWith("http") || it.startsWith("data:image") })).distinct()
+                    if (all.isEmpty()) toast(ctx, L("Ahí no hay una imagen", "No image there")) else { Haptics.tick(ctx); CoverPick.found = all to page }
+                }
+                true
+            }
+        }
+        onDispose { web.setOnTouchListener(null); web.setOnLongClickListener(null) }
+    }
+    if (picking) CoverConfirmDialog()
 
     // Subir un archivo (por ejemplo, el DOCX a Google Traductor → Documentos).
     val filePicker = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -236,7 +258,7 @@ fun BrowserScreen(start: String) {
     val path = try { java.net.URI(url).path.orEmpty() } catch (_: Exception) { "" }
     val onGoogle = host.startsWith("translate.google")
     // Géneros, listas, búsquedas y páginas de cuenta no son novelas: ahí no se ofrece recopilar.
-    val looksNovel = path.trim('/').isNotEmpty() && !onGoogle && !NOT_NOVEL.containsMatchIn(path)
+    val looksNovel = !picking && path.trim('/').isNotEmpty() && !onGoogle && !NOT_NOVEL.containsMatchIn(path)
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -248,6 +270,7 @@ fun BrowserScreen(start: String) {
                         keyboardActions = KeyboardActions(onGo = {
                             val t = typed.trim()
                             web.loadUrl(if (t.startsWith("http")) t else if (t.contains('.') && !t.contains(' ')) "https://$t"
+                                else if (picking) CoverPick.url(t)
                                 else "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode("$t site:$host", "UTF-8"))
                             editing = false
                         }))
@@ -296,6 +319,8 @@ fun BrowserScreen(start: String) {
                     if (collecting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(L("Sí", "Yes"))
                 }
             }
+            if (picking) Text(L("Mantén pulsada la portada que quieras usar", "Long-press the cover you want to use"), Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(20)
+                .padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.titleSmall)
             ManualTranslate.pending?.let { j ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(20)
                     .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -311,7 +336,7 @@ fun BrowserScreen(start: String) {
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.runtime.key(web) { AndroidView({ (web.parent as? android.view.ViewGroup)?.removeView(web); web }, Modifier.weight(1f).fillMaxWidth()) }
         }
-        if (!onGoogle) ExtendedFloatingActionButton(
+        if (!onGoogle && !picking) ExtendedFloatingActionButton(
             onClick = {
                 Haptics.tick(ctx)
                 Http.importBrowserCookies(url)
@@ -524,7 +549,7 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { st.url.value = u; st.canBack.value = view.canGoBack() }
         override fun onPageFinished(view: WebView, u: String) {
             try { java.net.URI(u).host?.removePrefix("www.")?.let { Recents.addSite(it) } } catch (_: Exception) { }
-            if (Prefs.getString("browserTr", "1") == "1" && !u.contains("translate.google")) translatePage(view, st)
+            if (CoverPick.target == null && Prefs.getString("browserTr", "1") == "1" && !u.contains("translate.google")) translatePage(view, st)
         }
     }
     webChromeClient = object : WebChromeClient() {

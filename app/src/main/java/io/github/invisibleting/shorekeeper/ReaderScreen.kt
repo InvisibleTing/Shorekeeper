@@ -142,6 +142,9 @@ private val paperGrain: ImageBitmap by lazy {
     bmp.asImageBitmap()
 }
 
+/** El desplazamiento automático sigue encendido al pasar a la siguiente parte. */
+private var carryAuto = false
+
 @Composable
 fun readTheme(): ReadTheme = READ_THEMES.firstOrNull { it.id == Prefs.readerTheme } ?: READ_THEMES[0]
 
@@ -164,7 +167,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
     var sheet by remember { mutableStateOf("") }        // "", "ajustes", "capitulos", "voz"
     var panelOpen by remember { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
-    var auto by remember { mutableStateOf(false) }      // desplazamiento automático
+    var auto by remember { mutableStateOf(carryAuto.also { carryAuto = false }) }      // desplazamiento automático
     val list = rememberLazyListState()
     val theme = readTheme()
 
@@ -293,6 +296,14 @@ fun ReaderScreen(key: String, startIndex: Int) {
         if (Speech.active && Speech.novelKey == key) Speech.chapterSkip(i - Speech.chapter) else index = i
     }
 
+    /** Al acabar la última página de una parte se sigue con la siguiente. */
+    val nextPart = remember(key, Library.novels.size) { Parts.next(key) }
+    fun goNextPart(p: LibNovel) {
+        if (Speech.active && Speech.novelKey == key) Speech.stop()
+        Library.setRead(key, listOf(index), true)
+        if (Nav.top is Screen.Reader) Nav.stack[Nav.stack.lastIndex] = Screen.Reader(p.key, p.lastChapter.coerceAtLeast(0))
+    }
+
     fun startSpeech(fromPara: Int) {
         if (shown.isEmpty()) return
         auto = false
@@ -316,6 +327,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
             else if (now - endAt > 3_000_000_000L) {       // fin del capítulo: un respiro y sigue con el siguiente
                 endAt = 0L
                 if (index < chapters.size - 1) goChapter(index + 1)
+                else if (nextPart != null) { carryAuto = true; goNextPart(nextPart); break }
                 else { auto = false; toast(ctx, L("Fin: no hay más capítulos", "The end: no more chapters")) }
             }
         }
@@ -408,6 +420,8 @@ fun ReaderScreen(key: String, startIndex: Int) {
                         Gap(12)
                         if (index < chapters.size - 1) Button(onClick = { goChapter(index + 1) }) {
                             Text(L("Siguiente: ", "Next: ") + chapters[index + 1].name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else if (nextPart != null) Button(onClick = { goNextPart(nextPart) }) {
+                            Text(L("Siguiente parte: ", "Next part: ") + nextPart.title, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                         } else Text(L("Último capítulo disponible", "Last available chapter"), color = theme.fg)
                         if (index > 0) TextButton(onClick = { goChapter(index - 1) }) { Text(L("Capítulo anterior", "Previous chapter"), color = theme.fg.copy(alpha = 0.75f)) }
                     }

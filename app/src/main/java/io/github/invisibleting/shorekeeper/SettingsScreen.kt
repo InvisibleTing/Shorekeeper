@@ -179,6 +179,10 @@ private fun Appearance() {
         SwitchRow(L("Fondo en movimiento", "Moving background"), Live.move,
             L("Ella respira y parpadea; el viento mueve su cabello y las telas, y las mariposas vuelan. Gasta algo más de batería y se detiene con el ahorro de batería.",
                 "She breathes and blinks; hair and water sway. Uses a bit more battery and stops in battery saver.")) { Live.putMove(it) }
+        if (Live.move) {
+            Text(L("Velocidad del movimiento", "Motion speed"), style = MaterialTheme.typography.labelLarge)
+            Slider(Prefs.artSpeed, { Prefs.setArtSpeed(it) }, valueRange = 0.5f..2.5f)
+        }
     }
     SwitchRow(L("Cristal líquido", "Liquid glass"), Live.liquid,
         if (android.os.Build.VERSION.SDK_INT >= 33) L("Los paneles difuminan y deforman el fondo como un vidrio real", "Panels blur and bend the background like real glass")

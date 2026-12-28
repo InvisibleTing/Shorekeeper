@@ -108,6 +108,12 @@ fun LibraryScreen() {
     var foldersOpen by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf("") }
     var pasting by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf<String?>(null) }        // grupo de partes abierto
+    var grouping by remember { mutableStateOf(false) }
+    var covers by remember { mutableStateOf(false) }
+    if (covers) PoorCoversDialog { covers = false }
+    // Mide las portadas y mejora solas las que se puede.
+    LaunchedEffect(Library.novels.size) { withContext(Dispatchers.IO) { CoverCare.tend() } }
     var folderSel by kept("bib-folderSel") { mutableStateOf("") }               // carpeta elegida ("" = ninguna)
     var foldersVer by remember { mutableStateOf(0) }               // sube cuando cambian las carpetas
     var removingFolder by remember { mutableStateOf<LibFolders.Folder?>(null) }
@@ -251,7 +257,9 @@ fun LibraryScreen() {
     val heroH = (LocalConfiguration.current.screenHeightDp * 0.42f).dp
     val heroPx = with(density) { heroH.toPx() }
     // Al bajar, la portada se desvanece y el fondo se atenúa (efecto parallax).
-    val recent = all.sortedByDescending { maxOf(it.lastReadAt, it.addedAt) }.take(8)
+    val groups = Parts.entries(all)
+    val entries = Parts.entries(list)
+    val recent = groups.map { it.face }.sortedByDescending { maxOf(it.lastReadAt, it.addedAt) }.take(8)
     val chipColors = FilterChipDefaults.filterChipColors(containerColor = glassColor())
 
     Box(Modifier.fillMaxSize()) {
@@ -266,7 +274,7 @@ fun LibraryScreen() {
                     Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             PageTitle(L("Biblioteca", "Library"), onArt = Prefs.artBackground)
-                            Strapline(L("${all.size} novelas", "${all.size} novels"), Modifier.padding(start = 4.dp))
+                            Strapline(L("${groups.size} novelas", "${groups.size} novels"), Modifier.padding(start = 4.dp))
                         }
                       Row(Modifier.glass(24), verticalAlignment = Alignment.CenterVertically) {
                         DayNightButton()
@@ -290,6 +298,7 @@ fun LibraryScreen() {
                         }
                         HorizontalDivider()
                         if (all.isNotEmpty()) DropdownMenuItem(text = { Text(L("Seleccionar novelas", "Select novels")) }, onClick = { menu = false; picked = emptySet() })
+                        DropdownMenuItem(text = { Text(L("Portadas por mejorar", "Covers to improve")) }, onClick = { menu = false; covers = true })
                         DropdownMenuItem(text = { Text(L("Pegar texto para leer o escuchar", "Paste text to read or listen")) }, onClick = {
                             menu = false; pasting = true
                         })
@@ -376,10 +385,10 @@ fun LibraryScreen() {
             } else {
                 if (recent.isNotEmpty() && filter == "all" && query.isBlank() && category.isEmpty() && folderSel.isEmpty())
                     item(span = { GridItemSpan(maxLineSpan) }, key = "carrusel") { RecentCarousel(recent) }
-                if (all.size >= 8 && filter == "all" && query.isBlank() && category.isEmpty() && folderSel.isEmpty())
+                if (groups.size >= 8 && filter == "all" && query.isBlank() && category.isEmpty() && folderSel.isEmpty())
                     item(span = { GridItemSpan(maxLineSpan) }, key = "estante") {
                         CurvedShelf(L("Recién añadidas", "Recently added"), L("A tu colección", "To your collection"),
-                            all.sortedByDescending { it.addedAt }.take(12))
+                            groups.map { it.face }.sortedByDescending { it.addedAt }.take(12))
                     }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "todas") {
                     Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -387,7 +396,12 @@ fun LibraryScreen() {
                         Text(openFolder?.let { L("Carpeta ", "Folder ") + it.label } ?: L("Todas tus novelas", "All your novels"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                     }
                 }
-                items(list, key = { it.key }) { n ->
+                items(entries, key = { it.key }) { e ->
+                    if (!e.single) { GroupTile(e, picked, Modifier.animateItem()) {
+                        val keys = e.parts.map { it.key }.toSet()
+                        picked?.let { s -> Haptics.tick(ctx); picked = if (s.containsAll(keys)) s - keys else s + keys } ?: run { opened = e.key }
+                    }; return@items }
+                    val n = e.parts[0]
                     val sel = picked
                     fun toggle() { Haptics.tick(ctx); picked = picked.orEmpty().let { if (n.key in it) it - n.key else it + n.key } }
                     Column(Modifier.animateItem().clip(RoundedCornerShape(12.dp)).combinedClickable(
@@ -413,9 +427,11 @@ fun LibraryScreen() {
             SelectBar(sel.size, list.isNotEmpty() && list.all { it.key in sel }, Modifier.align(Alignment.BottomCenter)
                 .navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = if (Speech.active) 160.dp else 94.dp),
                 onAll = { picked = if (list.all { it.key in sel }) emptySet() else sel + list.map { it.key } },
-                onRemove = { dropPicked = true }, onDelete = { killPicked = true }, onClose = { picked = null })
+                onGroup = { grouping = true }, onRemove = { dropPicked = true }, onDelete = { killPicked = true }, onClose = { picked = null })
         }
     }
+    opened?.let { id -> Parts.entries(all).firstOrNull { it.key == id && !it.single }?.let { e -> GroupDialog(e) { opened = null } } }
+    if (grouping) GroupNameDialog(picked.orEmpty(), { grouping = false }) { grouping = false; picked = null }
     val sel = picked?.toList().orEmpty()
     if (dropPicked && sel.isNotEmpty()) AlertDialog(
         onDismissRequest = { dropPicked = false },
@@ -591,6 +607,8 @@ private fun RecentCarousel(items: List<LibNovel>) {
 fun NovelOptionsDialog(n: LibNovel, onSelectMany: (() -> Unit)? = null, onDismiss: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf(false) }
+    if (search) { CoverSearchDialog(n) { search = false; onDismiss() }; return }
     if (forever) { DeleteForeverFlow(listOf(n.key)) { forever = false; onDismiss() }; return }
     val ctx = LocalContext.current
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -615,6 +633,7 @@ fun NovelOptionsDialog(n: LibNovel, onSelectMany: (() -> Unit)? = null, onDismis
                     }
                     Gap()
                 }
+                TextButton(onClick = { search = true }) { Text(L("Buscar una portada mejor en internet", "Find a better cover online")) }
                 TextButton(onClick = { coverPicker.launch("image/*") }) { Text(L("Cambiar portada por una imagen tuya", "Change cover to your own image")) }
                 TextButton(onClick = { Library.update(n.key) { it.copy(cover = "sk:shorekeeper") }; onDismiss() }) {
                     Text(L("Usar la portada de Shorekeeper", "Use the Shorekeeper cover"))
@@ -628,6 +647,7 @@ fun NovelOptionsDialog(n: LibNovel, onSelectMany: (() -> Unit)? = null, onDismis
                 if (n.downloaded > 0) TextButton(onClick = { Library.deleteDownloads(n.key); onDismiss() }) {
                     Text(if (n.sourceId == "local") L("Borrar traducciones guardadas", "Clear saved translations") else L("Borrar capítulos y traducciones guardadas", "Clear saved chapters and translations"))
                 }
+                if (n.group == "-") TextButton(onClick = { Library.update(n.key) { it.copy(group = "") }; onDismiss() }) { Text(L("Volver a juntar con sus otras partes", "Join with its other parts again")) }
                 if (onSelectMany != null) TextButton(onClick = onSelectMany) { Text(L("Seleccionar varias novelas", "Select several novels")) }
                 TextButton(onClick = { confirmDelete = true }) {
                     Text(if (n.sourceId == "local") L("Quitar de la app (no borra el archivo)", "Remove from the app (keeps the file)")
@@ -667,7 +687,7 @@ private fun SelectMark(on: Boolean, modifier: Modifier) {
 
 /** Barra de abajo mientras se seleccionan novelas. */
 @Composable
-private fun SelectBar(count: Int, everything: Boolean, modifier: Modifier, onAll: () -> Unit, onRemove: () -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
+private fun SelectBar(count: Int, everything: Boolean, modifier: Modifier, onAll: () -> Unit, onGroup: () -> Unit, onRemove: () -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surface.copy(alpha = 0.96f)).border(1.dp, c.primary.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
         .clickable(interactionSource = null, indication = null) { }.padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -675,6 +695,7 @@ private fun SelectBar(count: Int, everything: Boolean, modifier: Modifier, onAll
             IconButton(onClick = onClose) { Icon(Icons.Default.Clear, L("Cancelar la selección", "Cancel selection")) }
             Text(when (count) { 0 -> L("Toca las novelas", "Tap the novels"); 1 -> L("1 seleccionada", "1 selected"); else -> L("$count seleccionadas", "$count selected") },
                 Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            if (count > 1) TextButton(onClick = onGroup) { Text(L("Agrupar", "Group")) }
             TextButton(onClick = onAll) { Text(if (everything) L("Ninguna", "None") else L("Todas", "All")) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -753,4 +774,75 @@ private fun CurvedShelf(title: String, strap: String, items: List<LibNovel>) {
             }
         }
     }
+}
+
+/** Varias partes de una novela en un solo sitio: la portada delante y las demás asomando detrás. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupTile(e: ShelfEntry, picked: Set<String>?, modifier: Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val on = picked != null && e.parts.all { it.key in picked }
+    val cover = CoverCare.best(e.parts)
+    Column(modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onClick)) {
+        Box(Modifier.then(if (picked != null && !on) Modifier.graphicsLayer { alpha = 0.55f } else Modifier)) {
+            for (i in 2 downTo 1) if (e.parts.size > i) Box(Modifier.matchParentSize().padding(start = (i * 5).dp, bottom = (i * 5).dp).clip(RoundedCornerShape(10.dp))
+                .background(c.primaryContainer).border(1.dp, Color.White.copy(alpha = 0.45f - 0.12f * i), RoundedCornerShape(10.dp)))
+            Cover(cover, e.title, Modifier.fillMaxWidth().padding(top = 10.dp, end = 10.dp).border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(10.dp)))
+            if (picked != null) SelectMark(on, Modifier.align(Alignment.TopEnd).padding(6.dp))
+            Row(Modifier.padding(start = 5.dp, top = 15.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Badge(L("${e.parts.size} partes", "${e.parts.size} parts"))
+                e.parts.sumOf { it.newCount }.let { if (it > 0) Badge("+$it", c.secondary, c.onSecondary) }
+            }
+        }
+        Text(e.title, Modifier.padding(top = 4.dp).fillMaxWidth().glass(8).padding(horizontal = 6.dp, vertical = 3.dp),
+            maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Las partes de una novela, con su avance. */
+@Composable
+private fun GroupDialog(e: ShelfEntry, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var options by remember { mutableStateOf<LibNovel?>(null) }
+    options?.let { n -> NovelOptionsDialog(n) { options = null }; return }
+    fun read(n: LibNovel) { onDismiss(); Nav.go(Screen.Reader(n.key, n.lastChapter.coerceAtLeast(0))) }
+    // Si la última que leíste ya está terminada, se sigue con la que viene.
+    val at = e.latest.let { n -> if (n.total > 0 && n.unread == 0) Parts.next(n.key) ?: n else n }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                for ((i, n) in e.parts.withIndex()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onDismiss(); Nav.openNovel(n.sourceId, n.path, n.title, n.cover) }
+                    .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Cover(n.cover, n.title, Modifier.width(42.dp), corner = 6, label = false)
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(L("Parte ${i + 1}", "Part ${i + 1}") + n.title.removePrefix(e.title).trim().let { if (it.isNotEmpty() && it != n.title) " · $it" else "" },
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                        Text(when { n.total > 0 && n.unread == 0 -> L("Terminada", "Finished"); n.lastChapter >= 0 -> L("Capítulo ${n.lastChapter + 1} de ${n.total}", "Chapter ${n.lastChapter + 1} of ${n.total}")
+                            else -> L("Sin empezar · ${n.total} capítulos", "Not started · ${n.total} chapters") }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { options = n }) { Icon(Icons.Default.MoreVert, L("Opciones de esta parte", "Options for this part")) }
+                }
+            }
+        },
+        confirmButton = { if (Library.chapters(at.key).isNotEmpty()) Button(onClick = { read(at) }) { Text(if (e.parts.any { it.lastChapter >= 0 }) L("Continuar", "Continue") else L("Empezar", "Start")) } },
+        dismissButton = { TextButton(onClick = { Parts.separate(e.parts.map { it.key }); onDismiss(); toast(ctx, L("Partes separadas", "Parts separated")) }) { Text(L("Separar", "Separate")) } },
+    )
+}
+
+@Composable
+private fun GroupNameDialog(keys: Set<String>, onDismiss: () -> Unit, onDone: () -> Unit) {
+    var name by remember { mutableStateOf(keys.mapNotNull { Library.novels[it] }.minByOrNull { it.title.length }?.let { Parts.split(it.title).first }.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(L("Agrupar ${keys.size} novelas", "Group ${keys.size} novels")) },
+        text = { Column {
+            Text(L("Se verán como una sola y al terminar una seguirá la otra, en orden de título.", "They'll show as one, and when one ends the next follows, in title order."), style = MaterialTheme.typography.bodyMedium)
+            Gap(8)
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(L("Nombre", "Name")) })
+        } },
+        confirmButton = { Button(enabled = name.isNotBlank(), onClick = { Parts.join(keys, name); onDone() }) { Text(L("Agrupar", "Group")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancelar", "Cancel")) } },
+    )
 }

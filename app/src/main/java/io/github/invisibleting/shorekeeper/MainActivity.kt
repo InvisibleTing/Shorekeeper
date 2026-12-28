@@ -102,6 +102,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Algunos teléfonos (Xiaomi, POCO…) dejan las apps nuevas a 60 cuadros aunque la pantalla llegue a 120: se pide la más rápida.
+        try {
+            @Suppress("DEPRECATION") val d = windowManager.defaultDisplay; val m = d.mode
+            d.supportedModes.filter { it.physicalWidth == m.physicalWidth && it.physicalHeight == m.physicalHeight }.maxByOrNull { it.refreshRate }
+                ?.let { b -> window.attributes = window.attributes.apply { preferredDisplayModeId = b.modeId } }
+        } catch (e: Exception) { ErrorLog.note("Pantalla", e.message ?: "") }
         // La animación solo sale al abrir desde el ícono (no al girar la pantalla ni al volver de una notificación).
         val fromLauncher = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN &&
             intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true
@@ -361,7 +367,7 @@ fun Home() {
             byHand.set(false)
             // Termina al llegar a medio píxel. Antes seguía «moviéndose» sin que se viera un par de segundos,
             // y el primer toque en la pantalla solo servía para frenarla.
-            pager.animateScrollToPage(Nav.tab, animationSpec = Fluid.spring(0.42f, 0.95f, 1f))
+            pager.animateScrollToPage(Nav.tab, animationSpec = Fluid.spring(0.36f, 0.95f, 1f))
         }
     }
     LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { ArtPace.scrolling = it } }

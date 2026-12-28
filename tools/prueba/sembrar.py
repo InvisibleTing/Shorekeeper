@@ -18,6 +18,17 @@ for c in range(30):
     json.dump(t,open(f'{d}/ch/{sha(p)}.json','w')); json.dump({'v':2,**t},open(f"{d}/tr/{sha('es|'+p)}.json",'w'))
 json.dump(chs,open(d+'/chapters.json','w'))
 nov.append({**nov[0],'key':k,'src':'prueba','path':'web','title':'Novela de internet','total':30,'read':0,'dl':30})
+# Una novela en tres partes: la 1 va por el final (capítulo corto), la 2 tiene la mejor portada y la 3 la trae en blanco
+import zlib,struct
+def png(p,w,h,f):
+    raw=b''.join(b'\0'+b''.join(bytes(f(x,y)) for x in range(w)) for y in range(h)); c=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
+    open(p,'wb').write(b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress(raw))+c(b'IEND',b''))
+mar=lambda w,h: (lambda x,y:(20+60*y//h,60+120*x//w,150+90*y//h) if (x*6//w+y*8//h)%2 else (230*x//w,150,90+140*y//h))
+png(out+'/files/p1.png',150,200,mar(150,200)); png(out+'/files/p2.png',450,640,mar(450,640)); png(out+'/files/p3.png',300,420,lambda x,y:(246,246,246) if 120<y<200 and 80<x<220 else (250,250,250))
+F='file:///data/data/io.github.invisibleting.shorekeeper/files/'
+for i,(r,c) in enumerate((('(1-8)','p1.png'),('(9-16)','p2.png'),('(17-24)','p3.png'))):
+    n=nov[4+i]; n.update(title='Mascotas del mar '+r,cover=F+c)
+    if i==0: n.update(lastCh=7,lastAt=1765000000000); json.dump({'p':['Ya casi amanece.','Fin de la primera parte.']},open(f"{out}/files/novels/{n['key']}/ch/{sha('local:txt:7')}.json",'w'))
 json.dump({'novels':nov,'history':[nov[0]['key']]},open(out+'/files/library.json','w'))
 open(out+'/shared_prefs/shorekeeper.xml','w').write('''<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map><boolean name="guideSeen" value="true" /><boolean name="splash" value="false" /><boolean name="autoUpdate" value="false" /><string name="language">es</string>

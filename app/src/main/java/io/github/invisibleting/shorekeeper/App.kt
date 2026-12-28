@@ -98,6 +98,7 @@ object Prefs {
         autoEngines = sp.getString("autoEngines", "google,edge,ai")!!.split(',').filter { it.isNotBlank() }.toSet().ifEmpty { setOf("google", "edge", "ai") }
         autoStart = sp.getString("autoStart", "web")!!
         artDistance = sp.getFloat("artDistance", 0.6f)
+        artSpeed = sp.getFloat("artSpeed", 1.35f)
         parallel = sp.getInt("parallel", 3)
         libraryColumns = sp.getInt("libraryColumns", 3)
         librarySort = sp.getString("librarySort", "lastRead")!!
@@ -168,6 +169,8 @@ object Prefs {
     var autoStart by mutableStateOf("web"); private set
     /** Qué tan lejos se ve el fondo: 0 = como antes (llena la pantalla), 1 = se ve casi completo. */
     var artDistance by mutableStateOf(0.6f); private set
+    /** Velocidad del fondo en movimiento (1 = la original). */
+    var artSpeed by mutableStateOf(1.35f); private set
     var parallel by mutableStateOf(3); private set
     var libraryColumns by mutableStateOf(3); private set
     var librarySort by mutableStateOf("lastRead"); private set
@@ -216,6 +219,7 @@ object Prefs {
     @JvmName("putPhoneBackup") fun setPhoneBackup(v: Boolean) { phoneBackup = v; put("phoneBackup", v) }
     @JvmName("putAutoEngines") fun setAutoEngines(v: Set<String>) { if (v.isEmpty()) return; autoEngines = v; put("autoEngines", v.joinToString(",")); Translator.resetAuto() }
     @JvmName("putAutoStart") fun setAutoStart(v: String) { autoStart = v; put("autoStart", v); Translator.resetAuto() }
+    @JvmName("putArtSpeed") fun setArtSpeed(v: Float) { artSpeed = v; put("artSpeed", v) }
     @JvmName("putArtDistance") fun setArtDistance(v: Float) { artDistance = v; put("artDistance", v) }
     @JvmName("putParallel") fun setParallel(v: Int) { parallel = v; put("parallel", v) }
     @JvmName("putLibraryColumns") fun setLibraryColumns(v: Int) { libraryColumns = v; put("libraryColumns", v) }

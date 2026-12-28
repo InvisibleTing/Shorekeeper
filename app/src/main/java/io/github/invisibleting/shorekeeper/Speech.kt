@@ -355,7 +355,21 @@ object Speech {
             status = L("Fin del capítulo: lectura detenida", "End of chapter: stopped")
             return false
         }
-        if (!Prefs.ttsContinue || chapter + 1 >= Library.chapters(novelKey).size) return false
+        if (!Prefs.ttsContinue) return false
+        if (chapter + 1 >= Library.chapters(novelKey).size) {
+            // Se acabó esta parte: si tienes la siguiente, la voz sigue con ella (y la pantalla también).
+            val p = withContext(Dispatchers.IO) { Parts.next(novelKey) } ?: return false
+            val old = novelKey; val at = p.lastChapter.coerceAtLeast(0)
+            loadChapter(p, at, null, 0)
+            novelKey = p.key; novelTitle = p.title
+            Prefs.setString("lastListen", p.key); Prefs.setString("lastListenAt", System.currentTimeMillis().toString())
+            for (i in Nav.stack.indices) when (val s = Nav.stack[i]) {
+                is Screen.Player -> if (s.key == old) Nav.stack[i] = Screen.Player(p.key)
+                is Screen.Reader -> if (s.key == old) Nav.stack[i] = Screen.Reader(p.key, at)
+                else -> {}
+            }
+            return true
+        }
         loadChapter(n, chapter + 1, null, 0)
         return true
     }

@@ -165,9 +165,6 @@ private object ArtLayers {
     } catch (e: Throwable) { ErrorLog.record("Fondo vivo", e); null }
 }
 
-/** Segundos desde que se abrió la app: el fondo sigue donde iba al cambiar de pantalla. */
-private val artStart = System.nanoTime()
-
 private fun blinkAt(t: Float): Float {
     val s = t % 13f
     for (t0 in floatArrayOf(2.6f, 6.9f, 7.35f, 11.8f)) { val q = (s - t0) / 0.30f; if (q > 0f && q < 1f) return sin(PI.toFloat() * q) }
@@ -180,24 +177,35 @@ private fun blinkAt(t: Float): Float {
  * Si aun así el teléfono no llega, baja un escalón (y no vuelve a subir hasta reabrir la app).
  */
 internal object ArtPace {
-    private val detail = floatArrayOf(1.35f, 1.05f, 0.8f)      // puntos por cada punto de la imagen
-    private val wait = longArrayOf(25, 33, 42)                 // milisegundos entre cuadros
+    private val detail = floatArrayOf(1.35f, 1.2f, 1.0f, 0.8f)     // puntos por cada punto de la imagen
+    private val wait = longArrayOf(16, 25, 33, 42)                 // milisegundos entre cuadros
     var level by mutableStateOf(0); private set
     /** Mientras se desliza entre pestañas el fondo espera: la pantalla queda libre para seguir al dedo. */
     var scrolling by mutableStateOf(false)
     /** Mientras la animación de entrada lo tapa tampoco se dibuja. */
     var covered by mutableStateOf(false)
     val hold: Boolean get() = scrolling || covered
-    private var slow = 0
+    private var slow = 0; private var good = 0; private var ups = 0
 
     val step: Long get() = wait[level]
     fun shrink(k: Float) = (k / detail[level]).coerceAtLeast(1f)
 
     /** [gap] = nanosegundos que tardó el siguiente cuadro después de dibujar el fondo. */
     fun drew(gap: Long) {
-        if (level == detail.lastIndex) return
-        slow = (slow + if (gap > 24_000_000L) 2 else -1).coerceAtLeast(0)
-        if (slow > 40) { slow = 0; level++; ErrorLog.note("Fondo vivo", "nivel $level") }
+        if (gap > 24_000_000L) { slow += 2; good = 0 } else { slow = (slow - 1).coerceAtLeast(0); good++ }
+        if (slow > 40 && level < detail.lastIndex) { slow = 0; level++; ErrorLog.note("Fondo vivo", "nivel $level") }
+        // Un tirón al abrir la app no debe dejarlo lento para siempre: si va sobrado, vuelve a subir (dos veces como mucho).
+        else if (good > 400 && level > 0 && ups < 2) { good = 0; slow = 0; ups++; level-- }
+    }
+
+    // El reloj del fondo: avanza según la velocidad elegida y no salta al pausarse.
+    private var last = 0L
+    var time = 0f; private set
+    fun tick(): Float {
+        val now = System.nanoTime()
+        if (last != 0L) time += ((now - last) / 1e9f).coerceAtMost(0.1f) * Prefs.artSpeed
+        last = now
+        return time
     }
 }
 
@@ -213,7 +221,7 @@ private fun ShaderArt(modifier: Modifier) {
     val shader by produceState<RuntimeShader?>(null) { value = withContext(Dispatchers.Default) { ArtLayers.shader(ctx) }; if (value == null) failed = true }
     if (failed) { MovingArt(modifier); return }
     val sh = shader ?: return
-    var clock by remember { mutableFloatStateOf((System.nanoTime() - artStart) / 1e9f) }
+    var clock by remember { mutableFloatStateOf(ArtPace.time) }
     var saving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -222,11 +230,11 @@ private fun ShaderArt(modifier: Modifier) {
     LaunchedEffect(saving) {
         // Entre cuadro y cuadro se duerme: antes despertaba a la pantalla 120 veces por segundo aunque no hubiera nada que dibujar.
         if (!saving) while (true) {
-            if (!ArtPace.hold) {
-                val a = withFrameNanos { clock = (System.nanoTime() - artStart) / 1e9f; it }
-                ArtPace.drew(withFrameNanos { it } - a)
-            }
-            delay((ArtPace.step - 14).coerceAtLeast(8))
+            if (ArtPace.hold) { delay(40); continue }
+            val a = withFrameNanos { clock = ArtPace.tick(); it }
+            ArtPace.drew(withFrameNanos { if (it - a > 12_000_000L) clock = ArtPace.tick(); it } - a)      // en pantallas de 60 se dibuja en los dos
+            // En el primer nivel no duerme: 60 cuadros por segundo en pantallas de 120.
+            if (ArtPace.level > 0) delay((ArtPace.step - 14).coerceAtLeast(8))
         }
     }
     val paint = remember(sh) { Paint().apply { this.shader = sh } }
