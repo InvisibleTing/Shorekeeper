@@ -82,6 +82,8 @@ fun SettingsHome() {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(kept("aju-inicio") { androidx.compose.foundation.ScrollState(0) })) {
         PageTitle(L("Ajustes", "Settings"), Modifier.padding(start = 16.dp, top = 4.dp, bottom = 6.dp))
+      SettingsSearch()
+      if (SettingsIndex.query.isBlank()) {
       ProfileSummary()
       Gap(10)
       Column(Modifier.padding(horizontal = 10.dp).glass()) {
@@ -108,6 +110,7 @@ fun SettingsHome() {
             Nav.go(Screen.Settings("acerca")) }
       }
         Glass(Modifier.padding(10.dp)) {
+            LockSettings()
             SwitchRow(L("Mostrar opciones avanzadas", "Show advanced options"), Prefs.advanced,
                 L("Para usuarios que quieren ajustar todo", "For users who want to tweak everything")) { Prefs.setAdvanced(it) }
             Gap()
@@ -116,6 +119,7 @@ fun SettingsHome() {
             }
             Gap(24)
         }
+      }
     }
 }
 
@@ -410,6 +414,7 @@ private fun LibrarySettings() {
         OutlinedButton(enabled = busy.isEmpty(), onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }) { Text(L("Restaurar", "Restore")) }
     }
     if (busy.isNotEmpty()) Text(busy, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    AutoBackupSettings()
     if (confirmClean) AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = { confirmClean = false },
         title = { Text(L("¿Borrar esos datos?", "Clear that data?")) },
         text = { Text(L("Se borran los capítulos guardados y el progreso de las novelas de internet que abriste pero no añadiste a tu biblioteca. No se puede deshacer.",

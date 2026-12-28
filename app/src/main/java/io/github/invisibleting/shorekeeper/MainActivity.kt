@@ -99,6 +99,7 @@ object VolumeKeys {
 }
 
 class MainActivity : ComponentActivity() {
+    private var opened = false      // ya se mostró la app en esta ventana
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -116,15 +117,22 @@ class MainActivity : ComponentActivity() {
             Nav.go(Screen.Player(Speech.novelKey))
         if (savedInstanceState == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) openReader(intent)
         setContent {
-            AppTheme { WarmLight { GlassScope { Root(showSplash = fromLauncher && Prefs.splash, sharedUrl = shared) } } }
+            AppTheme { WarmLight { GlassScope {
+                // Bloqueada, no se dibuja nada de la app (tampoco ventanas abiertas). Al abrirla sigue donde estaba.
+                if (AppLock.locked) LockScreen() else {
+                    val first = remember { !opened }
+                    androidx.compose.runtime.SideEffect { opened = true }
+                    Root(showSplash = first && fromLauncher && Prefs.splash, sharedUrl = if (first) shared else null)
+                }
+            } } }
         }
     }
 
     /** Al salir de la app se escribe ya lo pendiente (progreso de lectura, biblioteca). */
-    override fun onStart() { super.onStart(); Live.back() }
+    override fun onStart() { super.onStart(); Live.back(); AppLock.back(this); AppLock.shade(this); AutoBackup.check(applicationContext) }
     override fun onStop() {
         super.onStop()
-        Live.left()
+        Live.left(); AppLock.left()
         Work.scope.launch { Library.flushNow() }
     }
 

@@ -15,33 +15,36 @@ import java.util.zip.ZipOutputStream
  */
 object Backup {
     private const val MARK = "shorekeeper-copia.json"
-    private val SKIP = setOf("aiProviders", "folderSeen", "importFolderSeen", "importFolders", "coverRepair", "originFill1", "lastVersionSeen")
+    private val SKIP = setOf("aiProviders", "folderSeen", "importFolderSeen", "importFolders", "coverRepair", "originFill1", "lastVersionSeen", "bloqueo", "copiaAuto", "copiaCarpeta", "copiaFecha", "copiaLista", "copiaError")
 
     /** Devuelve el nombre del archivo creado. */
     fun create(ctx: Context): String {
-        Library.flushDirty(); Library.flushNow()
         val name = "Copia Shorekeeper ${java.time.LocalDate.now()}.zip"
-        saveToDownloads(ctx, name, "application/zip", "Copias") { out ->
-            val z = ZipOutputStream(out)
-            fun add(n: String, b: ByteArray) { z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() }
-            add(MARK, JSONObject().put("v", 1).put("app", Updater.currentName(ctx)).toString().toByteArray())
-            for (f in listOf("library.json", "reglas.json")) File(ctx.filesDir, f).takeIf { it.exists() }?.let { add(f, it.readBytes()) }
-            val prefs = JSONObject()
-            for ((k, v) in ctx.getSharedPreferences("shorekeeper", Context.MODE_PRIVATE).all) {
-                if (k in SKIP || v == null) continue
-                val t = when (v) { is String -> "s"; is Boolean -> "b"; is Int -> "i"; is Float -> "f"; is Long -> "l"; else -> continue }
-                prefs.put(k, JSONObject().put("t", t).put("v", v.toString()))
-            }
-            add("ajustes.json", prefs.toString().toByteArray())
-            for (n in Library.novels.values.toList()) {
-                val d = Library.dir(n.key)
-                d.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.forEach { add("novels/${n.key}/${it.name}", it.readBytes()) }
-                if (n.sourceId == "local") File(d, "ch").listFiles()?.forEach { add("novels/${n.key}/ch/${it.name}", it.readBytes()) }
-            }
-            ReadLook.dir(ctx).listFiles()?.forEach { add("temas/${it.name}", it.readBytes()) }
-            z.finish(); z.flush()
-        }
+        saveToDownloads(ctx, name, "application/zip", "Copias") { write(ctx, it) }
         return name
+    }
+
+    /** Escribe la copia completa en [out]. */
+    fun write(ctx: Context, out: java.io.OutputStream) {
+        Library.flushDirty(); Library.flushNow()
+        val z = ZipOutputStream(out)
+        fun add(n: String, b: ByteArray) { z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() }
+        add(MARK, JSONObject().put("v", 1).put("app", Updater.currentName(ctx)).toString().toByteArray())
+        for (f in listOf("library.json", "reglas.json")) File(ctx.filesDir, f).takeIf { it.exists() }?.let { add(f, it.readBytes()) }
+        val prefs = JSONObject()
+        for ((k, v) in ctx.getSharedPreferences("shorekeeper", Context.MODE_PRIVATE).all) {
+            if (k in SKIP || v == null) continue
+            val t = when (v) { is String -> "s"; is Boolean -> "b"; is Int -> "i"; is Float -> "f"; is Long -> "l"; else -> continue }
+            prefs.put(k, JSONObject().put("t", t).put("v", v.toString()))
+        }
+        add("ajustes.json", prefs.toString().toByteArray())
+        for (n in Library.novels.values.toList()) {
+            val d = Library.dir(n.key)
+            d.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.forEach { add("novels/${n.key}/${it.name}", it.readBytes()) }
+            if (n.sourceId == "local") File(d, "ch").listFiles()?.forEach { add("novels/${n.key}/ch/${it.name}", it.readBytes()) }
+        }
+        ReadLook.dir(ctx).listFiles()?.forEach { add("temas/${it.name}", it.readBytes()) }
+        z.finish(); z.flush()
     }
 
     private val SAFE = Regex("(library|reglas|ajustes)\\.json|temas/[A-Za-z0-9_]+\\.jpg|novels/[0-9a-f]{24}/(ch/)?[A-Za-z0-9_.-]+")
