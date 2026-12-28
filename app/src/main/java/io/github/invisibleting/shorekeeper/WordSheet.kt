@@ -87,7 +87,7 @@ object Dictionary {
 /** Lo que se abre al mantener pulsada una palabra en el lector. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WordSheet(word: String, onRead: () -> Unit, onName: () -> Unit, onCopy: () -> Unit, onDismiss: () -> Unit) {
+fun WordSheet(word: String, onRead: () -> Unit, onName: () -> Unit, onSelect: () -> Unit, onCopy: () -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var entry by remember(word) { mutableStateOf<Dictionary.Entry?>(null) }
     var state by remember(word) { mutableStateOf("") }          // "", "no", o el error
@@ -107,6 +107,7 @@ fun WordSheet(word: String, onRead: () -> Unit, onName: () -> Unit, onCopy: () -
                 Button(onClick = onRead, Modifier.weight(1f)) { Text(L("Escuchar desde aquí", "Listen from here"), maxLines = 1) }
                 OutlinedButton(onClick = onCopy) { Text(L("Copiar", "Copy")) }
             }
+            TextButton(onClick = onSelect, Modifier.fillMaxWidth()) { Text(L("Elegir un trozo de texto", "Choose some text")) }
             if (word.isNotBlank()) {
                 Gap(12)
                 Text(word, style = MaterialTheme.typography.headlineSmall)

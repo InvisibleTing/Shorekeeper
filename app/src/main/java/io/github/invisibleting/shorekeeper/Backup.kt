@@ -38,12 +38,13 @@ object Backup {
                 d.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.forEach { add("novels/${n.key}/${it.name}", it.readBytes()) }
                 if (n.sourceId == "local") File(d, "ch").listFiles()?.forEach { add("novels/${n.key}/ch/${it.name}", it.readBytes()) }
             }
+            ReadLook.dir(ctx).listFiles()?.forEach { add("temas/${it.name}", it.readBytes()) }
             z.finish(); z.flush()
         }
         return name
     }
 
-    private val SAFE = Regex("(library|reglas|ajustes)\\.json|novels/[0-9a-f]{24}/(ch/)?[A-Za-z0-9_.-]+")
+    private val SAFE = Regex("(library|reglas|ajustes)\\.json|temas/[A-Za-z0-9_]+\\.jpg|novels/[0-9a-f]{24}/(ch/)?[A-Za-z0-9_.-]+")
 
     /** Reemplaza la biblioteca y los ajustes por los de la copia. Devuelve cuántas novelas hay ahora. */
     fun restore(ctx: Context, uri: Uri): Int {
@@ -66,6 +67,7 @@ object Backup {
             JSONObject(lib.readText()).getJSONArray("novels")      // si está dañada, falla antes de tocar nada
             Library.flushNow()
             File(tmp, "novels").takeIf { it.exists() }?.copyRecursively(File(ctx.filesDir, "novels"), true)
+            File(tmp, "temas").takeIf { it.exists() }?.copyRecursively(ReadLook.dir(ctx), true)
             for (n in listOf("library.json", "reglas.json")) File(tmp, n).takeIf { it.exists() }?.copyTo(File(ctx.filesDir, n), true)
             File(tmp, "ajustes.json").takeIf { it.exists() }?.let { f ->
                 val o = JSONObject(f.readText())

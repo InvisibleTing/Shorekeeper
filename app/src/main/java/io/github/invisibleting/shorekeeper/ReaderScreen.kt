@@ -117,7 +117,9 @@ import java.util.Locale
 import kotlin.random.Random
 
 /** Temas de lectura: fondo, texto y acento (resaltado de la voz). */
-data class ReadTheme(val id: String, val name: String, val bg: Color, val fg: Color, val accent: Color)
+data class ReadTheme(val id: String, val name: String, val bg: Color, val fg: Color, val accent: Color,
+    /** Imagen de fondo (en la carpeta «temas») y cuánto se ve. Solo en los temas propios. */
+    val image: String = "", val shown: Float = 1f)
 
 val READ_THEMES = listOf(
     ReadTheme("noche", "Noche", Color(0xFF0D0C1F), Color(0xFFDAD7EC), Color(0xFF9DB8F5)),
@@ -147,7 +149,7 @@ private val paperGrain: ImageBitmap by lazy {
 private var carryAuto = false
 
 @Composable
-fun readTheme(): ReadTheme = READ_THEMES.firstOrNull { it.id == Prefs.readerTheme } ?: READ_THEMES[0]
+fun readTheme(): ReadTheme = (READ_THEMES + ReadLook.mine).firstOrNull { it.id == Prefs.readerTheme } ?: READ_THEMES[0]
 
 @OptIn(ExperimentalMaterial3Api::class, kotlinx.coroutines.FlowPreview::class)
 @Composable
@@ -190,6 +192,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
     val chapterTitle = names.fix(chapters[index].name)
     var word by remember { mutableStateOf<Triple<String, Int, String>?>(null) }     // palabra tocada, su párrafo y el texto del párrafo
     var fixing by remember { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf<Int?>(null) }       // párrafo desde el que se elige texto
     var edgeInfo by remember { mutableStateOf("") }
     val layouts = remember { HashMap<Int, androidx.compose.ui.text.TextLayoutResult>() }
 
@@ -207,6 +210,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
         onDispose { life.removeObserver(o); stop() }
     }
 
+    KeepTurn()
     // Pantalla encendida, brillo y pantalla completa.
     DisposableEffect(Prefs.keepScreenOn, auto) {
         view.keepScreenOn = Prefs.keepScreenOn || auto
@@ -374,16 +378,37 @@ fun ReaderScreen(key: String, startIndex: Int) {
             toast(ctx, L("Toca el centro para cambiar la velocidad o detenerlo", "Tap the center to change the speed or stop"))
         }
     }
+    fun marked(): Boolean { Marks.ver; val at = list.firstVisibleItemIndex; val path = chapters[index].path; return Marks.of(key).any { it.path == path && it.pos == at } }
+    fun flipMark() {
+        Haptics.tick(ctx)
+        val at = list.firstVisibleItemIndex
+        val on = Marks.flip(key, chapters[index].path, at, shown.drop((at - 1).coerceAtLeast(0)).firstOrNull { !it.startsWith(IMG) }.orEmpty())
+        toast(ctx, if (on) L("Marcador puesto. Los ves en la lista de capítulos.", "Bookmark added. Find it in the chapter list.") else L("Marcador quitado", "Bookmark removed"))
+    }
     // Los gestos se escuchan una sola vez; así usan siempre lo que hay ahora en pantalla.
     val nowBars = androidx.compose.runtime.rememberUpdatedState(bars)
     val act = androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { a ->
         when (a) {
             "nextCh" -> if (index < chapters.size - 1) goChapter(index + 1) else nextPart?.let { goNextPart(it) }
             "prevCh" -> goChapter(index - 1)
-            "voice" -> if (speechHere) Speech.toggle() else startSpeech((list.firstVisibleItemIndex - 1).coerceAtLeast(0))
+            "voice" -> if (bars && speechHere) panelOpen = true else if (speechHere) Speech.toggle() else startSpeech((list.firstVisibleItemIndex - 1).coerceAtLeast(0))
             "auto" -> flipAuto()
             "tr" -> flipTranslation()
             "day" -> flipDay()
+            // Botones de la barra
+            "prev" -> goChapter(index - 1)
+            "next" -> goChapter(index + 1)
+            "caps" -> sheet = "capitulos"
+            "settings" -> sheet = "ajustes"
+            "search" -> sheet = "buscar"
+            "info" -> sheet = "info"
+            "names" -> fixing = ""
+            "mark" -> flipMark()
+            "turn" -> {
+                val wide = view.width > view.height
+                ReadLook.putTurn(if (ReadLook.turn != "auto") "auto" else if (wide) "horizontal" else "vertical")
+                toast(ctx, if (ReadLook.turn == "auto") L("La pantalla gira con el teléfono", "The screen rotates with the phone") else L("Pantalla fija: no girará al leer", "Screen locked: it won't rotate while reading"))
+            }
         }
     }
     fun readFrom(p: Int) { if (speechHere) Speech.fromParagraph(p) else startSpeech(p); toast(ctx, L("Leyendo desde aquí", "Reading from here")) }
@@ -402,9 +427,11 @@ fun ReaderScreen(key: String, startIndex: Int) {
         }
     }
 
-    val font = when (Prefs.fontFamily) { "sans" -> FontFamily.SansSerif; "mono" -> FontFamily.Monospace; else -> Serif }
+    val font = ReadLook.font(Prefs.fontFamily)
     val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
         color = theme.fg, fontFamily = font, fontSize = Prefs.fontSize.sp, lineHeight = Prefs.lineHeight.em,
+        fontWeight = if (ReadLook.bold) FontWeight.SemiBold else null, fontStyle = if (ReadLook.italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+        letterSpacing = if (ReadLook.spacing > 0f) ReadLook.spacing.em else 0.sp,
         textAlign = if (Prefs.justify) TextAlign.Justify else TextAlign.Start,
         textIndent = if (Prefs.indent) TextIndent(firstLine = 2.em) else null,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
@@ -415,7 +442,8 @@ fun ReaderScreen(key: String, startIndex: Int) {
       val rslot = LocalGlass.current
       if (rslot != null) androidx.compose.runtime.SideEffect { rslot.active = true }
       Box(Modifier.fillMaxSize().then(if (rslot != null) Modifier.layerBackdrop(rslot.layer) else Modifier).background(theme.bg)) {
-        if (Prefs.texture) Box(Modifier.fillMaxSize().background(ShaderBrush(ImageShader(paperGrain, TileMode.Repeated, TileMode.Repeated))))
+        ThemeImage(theme)
+        if (Prefs.texture && theme.image.isBlank()) Box(Modifier.fillMaxSize().background(ShaderBrush(ImageShader(paperGrain, TileMode.Repeated, TileMode.Repeated))))
 
         if (loading) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading(chapters[index].name) }
         else if (error.isNotBlank()) Column(Modifier.fillMaxSize().statusBarsPadding(), verticalArrangement = Arrangement.Center) {
@@ -442,7 +470,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
                     )
                 },
                 state = list,
-                contentPadding = PaddingValues(start = Prefs.margin.dp, end = Prefs.margin.dp, top = 40.dp, bottom = if (speechHere && panelOpen) 300.dp else 48.dp),
+                contentPadding = PaddingValues(start = Prefs.margin.dp, end = ReadLook.end.dp, top = ReadLook.top.dp, bottom = if (speechHere && panelOpen) 300.dp else ReadLook.bottom.dp),
             ) {
                 item {
                     Text(L("CAPÍTULO ${index + 1} DE ${chapters.size}", "CHAPTER ${index + 1} OF ${chapters.size}"), Modifier.padding(top = 22.dp),
@@ -509,21 +537,14 @@ fun ReaderScreen(key: String, startIndex: Int) {
                                     else MaterialTheme.typography.titleMedium)
                         Text(chapterTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Garamond))
                     }
-                    val at = list.firstVisibleItemIndex; val path = chapters[index].path
-                    val marked = remember(Marks.ver, at, path) { Marks.of(key).any { it.path == path && it.pos == at } }
-                    IconButton(enabled = !loading && shown.isNotEmpty(), onClick = {
-                        Haptics.tick(ctx)
-                        val on = Marks.flip(key, path, at, shown.drop((at - 1).coerceAtLeast(0)).firstOrNull { !it.startsWith(IMG) }.orEmpty())
-                        toast(ctx, if (on) L("Marcador puesto. Los ves en la lista de capítulos.", "Bookmark added. Find it in the chapter list.") else L("Marcador quitado", "Bookmark removed"))
-                    }) { Icon(painterResource(if (marked) R.drawable.ic_bookmark_on else R.drawable.ic_bookmark), L("Marcador", "Bookmark"), tint = if (marked) theme.accent else theme.fg) }
-                    TextButton(onClick = { flipTranslation() }) { Text(if (showTranslated) L("Original", "Original") else L("Traducir", "Translate"), color = theme.accent) }
+                    if ("mark" !in ReadLook.bar) IconButton(enabled = !loading && shown.isNotEmpty(), onClick = { act.value("mark") }) { BarIcon("mark", if (marked()) theme.accent else theme.fg, marked = marked()) }
+                    if ("tr" !in ReadLook.bar) TextButton(onClick = { flipTranslation() }) { Text(if (showTranslated) L("Original", "Original") else L("Traducir", "Translate"), color = theme.accent) }
                     Box {
                         IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, L("Más opciones", "More options")) }
                         androidx.compose.material3.DropdownMenu(more, { more = false }) {
                             @Composable fun entry(t: String, f: () -> Unit) = androidx.compose.material3.DropdownMenuItem({ Text(t) }, onClick = { more = false; f() })
-                            entry(L("Buscar en la novela", "Search in the novel")) { sheet = "buscar" }
-                            entry(L("Información del libro", "Book information")) { sheet = "info" }
-                            entry(L("Corregir nombres", "Fix names")) { fixing = "" }
+                            // Lo que ya está en la barra de abajo no se repite aquí.
+                            for (b in listOf("search", "info", "names", "caps", "voice", "auto", "day", "settings", "turn")) if (b !in ReadLook.bar) entry(ReadLook.label(b)) { act.value(b) }
                             val src = Sources.get(n.sourceId)
                             if (src != null && src.kind != "local") entry(L("Ver en Google Traductor", "Open in Google Translate")) { ManualTranslate.open(ctx, ManualTranslate.googleWebUrl(src.webUrl(chapters[index].path))) }
                         }
@@ -543,15 +564,10 @@ fun ReaderScreen(key: String, startIndex: Int) {
                     }
                     ChapterBar(list, theme.accent, theme.fg, "${index + 1}/${chapters.size}") { auto = false }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(enabled = index > 0, onClick = { goChapter(index - 1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, L("Anterior", "Previous")) }
-                        IconButton(onClick = { sheet = "capitulos" }) { Icon(Icons.AutoMirrored.Filled.List, L("Capítulos", "Chapters")) }
-                        IconButton(onClick = {
-                            if (speechHere) panelOpen = true else startSpeech((list.firstVisibleItemIndex - 1).coerceAtLeast(0))
-                        }) { Icon(painterResource(R.drawable.ic_n_headphones), L("Leer en voz alta", "Read aloud")) }
-                        IconButton(onClick = { flipAuto() }) { Icon(painterResource(R.drawable.ic_scroll), L("Desplazamiento automático", "Auto-scroll"), tint = if (auto) theme.accent else theme.fg) }
-                        IconButton(onClick = { flipDay() }) { Icon(painterResource(if (theme.bg.luminance() < 0.5f) R.drawable.ic_sun else R.drawable.ic_moon), L("Día / noche", "Day / night")) }
-                        IconButton(onClick = { sheet = "ajustes" }) { Icon(Icons.Default.Settings, L("Ajustes de lectura", "Reading settings")) }
-                        IconButton(enabled = index < chapters.size - 1, onClick = { goChapter(index + 1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, L("Siguiente", "Next")) }
+                        for (b in ReadLook.bar) IconButton(modifier = Modifier.weight(1f), enabled = when (b) { "prev" -> index > 0; "next" -> index < chapters.size - 1; "mark" -> !loading && shown.isNotEmpty(); else -> true }, onClick = { act.value(b) }) {
+                            val lit = b == "auto" && auto || b == "tr" && showTranslated || b == "turn" && ReadLook.turn != "auto" || b == "mark" && marked()
+                            BarIcon(b, if (lit) theme.accent else androidx.compose.material3.LocalContentColor.current, dark = theme.bg.luminance() < 0.5f, marked = lit)
+                        }
                     }
                 }
             }
@@ -570,8 +586,9 @@ fun ReaderScreen(key: String, startIndex: Int) {
     }
 
     word?.let { (w, p, text) ->
-        WordSheet(w, onRead = { word = null; readFrom(p) }, onName = { word = null; fixing = w }, onCopy = { word = null; copyText(ctx, "Shorekeeper", text) }) { word = null }
+        WordSheet(w, onRead = { word = null; readFrom(p) }, onName = { word = null; fixing = w }, onSelect = { word = null; picking = p }, onCopy = { word = null; copyText(ctx, "Shorekeeper", text) }) { word = null }
     }
+    picking?.let { p -> if (p in shown.indices) SelectSheet(shown, p) { picking = null } }
     fixing?.let { w ->
         val before = remember { Names.ver }
         NamesDialog(key, w, shown) { fixing = null; if (Names.ver != before) Speech.renamed(key) }
@@ -850,23 +867,10 @@ fun ReaderSettings() {
         Text(L("Ajustes de lectura", "Reading settings"), style = MaterialTheme.typography.titleLarge)
         Gap(12)
         Text(L("Tema", "Theme"), style = MaterialTheme.typography.labelLarge)
-        Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (t in READ_THEMES) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(46.dp).clip(CircleShape).background(t.bg)
-                        .border(if (Prefs.readerTheme == t.id) 3.dp else 1.dp, if (Prefs.readerTheme == t.id) t.accent else Color.Gray.copy(alpha = 0.4f), CircleShape)
-                        .clickable { Prefs.setReaderTheme(t.id) }, contentAlignment = Alignment.Center) {
-                        Text("Aa", color = t.fg, fontFamily = Serif)
-                    }
-                    Text(t.name, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
+        ThemeSettings()
         SwitchRow(L("Textura de papel", "Paper texture"), Prefs.texture) { Prefs.setTexture(it) }
         Text(L("Letra", "Font"), style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((id, label) in listOf("serif" to "Serif (Lora)", "sans" to "Sans", "mono" to "Mono")) FilterChip(Prefs.fontFamily == id, { Prefs.setFontFamily(id) }, { Text(label) })
-        }
+        LetterSettings()
         Gap()
         Text(L("Tamaño: ", "Size: ") + Prefs.fontSize.toInt(), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.fontSize, { Prefs.setFontSize(it) }, valueRange = 12f..34f)
@@ -874,8 +878,7 @@ fun ReaderSettings() {
         Slider(Prefs.lineHeight, { Prefs.setLineHeight(it) }, valueRange = 1.1f..2.4f)
         Text(L("Espacio entre párrafos", "Paragraph spacing"), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.paraSpacing, { Prefs.setParaSpacing(it) }, valueRange = 0f..1.6f)
-        Text(L("Márgenes: ", "Margins: ") + Prefs.margin.toInt(), style = MaterialTheme.typography.labelLarge)
-        Slider(Prefs.margin, { Prefs.setMargin(it) }, valueRange = 4f..48f)
+        MarginSettings()
         SwitchRow(L("Sangría al inicio del párrafo", "First-line indent"), Prefs.indent) { Prefs.setIndent(it) }
         SwitchRow(L("Texto justificado", "Justified text"), Prefs.justify) { Prefs.setJustify(it) }
         Gap(6)
@@ -886,6 +889,10 @@ fun ReaderSettings() {
             Slider(if (Prefs.brightness < 0f) 0.5f else Prefs.brightness, { Prefs.setBrightness(it) }, Modifier.weight(1f),
                 valueRange = 0.02f..1f, enabled = Prefs.brightness >= 0f)
         }
+        Gap(6)
+        TurnSettings()
+        Gap(6)
+        BarSettings()
         Gap(6)
         GestureSettings()
         Gap(6)
