@@ -25,10 +25,10 @@ x=open('semilla/shared_prefs/shorekeeper.xml').read().replace('<map>','<map><str
 P
 adb push semilla /data/local/tmp/semilla >/dev/null; U=$(adb shell stat -c %U $D | tr -d '\r')
 adb shell "cp -r /data/local/tmp/semilla/* $D/ && chown -R $U:$U $D/files $D/shared_prefs && chmod -R u+rwX,go-rwx $D/files $D/shared_prefs && restorecon -R $D"
-adb logcat -c; start 25; echo "reproductores en Inicio"; t Biblioteca 0 8; shot 01-biblioteca; for i in 1 2; do adb shell input swipe 360 1200 360 300 400; sleep 3; done; shot 02-avance; t Inicio 0 5
-t Leer 0 10; adb shell input tap 360 800; sleep 4; shot 03-barras; t Marcador 0 3; shot 04-marcado
-adb shell input tap 420 1410; sleep 4; shot 05-barra-mitad; t Marcador 0 3; t Capítulos 0 5; shot 06-capitulos; t "Invertir el orden" 0 4; shot 07-invertido; t "Invertir el orden" 0 3
-t "Nombre o número de capítulo" 0 2; adb shell input text llamada; sleep 3; shot 08-filtro; adb shell input keyevent BACK; sleep 2; python3 tools/prueba/tocar.py "Marcadores 2" 0; sleep 3; shot 09-marcadores
+adb logcat -c; start 25; echo "reproductores en Inicio"; t Biblioteca 0 8; shot 01-biblioteca; for i in 1 2 3; do adb shell input swipe 360 1200 360 300 400; sleep 3; done; shot 02-avance; t Inicio 0 5
+t Leer 0 10; adb shell input tap 360 800; sleep 4; shot 03-barras; t "Poner marcador" 0 3; shot 04-marcado
+adb shell input tap 420 1410; sleep 4; shot 05-barra-mitad; t "Poner marcador" 0 3; t Capítulos 0 5; shot 06-capitulos; t "Invertir el orden" 0 4; shot 07-invertido; t "Invertir el orden" 0 3
+t "Nombre o número de capítulo" 0 2; adb shell input text llamada; sleep 3; shot 08-filtro; python3 tools/prueba/tocar.py "Marcadores 2" 0; sleep 3; shot 09-marcadores
 t "Capítulo 1: La era del océano" 0 5; shot 10-en-marcador
 adb shell input tap 360 800; sleep 3; t "Más opciones" 0 3; shot 11-menu; t "Información del libro" 0 12; shot 12-info; back
 adb shell input tap 360 800; sleep 2; adb shell input tap 360 800; sleep 3; t "Más opciones" 0 3; t "Buscar en la novela" 0 4; t "Un nombre, una frase…" 0 1; adb shell input text "lin%syue"; adb shell input keyevent ENTER; sleep 12; shot 13-busqueda; t "Capítulo 17: La forma" 0 6; shot 14-resultado
