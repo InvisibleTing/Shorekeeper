@@ -293,7 +293,7 @@ fun Modifier.glass(corner: Int = 20, frost: Int = 9, tint: Color? = null): Modif
     if (slot != null && slot.active && Live.liquid && corner > 10 && android.os.Build.VERSION.SDK_INT >= 33) {
         val d = androidx.compose.ui.platform.LocalDensity.current
         val dark = isDark()
-        val fill = (tint ?: MaterialTheme.colorScheme.surface).copy(alpha = (if (dark) 0.42f else 0.5f) + (if (frost > 9) 0.1f else 0f))
+        val fill = (tint ?: MaterialTheme.colorScheme.surface).copy(alpha = (if (dark) (if (Prefs.artBackground && Live.fondo.bright) 0.70f else 0.42f) else 0.5f) + (if (frost > 9) 0.1f else 0f))
         val scale = 0.33f
         val blurPx = with(d) { frost.dp.toPx() } * scale
         val bandPx = with(d) { 20.dp.toPx() } * scale
@@ -334,7 +334,12 @@ fun GlassScope(content: @Composable () -> Unit) {
 
 /** Nombre de la pantalla en letra caligráfica. */
 @Composable
-fun PageTitle(text: String, modifier: Modifier = Modifier, onArt: Boolean = false) {
+fun PageTitle(text: String, modifier: Modifier = Modifier, onArt: Boolean = false, clear: Boolean = false) {
+    // Sobre un fondo claro sin oscurecer (Inicio de noche) el título va en tinta.
+    if (clear && isDark() && Prefs.artBackground && Live.fondo.bright) {
+        Text(text, modifier, style = SkType.Page.copy(shadow = androidx.compose.ui.graphics.Shadow(Color.White.copy(alpha = 0.7f), androidx.compose.ui.geometry.Offset.Zero, 14f)), color = Color(0xFF16233F), maxLines = 1)
+        return
+    }
     // Sobre un fondo de cielo oscuro el título va claro aun de día; sobre uno claro, según el tema.
     val pale = onArt && (isDark() || !Live.fondo.bright)
     val light = pale || isDark()

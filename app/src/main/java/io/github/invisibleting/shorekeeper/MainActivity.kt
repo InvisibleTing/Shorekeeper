@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
 
 /** Fondo con el arte de la app, tenue, detrás de las pantallas principales. */
 @Composable
-fun ArtBackground(progress: Float = 1f, night: Boolean = isDark()) {
+fun ArtBackground(progress: Float = 1f, night: Boolean = isDark(), veil: Float = 1f) {
     val bg = MaterialTheme.colorScheme.background
     val dens = androidx.compose.ui.platform.LocalDensity.current
     val slot = LocalGlass.current
@@ -176,10 +176,10 @@ fun ArtBackground(progress: Float = 1f, night: Boolean = isDark()) {
       Box(Modifier.fillMaxSize()
           .then(if (slot != null) Modifier.layerBackdrop(slot.layer) else Modifier)
           .background(bg)) {
-        if (Prefs.artBackground) ArtImage(progress, bg, dens.density, moving = false, night)
+        if (Prefs.artBackground) ArtImage(progress, bg, dens.density, moving = false, night, veil)
       }
       // Encima, la misma imagen en movimiento.
-      if (Prefs.artBackground && Live.move) Box(Modifier.fillMaxSize()) { ArtImage(progress, bg, dens.density, moving = true, night) }
+      if (Prefs.artBackground && Live.move) Box(Modifier.fillMaxSize()) { ArtImage(progress, bg, dens.density, moving = true, night, veil) }
       // Las mariposas van fuera de lo grabado: así el cristal no se recalcula en cada cuadro.
       if (Prefs.artBackground) {
           TiltListener()
@@ -190,7 +190,7 @@ fun ArtBackground(progress: Float = 1f, night: Boolean = isDark()) {
 
 /** La imagen con su intensidad y el degradado que ayuda a leer. */
 @Composable
-private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, density: Float, moving: Boolean, night: Boolean) {
+private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, density: Float, moving: Boolean, night: Boolean, veil: Float) {
     val p = progress.coerceIn(0f, 1f)
     val base = Prefs.artStrength * (if (isDark()) 1f else 0.8f)
     // Arriba de la Biblioteca el fondo se ve casi completo; al bajar se atenúa hasta la intensidad elegida.
@@ -211,11 +211,13 @@ private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, de
         val on = Modifier.fillMaxSize().background(bg).then(m)
         if (video) androidx.compose.runtime.key(Live.fondo.id) { if (moving) VideoArt(on) else VideoStill(on) } else if (moving) LivingArt(on) else StillArt(on)
     }
-    // Un fondo claro se tiñe de luz de luna por la noche: no deslumbra y se lee lo que va encima.
-    if (night && Live.fondo.bright) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-        fun c(r: Float, g: Float, b: Float) = androidx.compose.ui.graphics.Color(r, g, b)
-        drawRect(Brush.verticalGradient(0f to c(0.26f, 0.32f, 0.60f), 0.16f to c(0.44f, 0.54f, 0.88f), 0.6f to c(0.46f, 0.56f, 0.92f), 1f to c(0.32f, 0.40f, 0.74f)),
-            blendMode = androidx.compose.ui.graphics.BlendMode.Multiply)
+    // Un fondo claro conserva sus colores. En Inicio se ve tal cual; donde hay letras sueltas encima se baja la luz con
+    // negro neutro (sin teñir) para que se lean.
+    if (night && Live.fondo.bright) {
+        val v = veil.coerceIn(0f, 1f)
+        fun k(home: Float, rest: Float) = androidx.compose.ui.graphics.Color(0xFF08080B).copy(alpha = home + (rest - home) * v)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to k(0f, 0.60f), 0.5f to k(0f, 0.54f), 1f to k(0.30f, 0.66f))))
+        return
     }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
         0f to bg.copy(alpha = 0.10f * p),
@@ -331,7 +333,7 @@ fun Main() {
     // Íconos de la barra de estado: claros sobre el cielo de Inicio y Biblioteca, y según el tema del lector.
     val view = androidx.compose.ui.platform.LocalView.current
     val lightBar = when (Nav.top) {
-        is Screen.Home -> !isDark() && !(Prefs.artBackground && Nav.tab <= 1 && !Live.fondo.bright)
+        is Screen.Home -> if (isDark()) Nav.tab == 0 && Prefs.artBackground && Live.fondo.bright else !(Prefs.artBackground && Nav.tab <= 1 && !Live.fondo.bright)
         is Screen.Reader -> readTheme().bg.luminance() > 0.5f
         else -> !isDark()
     }
@@ -438,7 +440,7 @@ fun Home() {
 
 // Cada una lee la posición por su cuenta: así, al deslizar, se recalculan solo ellas y no todas las pantallas.
 @Composable
-private fun HomeArt() { ArtBackground(Nav.pagerPos.coerceIn(0f, 1f)) }
+private fun HomeArt() { val p = Nav.pagerPos.coerceIn(0f, 1f); ArtBackground(p, veil = p) }
 @Composable
 private fun HomeNav() { FloatingNav(Nav.pagerPos.coerceIn(0f, 4f)) { Nav.tab = it } }
 
