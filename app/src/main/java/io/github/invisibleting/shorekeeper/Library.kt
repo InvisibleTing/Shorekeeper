@@ -235,7 +235,7 @@ object Library {
         val list = d.chapters.map { c ->
             val k = known[c.path]
             ChapterState(
-                name = c.name, path = c.path, date = c.date,
+                name = ChapNames.fix(c.name), path = c.path, date = c.date,
                 read = k?.read ?: false,
                 downloaded = k?.downloaded ?: isDownloaded(key, c.path),
                 isNew = if (k != null) k.isNew else (markNew && oldCh.isNotEmpty()),
@@ -302,7 +302,7 @@ object Library {
                 val arr = JSONArray(f.readText())
                 List(arr.length()) { i ->
                     val o = arr.getJSONObject(i)
-                    ChapterState(o.getString("n"), o.getString("p"), o.optString("d"), o.optBoolean("r"),
+                    ChapterState(ChapNames.fix(o.getString("n")), o.getString("p"), o.optString("d"), o.optBoolean("r"),
                         o.optBoolean("dl"), o.optBoolean("new"))
                 }
             }

@@ -255,6 +255,9 @@ object Stats {
         touchDay(); DayLog.add(listen = m); listenMs += m; Prefs.setString("stListen", listenMs.toString()); if (key.isNotBlank()) addNovel(key, m)
     }
 
+    /** Tiempo leyendo y escuchando esa novela. */
+    fun of(key: String): Long = try { JSONObject(Prefs.getString("stNovels", "{}")).optLong(key) } catch (_: Exception) { 0L }
+
     /** La novela con más tiempo (leyendo + escuchando). */
     fun favorite(): LibNovel? {
         val o = try { JSONObject(Prefs.getString("stNovels", "{}")) } catch (_: Exception) { return null }

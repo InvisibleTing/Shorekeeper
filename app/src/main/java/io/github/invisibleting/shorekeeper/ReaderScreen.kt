@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -164,10 +165,13 @@ fun ReaderScreen(key: String, startIndex: Int) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var bars by remember { mutableStateOf(false) }
-    var sheet by remember { mutableStateOf("") }        // "", "ajustes", "capitulos", "voz"
+    var sheet by remember { mutableStateOf("") }        // "", "ajustes", "capitulos", "voz", "buscar", "info"
     var panelOpen by remember { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
     var auto by remember { mutableStateOf(carryAuto.also { carryAuto = false }) }      // desplazamiento automático
+    var jump by remember { mutableStateOf<Int?>(null) }          // a qué párrafo ir cuando cargue el capítulo
+    var find by remember { mutableStateOf("") }                  // lo buscado, resaltado un rato
+    var more by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val theme = readTheme()
 
@@ -248,7 +252,8 @@ fun ReaderScreen(key: String, startIndex: Int) {
             paras = withContext(Dispatchers.IO) { fetchChapter(n, chapters[index].path, save = n.inLibrary) }
             loading = false
             val last = Library.get(key)
-            val pos = if (index == last?.lastChapter) last.lastPos else 0
+            val pos = jump ?: if (index == last?.lastChapter) last.lastPos else 0
+            jump = null
             if (!(Speech.active && Speech.novelKey == key)) list.scrollToItem(pos.coerceIn(0, paras.size + 1))
             Library.setProgress(key, index, pos)
             Library.touchHistory(key)
@@ -280,12 +285,18 @@ fun ReaderScreen(key: String, startIndex: Int) {
         if (top < 0f || bottom > h * (if (panelOpen) 0.55f else 0.85f)) list.animateScrollBy(top - h * 0.25f)
     }
 
+    val nowShown = androidx.compose.runtime.rememberUpdatedState(shown)
+    val paceAt = remember(index) { longArrayOf(Long.MAX_VALUE, 0L) }
     // Guarda el progreso y marca como leído al llegar al final.
     LaunchedEffect(index) {
         snapshotFlow { list.firstVisibleItemIndex to (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) }
             .debounce(600)
             .collectLatest { (first, last) ->
                 if (loading || paras.isEmpty()) return@collectLatest
+                // Velocidad de lectura: palabras que quedaron atrás desde la última parada.
+                val now = System.currentTimeMillis()
+                if (first > paceAt[0] && first - paceAt[0] <= 25 && !Speech.playing && !auto) Pace.add(Pace.count(nowShown.value.subList((paceAt[0] - 1).toInt().coerceIn(0, nowShown.value.size), (first - 1).coerceIn(0, nowShown.value.size))), now - paceAt[1])
+                paceAt[0] = first.toLong(); paceAt[1] = now
                 Library.setProgress(key, index, first)
                 if (last >= shown.size && Library.chapters(key).getOrNull(index)?.read == false) { Library.setRead(key, listOf(index), true); Stats.chapterDone() }
             }
@@ -300,6 +311,14 @@ fun ReaderScreen(key: String, startIndex: Int) {
         if (i !in chapters.indices) return
         if (Speech.active && Speech.novelKey == key) Speech.chapterSkip(i - Speech.chapter) else index = i
     }
+
+    /** Va a un lugar exacto (marcador o resultado de búsqueda). */
+    fun goTo(ch: Int, pos: Int) {
+        if (ch !in chapters.indices) return
+        if (Speech.active && Speech.novelKey == key) Speech.stop()
+        if (ch == index) scope.launch { list.scrollToItem(pos.coerceIn(0, shown.size + 1)) } else { jump = pos; index = ch }
+    }
+    LaunchedEffect(find) { if (find.isNotEmpty()) { delay(15_000); find = "" } }
 
     /** Al acabar la última página de una parte se sigue con la siguiente. */
     val nextPart = remember(key, Library.novels.size) { Parts.next(key) }
@@ -441,6 +460,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
                         val bold = if (ReadStyle.focus == "inicio") remember(p) { ReadStyle.starts(p) } else null
                         val text = buildAnnotatedString {
                             append(p)
+                            if (find.isNotEmpty()) Fold.all(p, Fold.fold(find)).forEach { addStyle(SpanStyle(background = theme.accent.copy(alpha = 0.38f)), it.first, it.last + 1) }
                             bold?.forEach { addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.first, it.last + 1) }
                             if (u != null && u.para == i && u.end <= p.length) {
                                 addStyle(SpanStyle(background = theme.accent.copy(alpha = 0.20f)), u.start, u.end)
@@ -489,12 +509,25 @@ fun ReaderScreen(key: String, startIndex: Int) {
                                     else MaterialTheme.typography.titleMedium)
                         Text(chapterTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Garamond))
                     }
-                    IconButton(onClick = { flipDay() }) { Icon(painterResource(if (theme.bg.luminance() < 0.5f) R.drawable.ic_sun else R.drawable.ic_moon), L("Día / noche", "Day / night")) }
-                    val src = Sources.get(n.sourceId)
-                    if (src != null && src.kind != "local") TextButton(onClick = {
-                        ManualTranslate.open(ctx, ManualTranslate.googleWebUrl(src.webUrl(chapters[index].path)))
-                    }) { Text("G", color = theme.accent, fontWeight = FontWeight.Bold) }
+                    val at = list.firstVisibleItemIndex; val path = chapters[index].path
+                    val marked = remember(Marks.ver, at, path) { Marks.of(key).any { it.path == path && it.pos == at } }
+                    IconButton(enabled = !loading && shown.isNotEmpty(), onClick = {
+                        Haptics.tick(ctx)
+                        val on = Marks.flip(key, path, at, shown.drop((at - 1).coerceAtLeast(0)).firstOrNull { !it.startsWith(IMG) }.orEmpty())
+                        toast(ctx, if (on) L("Marcador puesto. Los ves en la lista de capítulos.", "Bookmark added. Find it in the chapter list.") else L("Marcador quitado", "Bookmark removed"))
+                    }) { Icon(painterResource(if (marked) R.drawable.ic_bookmark_on else R.drawable.ic_bookmark), L("Marcador", "Bookmark"), tint = if (marked) theme.accent else theme.fg) }
                     TextButton(onClick = { flipTranslation() }) { Text(if (showTranslated) L("Original", "Original") else L("Traducir", "Translate"), color = theme.accent) }
+                    Box {
+                        IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, L("Más opciones", "More options")) }
+                        androidx.compose.material3.DropdownMenu(more, { more = false }) {
+                            @Composable fun entry(t: String, f: () -> Unit) = androidx.compose.material3.DropdownMenuItem({ Text(t) }, onClick = { more = false; f() })
+                            entry(L("Buscar en la novela", "Search in the novel")) { sheet = "buscar" }
+                            entry(L("Información del libro", "Book information")) { sheet = "info" }
+                            entry(L("Corregir nombres", "Fix names")) { fixing = "" }
+                            val src = Sources.get(n.sourceId)
+                            if (src != null && src.kind != "local") entry(L("Ver en Google Traductor", "Open in Google Translate")) { ManualTranslate.open(ctx, ManualTranslate.googleWebUrl(src.webUrl(chapters[index].path))) }
+                        }
+                    }
                 }
             }
         }
@@ -508,9 +541,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
                         Slider(Prefs.autoSpeed, { Prefs.setAutoSpeed(it) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 8f..110f)
                         TextButton(onClick = { auto = false }) { Text(L("Detener", "Stop"), color = theme.accent) }
                     }
-                    val total = list.layoutInfo.totalItemsCount.coerceAtLeast(1)
-                    LinearProgressIndicator(progress = { (list.firstVisibleItemIndex.toFloat() / total).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), color = theme.accent)
+                    ChapterBar(list, theme.accent, theme.fg, "${index + 1}/${chapters.size}") { auto = false }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(enabled = index > 0, onClick = { goChapter(index - 1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, L("Anterior", "Previous")) }
                         IconButton(onClick = { sheet = "capitulos" }) { Icon(Icons.AutoMirrored.Filled.List, L("Capítulos", "Chapters")) }
@@ -518,10 +549,10 @@ fun ReaderScreen(key: String, startIndex: Int) {
                             if (speechHere) panelOpen = true else startSpeech((list.firstVisibleItemIndex - 1).coerceAtLeast(0))
                         }) { Icon(painterResource(R.drawable.ic_n_headphones), L("Leer en voz alta", "Read aloud")) }
                         IconButton(onClick = { flipAuto() }) { Icon(painterResource(R.drawable.ic_scroll), L("Desplazamiento automático", "Auto-scroll"), tint = if (auto) theme.accent else theme.fg) }
+                        IconButton(onClick = { flipDay() }) { Icon(painterResource(if (theme.bg.luminance() < 0.5f) R.drawable.ic_sun else R.drawable.ic_moon), L("Día / noche", "Day / night")) }
                         IconButton(onClick = { sheet = "ajustes" }) { Icon(Icons.Default.Settings, L("Ajustes de lectura", "Reading settings")) }
                         IconButton(enabled = index < chapters.size - 1, onClick = { goChapter(index + 1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, L("Siguiente", "Next")) }
                     }
-                    Text("${index + 1} / ${chapters.size}", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -558,22 +589,9 @@ fun ReaderScreen(key: String, startIndex: Int) {
             VoiceSettings()
         }
     }
-    if (sheet == "capitulos") {
-        ModalBottomSheet(modifier = Modifier.warmTint(), onDismissRequest = { sheet = "" }) {
-            val cl = rememberLazyListState(initialFirstVisibleItemIndex = (index - 3).coerceAtLeast(0))
-            LazyColumn(Modifier.heightIn(max = 520.dp), state = cl) {
-                itemsIndexed(chapters) { i, c ->
-                    Row(Modifier.fillMaxWidth().clickable { goChapter(i); sheet = "" }
-                        .background(if (i == index) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                        .padding(horizontal = 20.dp, vertical = 12.dp)) {
-                        Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (c.read && i != index) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                        if (c.downloaded) Text("↓", color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
-        }
-    }
+    if (sheet == "capitulos") ChapterSheet(key, chapters, index, onGo = { i, pos -> sheet = ""; if (pos == null) goChapter(i) else goTo(i, pos) }) { sheet = "" }
+    if (sheet == "buscar") NovelSearchSheet(n, chapters, showTranslated, "", onGo = { i, pos, w -> sheet = ""; bars = false; find = w; goTo(i, pos) }) { sheet = "" }
+    if (sheet == "info") BookInfoSheet(Library.novels[key] ?: n, Library.chapters(key), index, remember(shown) { Pace.count(shown.drop((list.firstVisibleItemIndex - 1).coerceAtLeast(0))) }) { sheet = "" }
 }
 
 @Composable

@@ -448,6 +448,20 @@ fun saveToDownloads(ctx: Context, name: String, mime: String, subdir: String = "
 
 fun safeFileName(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").replace(Regex("\\s+"), " ").trim().take(80).ifBlank { "Shorekeeper" }
 
+/** Nombre de archivo que nunca pierde el final («(1-100)»): si es muy largo se acorta el título, por palabras. */
+fun fileNameWith(title: String, end: String): String {
+    val tail = end.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ")
+    var t = title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").replace(Regex("\\s+"), " ").trim().ifBlank { "Shorekeeper" }
+    // Android admite 255 bytes por nombre; el chino usa 3 por letra. Se deja sitio para la extensión.
+    fun fits(s: String) = s.length + tail.length <= 100 && (s + tail).toByteArray().size <= 200
+    if (!fits(t)) {
+        while (t.isNotEmpty() && !fits("$t…")) t = t.dropLast(1)
+        t.lastIndexOf(' ').let { if (it > t.length * 0.6f) t = t.take(it) }
+        t = t.trimEnd(' ', ',', ':', ';', '-', '(') + "…"
+    }
+    return t + tail
+}
+
 /** Exporta capítulos a EPUB, PDF o DOCX (opcionalmente traducidos). */
 object Exporter {
     /** [manual] = crea un DOCX sin traducir para Google Traductor; luego se importa y se convierte a [format]. */
@@ -465,13 +479,13 @@ object Exporter {
 
     /** Título traducido, guardado para no pedirlo otra vez al continuar. [net] = false: solo si ya estaba. */
     private suspend fun titleOf(key: String, path: String, title: String, lang: String, engine: String, phone: Boolean, net: Boolean): String {
-        Library.loadTranslation(key, "titulo|$path", lang)?.let { if (it.size == 2 && it[1] == title) return it[0] }
+        Library.loadTranslation(key, "titulo|$path", lang)?.let { if (it.size == 2 && it[1] == title) return ChapNames.fix(it[0]) }
         if (!net) return title
         val r = try { Translator.translate(listOf(title), "auto", lang, engine, phone).firstOrNull() }
             catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         if (r.isNullOrBlank()) return title
         Library.saveTranslation(key, "titulo|$path", lang, listOf(r, title))
-        return r
+        return ChapNames.fix(r)
     }
 
     /** Empieza o continúa una recopilación. Lo ya bajado y traducido se toma de la biblioteca. */
@@ -650,10 +664,10 @@ object Exporter {
                 contiguous -> " (${range.first() + 1}-${range.last() + 1})"
                 else -> L(" (${range.size} capítulos elegidos)", " (${range.size} chosen chapters)")
             }
-            val name = safeFileName(title + suffix)
+            val name = fileNameWith(title, suffix)
             val ctx = App.ctx
             if (manual) {
-                val file = safeFileName("$title$suffix") + " (para traducir).docx"
+                val file = fileNameWith(title, "$suffix (para traducir)") + ".docx"
                 saveToDownloads(ctx, file, "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
                     DocxBuilder.build(it, title, n.author, summary, cover, out, link)
                 }

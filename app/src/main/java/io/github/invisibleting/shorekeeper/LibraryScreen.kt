@@ -410,6 +410,7 @@ fun LibraryScreen() {
                     )) {
                         Box {
                             Cover(n.cover, n.title, Modifier.fillMaxWidth().then(if (sel != null && n.key !in sel) Modifier.graphicsLayer { alpha = 0.55f } else Modifier))
+                            ReadStrip(n.lastChapter + 1, n.total, Modifier.align(Alignment.BottomCenter))
                             if (sel != null) SelectMark(n.key in sel, Modifier.align(Alignment.TopEnd).padding(6.dp))
                             Row(Modifier.padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (n.newCount > 0) Badge("+${n.newCount}", MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary)
@@ -777,6 +778,15 @@ private fun CurvedShelf(title: String, strap: String, items: List<LibNovel>) {
 }
 
 /** Varias partes de una novela en un solo sitio: la portada delante y las demás asomando detrás. */
+/** Barrita de avance al pie de la portada. Sin empezar no se dibuja. */
+@Composable
+private fun ReadStrip(at: Int, total: Int, modifier: Modifier) {
+    if (at <= 0 || total <= 0) return
+    Box(modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 7.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.Black.copy(alpha = 0.55f))) {
+        Box(Modifier.fillMaxWidth((at / total.toFloat()).coerceIn(0.03f, 1f)).height(4.dp).background(MaterialTheme.colorScheme.primary))
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GroupTile(e: ShelfEntry, picked: Set<String>?, modifier: Modifier, onClick: () -> Unit) {
@@ -788,6 +798,7 @@ private fun GroupTile(e: ShelfEntry, picked: Set<String>?, modifier: Modifier, o
             for (i in 2 downTo 1) if (e.parts.size > i) Box(Modifier.matchParentSize().padding(start = (i * 5).dp, bottom = (i * 5).dp).clip(RoundedCornerShape(10.dp))
                 .background(c.primaryContainer).border(1.dp, Color.White.copy(alpha = 0.45f - 0.12f * i), RoundedCornerShape(10.dp)))
             Cover(cover, e.title, Modifier.fillMaxWidth().padding(top = 10.dp, end = 10.dp).border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(10.dp)))
+            ReadStrip(e.parts.sumOf { if (it.total > 0 && it.unread == 0) it.total else it.lastChapter + 1 }, e.parts.sumOf { it.total }, Modifier.align(Alignment.BottomCenter).padding(end = 10.dp))
             if (picked != null) SelectMark(on, Modifier.align(Alignment.TopEnd).padding(6.dp))
             Row(Modifier.padding(start = 5.dp, top = 15.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Badge(L("${e.parts.size} partes", "${e.parts.size} parts"))

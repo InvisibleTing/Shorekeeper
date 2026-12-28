@@ -89,7 +89,7 @@ object ManualTranslate {
             Work.report(t, L("Creando archivo…", "Building file…"), 0.7f)
             val cover = n.cover?.let { Covers.normalize(Http.bytes(it)) }
             val link = Sources.get(n.sourceId)?.takeIf { it.kind != "local" }?.webUrl(n.path).orEmpty()
-            val name = safeFileName("$title (${Prefs.targetLang})")
+            val name = fileNameWith(title, " (${Prefs.targetLang})")
             when (j.format) {
                 "pdf" -> saveToDownloads(ctx, "$name.pdf", "application/pdf") { PdfBuilder.build(it, title, n.author, synopsis, cover, chapters, link) }
                 "docx" -> saveToDownloads(ctx, "$name.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
