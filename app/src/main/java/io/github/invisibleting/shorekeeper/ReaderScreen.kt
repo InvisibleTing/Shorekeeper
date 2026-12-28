@@ -544,7 +544,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
                         androidx.compose.material3.DropdownMenu(more, { more = false }) {
                             @Composable fun entry(t: String, f: () -> Unit) = androidx.compose.material3.DropdownMenuItem({ Text(t) }, onClick = { more = false; f() })
                             // Lo que ya está en la barra de abajo no se repite aquí.
-                            for (b in listOf("search", "info", "names", "caps", "voice", "auto", "day", "settings", "turn")) if (b !in ReadLook.bar) entry(ReadLook.label(b)) { act.value(b) }
+                            for (b in listOf("search", "info", "names", "caps", "prev", "next", "voice", "auto", "day", "settings", "turn")) if (b !in ReadLook.bar) entry(ReadLook.label(b)) { act.value(b) }
                             val src = Sources.get(n.sourceId)
                             if (src != null && src.kind != "local") entry(L("Ver en Google Traductor", "Open in Google Translate")) { ManualTranslate.open(ctx, ManualTranslate.googleWebUrl(src.webUrl(chapters[index].path))) }
                         }
