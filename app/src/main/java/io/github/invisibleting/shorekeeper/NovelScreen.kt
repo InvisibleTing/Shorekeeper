@@ -355,7 +355,7 @@ fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
         toast(ctx, if (queued) L("Añadida a la cola (mira Actividad)", "Added to the queue (see Activity)") else L("Recopilación iniciada (mira Actividad)", "Started (see Activity)"))
         onDismiss()
     }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
+    androidx.compose.material3.ModalBottomSheet(modifier = Modifier.warmTint(), onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).navigationBarsPadding().padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

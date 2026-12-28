@@ -36,7 +36,7 @@ import subprocess,re,time
 def ui(): return subprocess.run('adb exec-out uiautomator dump /dev/tty',shell=True,capture_output=True,text=True).stdout
 x=ui(); e=[tuple(map(int,m)) for m in re.findall(r'class="android.widget.EditText"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]',x)]; print('campos',e)
 def put(i,t):
-    a=e[i]; subprocess.run(f'adb shell input tap {(a[0]+a[2])//2} {(a[1]+a[3])//2}',shell=True); time.sleep(1); subprocess.run('adb shell "input keyevent MOVE_END; for i in $(seq 40); do input keyevent DEL; done"',shell=True); subprocess.run(f"adb shell input text '{t}'",shell=True); time.sleep(1)
+    a=e[i]; subprocess.run(f'adb shell input tap {(a[0]+a[2])//2} {(a[1]+a[3])//2}',shell=True); time.sleep(1); subprocess.run('adb shell input keyevent 123 '+' '.join(['67']*40),shell=True); subprocess.run(f"adb shell input text '{t}'",shell=True); time.sleep(1)
 if len(e)>1: put(0,'Wei%sShao'); put(1,'Wei%sXiao')
 P
 shot 05-escrito; t Corregir 0 4; shot 06-corregido

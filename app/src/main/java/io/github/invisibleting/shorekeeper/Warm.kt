@@ -49,7 +49,8 @@ fun Modifier.warmTint(): Modifier {
     val k by animateFloatAsState(if (Warm.active) 0.15f + Warm.strength * 0.85f else 0f, tween(900), label = "calida")
     return drawWithContent {
         drawContent()
-        if (k > 0.004f) drawRect(Color(1f, 1f - 0.34f * k, 1f - 0.72f * k), blendMode = BlendMode.Modulate)
+        // Más grande que él mismo: las hojas que suben desde abajo crecen después de medirse.
+        if (k > 0.004f) drawRect(Color(1f, 1f - 0.34f * k, 1f - 0.72f * k), androidx.compose.ui.geometry.Offset(-4000f, -4000f), androidx.compose.ui.geometry.Size(size.width + 8000f, size.height + 8000f), blendMode = BlendMode.Modulate)
     }
 }
 
