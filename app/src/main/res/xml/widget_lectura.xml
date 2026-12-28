@@ -2,5 +2,5 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="31"
     android:minWidth="250dp" android:minHeight="110dp" android:minResizeWidth="200dp" android:minResizeHeight="100dp"
     android:targetCellWidth="4" android:targetCellHeight="2" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"
-    android:initialLayout="@layout/widget_lectura" android:previewLayout="@layout/widget_lectura" android:previewImage="@mipmap/ic_launcher"
+    android:initialLayout="@layout/widget_lectura" android:previewLayout="@layout/widget_lectura_muestra" android:previewImage="@mipmap/ic_launcher"
     android:description="@string/widget_desc" android:updatePeriodMillis="0" />

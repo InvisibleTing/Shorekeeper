@@ -15,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +106,6 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
@@ -304,25 +302,23 @@ fun ReaderScreen(key: String, startIndex: Int) {
 
     // El texto baja solo. Con el dedo en la pantalla (o mientras termina el impulso) espera.
     val px = androidx.compose.ui.platform.LocalDensity.current.density
-    LaunchedEffect(auto, index, loading, sheet, error) {
-        if (error.isNotBlank()) auto = false
-        if (!auto || loading || sheet.isNotEmpty()) return@LaunchedEffect
-        delay(600)
-        var last = androidx.compose.runtime.withFrameNanos { it }
+    LaunchedEffect(auto) {
+        if (!auto) return@LaunchedEffect
+        delay(500)
+        var last = 0L; var endAt = 0L; var dbg = 0L
         while (true) {
             val now = androidx.compose.runtime.withFrameNanos { it }
-            val dt = ((now - last) / 1e9f).coerceAtMost(0.05f); last = now
-            if (Speech.playing) { auto = false; return@LaunchedEffect }
-            if (list.isScrollInProgress) continue
-            if (!list.canScrollForward) {
-                // Fin del capítulo: un respiro y sigue con el siguiente (salvo que hayas vuelto atrás).
-                delay(3000)
-                if (list.canScrollForward) continue
-                if (index < chapters.size - 1) goChapter(index + 1) else { auto = false; toast(ctx, L("Fin: no hay más capítulos", "The end: no more chapters")) }
-                return@LaunchedEffect
+            val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f); last = now
+            if (now - dbg > 3_000_000_000L) { dbg = now; android.util.Log.d("skauto", "cap=$index carga=$loading mov=${list.isScrollInProgress} sigue=${list.canScrollForward} item=${list.firstVisibleItemIndex}+${list.firstVisibleItemScrollOffset} dt=$dt") }
+            if (Speech.playing || error.isNotBlank()) { auto = false; break }
+            if (loading || sheet.isNotEmpty() || list.isScrollInProgress) { endAt = 0L; continue }
+            if (list.canScrollForward) { endAt = 0L; list.dispatchRawDelta(Prefs.autoSpeed * px * dt) }
+            else if (endAt == 0L) endAt = now
+            else if (now - endAt > 3_000_000_000L) {       // fin del capítulo: un respiro y sigue con el siguiente
+                endAt = 0L
+                if (index < chapters.size - 1) goChapter(index + 1)
+                else { auto = false; toast(ctx, L("Fin: no hay más capítulos", "The end: no more chapters")) }
             }
-            try { list.scrollBy(Prefs.autoSpeed * px * dt) }
-            catch (e: CancellationException) { kotlin.coroutines.coroutineContext.ensureActive() }     // la tocó el dedo: se sigue después
         }
     }
 

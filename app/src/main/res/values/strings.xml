@@ -3,4 +3,7 @@
     <string name="app_name">Shorekeeper</string>
     <string name="widget_name">Continuar leyendo</string>
     <string name="widget_desc">Tu última novela, con botones para leer y escuchar</string>
+    <string name="widget_sample">Capítulo 12</string>
+    <string name="widget_read">Leer</string>
+    <string name="widget_listen">Escuchar</string>
 </resources>
