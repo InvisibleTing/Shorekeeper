@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 
 /*
  * El fondo en video (res/raw/fondo_video: 1080×2340, 15,5 s, se repite sin corte). Un solo reproductor para toda la app:
- * al cambiar de pantalla pasa a la nueva y sigue por donde iba. fondo_nuevo es su primer cuadro.
+ * al cambiar de pantalla pasa a la nueva y sigue por donde iba. Cada fondo (ver FONDOS) lleva también su primer cuadro como imagen.
  * La mano se corrigió con tools/prototipos/fondo/video.
  */
 private const val VW = 1080f
@@ -48,22 +48,31 @@ internal object ArtVideo {
     private var ready = false
     private var play = false
     private var at = 0
+    private var src = 0          // el video que está puesto
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val screens = ArrayList<Pair<TextureView, Surface>>()       // la última es la que se ve
     private var last: Bitmap? = null
     private var still: Bitmap? = null
 
-    @Synchronized fun poster(c: Context): Bitmap? = still ?: try {
-        BitmapFactory.decodeResource(c.resources, R.drawable.fondo_nuevo, BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.HARDWARE })
-    } catch (e: Throwable) { ErrorLog.record("Fondo en video", e); null }.also { still = it }
+    private var stillId = 0
+    @Synchronized fun poster(c: Context, id: Int): Bitmap? = still?.takeIf { stillId == id } ?: try {
+        BitmapFactory.decodeResource(c.resources, id, BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.HARDWARE })
+    } catch (e: Throwable) { ErrorLog.record("Fondo en video", e); null }.also { still = it; stillId = id }
 
     /** El cuadro que se ve ahora, para que la pantalla siguiente no empiece con otro. */
     fun snap(): Bitmap? { screens.lastOrNull()?.first?.let { v -> try { if (v.isAvailable) v.getBitmap(540, 1170)?.let { last = it } } catch (_: Throwable) { } }; return last }
 
+    /** Cambió el fondo elegido: se cierra el video y se abre el otro desde el principio. */
+    fun use(id: Int, c: Context) {
+        if (src == id) return
+        src = id; last = null; close(); at = 0
+        wake(c)
+    }
+
     fun attach(v: TextureView, st: SurfaceTexture) {
         val s = Surface(st); screens += v to s
         val p = player
-        if (p == null) open(v.context.applicationContext) else try { p.setSurface(s); if (ready && !play) p.seekTo(p.currentPosition) } catch (e: Exception) { fail(e) }
+        if (p == null) wake(v.context.applicationContext) else try { p.setSurface(s); if (ready && !play) p.seekTo(p.currentPosition) } catch (e: Exception) { fail(e) }
     }
 
     fun detach(v: TextureView) {
@@ -77,9 +86,10 @@ internal object ArtVideo {
     }
 
     private fun open(c: Context) {
+        if (src == 0) return
         try {
             val p = MediaPlayer(); player = p; ready = false
-            c.resources.openRawResourceFd(R.raw.fondo_video).use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            c.resources.openRawResourceFd(src).use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
             p.isLooping = true
             p.setSurface(screens.lastOrNull()?.second)
             p.setOnErrorListener { _, a, b -> fail(Exception("$a/$b")); true }
@@ -114,7 +124,8 @@ internal object ArtVideo {
 @Composable
 fun VideoStill(modifier: Modifier, over: Bitmap? = null) {
     val ctx = LocalContext.current
-    val poster by produceState<Bitmap?>(null) { value = withContext(Dispatchers.IO) { ArtVideo.poster(ctx) } }
+    val id = Live.art
+    val poster by produceState<Bitmap?>(null, id) { value = withContext(Dispatchers.IO) { ArtVideo.poster(ctx, id) } }
     val img = over ?: poster ?: return
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG) }
     Canvas(modifier) {
@@ -129,6 +140,8 @@ fun VideoStill(modifier: Modifier, over: Bitmap? = null) {
 @Composable
 fun VideoArt(modifier: Modifier) {
     val ctx = LocalContext.current
+    val src = Live.fondo.video
+    remember(src) { ArtVideo.use(src, ctx); src }
     val before = remember { ArtVideo.snap() }
     var shown by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }

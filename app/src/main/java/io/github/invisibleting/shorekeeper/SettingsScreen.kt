@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -170,10 +171,19 @@ private fun Appearance() {
     Gap(12)
     SwitchRow(L("Fondo con el arte de Shorekeeper", "Shorekeeper art background"), Prefs.artBackground) { Prefs.setArtBackground(it) }
     if (Prefs.artBackground) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(Live.video, { Live.putVideo(true) }, { Text(L("Fondo nuevo", "New background")) })
-            FilterChip(!Live.video, { Live.putVideo(false) }, { Text(L("Fondo anterior", "Previous background")) })
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            @Composable fun tile(id: String, name: String, art: @Composable () -> Unit) = Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { Live.putPick(id) }) {
+                val on = Live.pick == id
+                Box(Modifier.size(78.dp, 150.dp).clip(RoundedCornerShape(14.dp)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))) { art() }
+                Gap(4)
+                Text(name, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            }
+            @Composable fun pic(f: Fondo, m: Modifier = Modifier.fillMaxSize()) = coil.compose.AsyncImage(f.still, null, m, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.CenterEnd)
+            for (f in FONDOS) tile(f.id, L(f.es, f.en)) { pic(f) }
+            tile("azar", L("Al azar", "Random")) { Row(Modifier.fillMaxSize()) { for (f in FONDOS) pic(f, Modifier.weight(1f).fillMaxHeight()) } }
         }
+        if (Live.pick == "azar") Text(L("Cada vez que abras la app saldrá uno distinto.", "A different one each time you open the app."),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(L("Intensidad del fondo", "Background strength"), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.1f..1f)
         if (!Live.video) { Text(L("Distancia del fondo", "Background distance"), style = MaterialTheme.typography.labelLarge)

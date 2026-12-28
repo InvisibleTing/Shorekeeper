@@ -52,15 +52,35 @@ import kotlin.math.sin
 
 // ── Fondo vivo: mariposas de luz, destellos y movimiento al inclinar ──
 
+/** Un fondo de la app. [video] = 0 si es la imagen que la app mueve por su cuenta; [still] = la imagen quieta. */
+class Fondo(val id: String, val es: String, val en: String, val video: Int, val still: Int)
+val FONDOS = listOf(
+    Fondo("video", "Mar de estrellas", "Sea of stars", R.raw.fondo_video, R.drawable.fondo_nuevo),
+    Fondo("vivo", "Clásico", "Classic", 0, R.drawable.fondo),
+)
+
 object Live {
     var on by mutableStateOf(Prefs.getString("liveBg", "1") == "1")
     /** La imagen de fondo se mueve (respira, ondea el cabello, aletean las mariposas). */
     var move by mutableStateOf(Prefs.getString("liveMove", "1") == "1")
     fun putMove(v: Boolean) { move = v; Prefs.setString("liveMove", if (v) "1" else "0") }
-    /** Qué fondo: el nuevo en video, o el anterior (imagen que la app mueve por su cuenta). */
-    var video by mutableStateOf(Prefs.getString("fondoTipo", "video") == "video"); private set
-    fun putVideo(v: Boolean) { video = v; Prefs.setString("fondoTipo", if (v) "video" else "vivo") }
-    val art: Int get() = if (video) R.drawable.fondo_nuevo else R.drawable.fondo
+    /** Lo elegido en Apariencia: el id de un fondo, o "azar". */
+    var pick by mutableStateOf(Prefs.getString("fondoTipo", "video").let { p -> if (p == "azar" || FONDOS.any { it.id == p }) p else FONDOS[0].id }); private set
+    /** El que se ve ahora. */
+    var fondo by mutableStateOf(FONDOS.firstOrNull { it.id == pick } ?: draw()); private set
+    val video: Boolean get() = fondo.video != 0
+    val art: Int get() = fondo.still
+    private var leftAt = 0L
+
+    /** Uno al azar, distinto del último que salió. */
+    private fun draw(): Fondo {
+        val old = Prefs.getString("fondoUltimo", "")
+        return FONDOS.filter { it.id != old }.ifEmpty { FONDOS }.random().also { Prefs.setString("fondoUltimo", it.id) }
+    }
+    fun putPick(id: String) { pick = id; Prefs.setString("fondoTipo", id); fondo = FONDOS.firstOrNull { it.id == id } ?: draw() }
+    fun left() { leftAt = System.currentTimeMillis() }
+    /** Al volver a la app tras un rato, con «Al azar» toca otro. Salir un momento no lo cambia. */
+    fun back() { if (pick == "azar" && leftAt > 0L && System.currentTimeMillis() - leftAt > 3 * 60_000L) fondo = draw(); leftAt = 0L }
     var tilt by mutableStateOf(Prefs.getString("liveTilt", "1") == "1")
     var haptics by mutableStateOf(Prefs.getString("haptics", "1") == "1")
     /** Cristal líquido real (Android 13+). */

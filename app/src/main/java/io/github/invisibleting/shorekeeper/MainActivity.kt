@@ -121,8 +121,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Al salir de la app se escribe ya lo pendiente (progreso de lectura, biblioteca). */
+    override fun onStart() { super.onStart(); Live.back() }
     override fun onStop() {
         super.onStop()
+        Live.left()
         Work.scope.launch { Library.flushNow() }
     }
 
@@ -207,7 +209,7 @@ private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, de
     // Con la intensidad casi en cero no se ve: tampoco se calcula.
     if (moving && a < 0.02f) Box(Modifier.fillMaxSize().background(bg)) else {
         val on = Modifier.fillMaxSize().background(bg).then(m)
-        if (video) { if (moving) VideoArt(on) else VideoStill(on) } else if (moving) LivingArt(on) else StillArt(on)
+        if (video) androidx.compose.runtime.key(Live.fondo.id) { if (moving) VideoArt(on) else VideoStill(on) } else if (moving) LivingArt(on) else StillArt(on)
     }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
         0f to bg.copy(alpha = 0.10f * p),
