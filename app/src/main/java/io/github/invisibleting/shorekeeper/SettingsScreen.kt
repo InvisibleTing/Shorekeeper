@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -171,12 +172,13 @@ private fun Appearance() {
     Gap(12)
     SwitchRow(L("Fondo con el arte de Shorekeeper", "Shorekeeper art background"), Prefs.artBackground) { Prefs.setArtBackground(it) }
     if (Prefs.artBackground) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            @Composable fun tile(id: String, name: String, art: @Composable () -> Unit) = Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { Live.putPick(id) }) {
+        // Las cuatro a la vez: si hubiera que deslizar, «Al azar» no se vería.
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            @Composable fun tile(id: String, name: String, art: @Composable () -> Unit) = Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f).clickable { Live.putPick(id) }) {
                 val on = Live.pick == id
-                Box(Modifier.size(78.dp, 150.dp).clip(RoundedCornerShape(14.dp)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))) { art() }
+                Box(Modifier.fillMaxWidth().aspectRatio(0.52f).clip(RoundedCornerShape(14.dp)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))) { art() }
                 Gap(4)
-                Text(name, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                Text(name, textAlign = TextAlign.Center, maxLines = 2, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             }
             @Composable fun pic(f: Fondo, m: Modifier = Modifier.fillMaxSize()) = coil.compose.AsyncImage(f.still, null, m, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.CenterEnd)
             for (f in FONDOS) tile(f.id, L(f.es, f.en)) { pic(f) }

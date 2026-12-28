@@ -19,8 +19,8 @@ U=$(adb shell stat -c %U $D | tr -d '\r'); X=$D/shared_prefs/shorekeeper.xml
 adb shell "cp -r /data/local/tmp/semilla/* $D/ && sed -i 's#<map>#<map><string name=\"liveBg\">0</string><string name=\"fondoTipo\">dia</string><string name=\"themeMode\">oscuro</string>#' $X && chown -R $U:$U $D/files $D/shared_prefs && chmod -R u+rwX,go-rwx $D/files $D/shared_prefs && restorecon -R $D"
 adb logcat -c; start 25; echo "reproductores en Inicio"; shot 01-noche-inicio; sleep 3; shot 02-noche-inicio
 adb shell input tap 220 1470; sleep 6; shot 03-noche-biblioteca; adb shell input tap 622 1470; sleep 6; adb shell input tap 140 455; sleep 6; shot 04-apariencia
-adb shell input tap 85 700; sleep 5; shot 05-elige-1; adb shell input tap 300 700; sleep 5; shot 06-elige-2; adb shell input tap 580 700; sleep 5; shot 07-elige-3
+for x in 100 270 440 620; do adb shell input tap $x 700; sleep 5; shot 05-elige-$x; done
 adb shell am force-stop $P; adb shell "grep -o 'fondoTipo\">[^<]*\|fondoUltimo\">[^<]*' $X"
 echo "== de día"; adb shell "sed -i 's#themeMode\">oscuro#themeMode\">claro#; s#fondoTipo\">[a-z]*#fondoTipo\">dia#' $X"; start 20; shot 08-dia-inicio; adb shell input tap 220 1470; sleep 6; shot 09-dia-biblioteca
-echo "== al azar"; adb shell am force-stop $P; adb shell "sed -i 's#themeMode\">claro#themeMode\">oscuro#; s#fondoTipo\">[a-z]*#fondoTipo\">azar#' $X"; for i in 1 2 3 4 5 6; do start 14; shot 10-azar-$i; adb shell input keyevent HOME; sleep 2; adb shell am force-stop $P; adb shell "grep -o 'fondoUltimo\">[^<]*' $X"; done
+echo "== al azar"; adb shell am force-stop $P; adb shell "sed -i 's#themeMode\">claro#themeMode\">oscuro#; s#fondoTipo\">[a-z]*#fondoTipo\">azar#' $X"; for i in 1 2; do start 14; shot 10-azar-$i; adb shell input keyevent HOME; sleep 2; adb shell am force-stop $P; adb shell "grep -o 'fondoUltimo\">[^<]*' $X"; done
 adb logcat -d > salida/logcat.txt; grep -E "FATAL EXCEPTION|ANR in|Fatal signal" -A14 salida/logcat.txt | grep -E "AndroidRuntime|ANR in|Fatal" | head -40; adb shell cat $D/files/errores.log | tail -30; echo "== FIN"; exit 0

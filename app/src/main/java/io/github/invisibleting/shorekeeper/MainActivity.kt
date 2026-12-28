@@ -211,9 +211,12 @@ private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, de
         val on = Modifier.fillMaxSize().background(bg).then(m)
         if (video) androidx.compose.runtime.key(Live.fondo.id) { if (moving) VideoArt(on) else VideoStill(on) } else if (moving) LivingArt(on) else StillArt(on)
     }
-    // Un fondo claro se oscurece de noche: así no deslumbra y se lee lo que va encima.
-    if (night && Live.fondo.bright) { val c = androidx.compose.ui.graphics.Color(0xFF060B26); Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-        0f to c.copy(alpha = 0.66f), 0.16f to c.copy(alpha = 0.42f), 0.6f to c.copy(alpha = 0.40f), 1f to c.copy(alpha = 0.55f)))) }
+    // Un fondo claro se tiñe de luz de luna por la noche: no deslumbra y se lee lo que va encima.
+    if (night && Live.fondo.bright) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        fun c(r: Float, g: Float, b: Float) = androidx.compose.ui.graphics.Color(r, g, b)
+        drawRect(Brush.verticalGradient(0f to c(0.26f, 0.32f, 0.60f), 0.16f to c(0.44f, 0.54f, 0.88f), 0.6f to c(0.46f, 0.56f, 0.92f), 1f to c(0.32f, 0.40f, 0.74f)),
+            blendMode = androidx.compose.ui.graphics.BlendMode.Multiply)
+    }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
         0f to bg.copy(alpha = 0.10f * p),
         0.5f to bg.copy(alpha = 0.10f + 0.25f * p),
