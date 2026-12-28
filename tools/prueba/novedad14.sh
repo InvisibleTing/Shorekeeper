@@ -25,7 +25,6 @@ adb shell input tap 360 800; sleep 3; shot 03-barra; t "Desplazamiento automáti
 adb shell input tap 360 800; sleep 3; shot 06-velocidad; adb shell input swipe 250 1340 560 1340 400; sleep 1; shot 07-mas-rapido
 adb shell input tap 360 700; for i in 1 2 3 4 5; do sleep 25; shot 08-$i; done
 adb shell input swipe 360 900 360 1100 300; sleep 6; shot 08-6-tras-dedo
-adb logcat -d -s skauto | cut -c20- | tail -60
 adb shell input tap 360 700; sleep 3; t Detener 0 2; shot 09-detenido; sleep 6; shot 10-sigue-quieto; back; back
 echo "== widget"; adb shell am force-stop $P; start 15; t Ajustes 0 4; t Apariencia 0 4; for i in 1 2 3; do adb shell input swipe 360 1250 360 300 400; sleep 1; done; shot 11-ajuste
 t "Añadir widget" 0 6; shot 12-dialogo; python3 - <<'P'

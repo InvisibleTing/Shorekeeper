@@ -305,11 +305,10 @@ fun ReaderScreen(key: String, startIndex: Int) {
     LaunchedEffect(auto) {
         if (!auto) return@LaunchedEffect
         delay(500)
-        var last = 0L; var endAt = 0L; var dbg = 0L
+        var last = 0L; var endAt = 0L
         while (true) {
             val now = androidx.compose.runtime.withFrameNanos { it }
             val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f); last = now
-            if (now - dbg > 3_000_000_000L) { dbg = now; android.util.Log.d("skauto", "cap=$index carga=$loading mov=${list.isScrollInProgress} sigue=${list.canScrollForward} item=${list.firstVisibleItemIndex}+${list.firstVisibleItemScrollOffset} dt=$dt") }
             if (Speech.playing || error.isNotBlank()) { auto = false; break }
             if (loading || sheet.isNotEmpty() || list.isScrollInProgress) { endAt = 0L; continue }
             if (list.canScrollForward) { endAt = 0L; list.dispatchRawDelta(Prefs.autoSpeed * px * dt) }
