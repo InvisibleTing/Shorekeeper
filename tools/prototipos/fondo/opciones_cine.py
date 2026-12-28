@@ -1,8 +1,9 @@
 """Variantes del «golpe de cine» (la 3 de opciones_boom.py). Uso: opciones_cine.py CARPETA"""
 import sys, os, numpy as np
-D=sys.argv[1]; sys.argv[1]='/tmp/op'; os.makedirs('/tmp/op',exist_ok=True)
+OUT=sys.argv[1]; sys.argv[1]='/tmp/op'; os.makedirs('/tmp/op',exist_ok=True)
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from opciones_boom import *
+D=OUT
 def hit(s,at,g,fr=(120,900),d=.05):
     q=T(.6); s.add(f(s.no(.6),'band',list(fr))*env(q,.001,d),at,g)
 # A. Más corto: el mismo golpe, seco, que se apaga pronto
