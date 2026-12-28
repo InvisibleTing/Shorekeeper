@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
 
 /** Fondo con el arte de la app, tenue, detrás de las pantallas principales. */
 @Composable
-fun ArtBackground(progress: Float = 1f) {
+fun ArtBackground(progress: Float = 1f, night: Boolean = isDark()) {
     val bg = MaterialTheme.colorScheme.background
     val dens = androidx.compose.ui.platform.LocalDensity.current
     val slot = LocalGlass.current
@@ -176,10 +176,10 @@ fun ArtBackground(progress: Float = 1f) {
       Box(Modifier.fillMaxSize()
           .then(if (slot != null) Modifier.layerBackdrop(slot.layer) else Modifier)
           .background(bg)) {
-        if (Prefs.artBackground) ArtImage(progress, bg, dens.density, moving = false)
+        if (Prefs.artBackground) ArtImage(progress, bg, dens.density, moving = false, night)
       }
       // Encima, la misma imagen en movimiento.
-      if (Prefs.artBackground && Live.move) Box(Modifier.fillMaxSize()) { ArtImage(progress, bg, dens.density, moving = true) }
+      if (Prefs.artBackground && Live.move) Box(Modifier.fillMaxSize()) { ArtImage(progress, bg, dens.density, moving = true, night) }
       // Las mariposas van fuera de lo grabado: así el cristal no se recalcula en cada cuadro.
       if (Prefs.artBackground) {
           TiltListener()
@@ -190,7 +190,7 @@ fun ArtBackground(progress: Float = 1f) {
 
 /** La imagen con su intensidad y el degradado que ayuda a leer. */
 @Composable
-private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, density: Float, moving: Boolean) {
+private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, density: Float, moving: Boolean, night: Boolean) {
     val p = progress.coerceIn(0f, 1f)
     val base = Prefs.artStrength * (if (isDark()) 1f else 0.8f)
     // Arriba de la Biblioteca el fondo se ve casi completo; al bajar se atenúa hasta la intensidad elegida.
@@ -211,6 +211,9 @@ private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, de
         val on = Modifier.fillMaxSize().background(bg).then(m)
         if (video) androidx.compose.runtime.key(Live.fondo.id) { if (moving) VideoArt(on) else VideoStill(on) } else if (moving) LivingArt(on) else StillArt(on)
     }
+    // Un fondo claro se oscurece de noche: así no deslumbra y se lee lo que va encima.
+    if (night && Live.fondo.bright) { val c = androidx.compose.ui.graphics.Color(0xFF060B26); Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+        0f to c.copy(alpha = 0.66f), 0.16f to c.copy(alpha = 0.42f), 0.6f to c.copy(alpha = 0.40f), 1f to c.copy(alpha = 0.55f)))) }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
         0f to bg.copy(alpha = 0.10f * p),
         0.5f to bg.copy(alpha = 0.10f + 0.25f * p),
@@ -325,7 +328,7 @@ fun Main() {
     // Íconos de la barra de estado: claros sobre el cielo de Inicio y Biblioteca, y según el tema del lector.
     val view = androidx.compose.ui.platform.LocalView.current
     val lightBar = when (Nav.top) {
-        is Screen.Home -> !isDark() && !(Prefs.artBackground && Nav.tab <= 1)
+        is Screen.Home -> !isDark() && !(Prefs.artBackground && Nav.tab <= 1 && !Live.fondo.bright)
         is Screen.Reader -> readTheme().bg.luminance() > 0.5f
         else -> !isDark()
     }

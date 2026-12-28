@@ -38,8 +38,8 @@ import kotlinx.coroutines.withContext
 private const val VW = 1080f
 private const val VH = 2340f
 
-/** Llena la pantalla. Si sobra ancho se recorta por la izquierda: la mano está pegada al borde derecho. */
-private fun place(w: Float, h: Float): FloatArray { val k = maxOf(w / VW, h / VH); return floatArrayOf(k, w - VW * k, (h - VH * k) * 0.4f) }
+/** Llena la pantalla. Si sobra ancho, cada fondo dice qué lado conservar. */
+private fun place(w: Float, h: Float): FloatArray { val k = maxOf(w / VW, h / VH); return floatArrayOf(k, (w - VW * k) * Live.fondo.side, (h - VH * k) * 0.4f) }
 
 internal object ArtVideo {
     /** El teléfono no pudo con el video: se usa el fondo de antes hasta reabrir la app. */

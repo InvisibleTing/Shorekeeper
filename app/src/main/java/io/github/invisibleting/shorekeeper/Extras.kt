@@ -52,10 +52,12 @@ import kotlin.math.sin
 
 // ── Fondo vivo: mariposas de luz, destellos y movimiento al inclinar ──
 
-/** Un fondo de la app. [video] = 0 si es la imagen que la app mueve por su cuenta; [still] = la imagen quieta. */
-class Fondo(val id: String, val es: String, val en: String, val video: Int, val still: Int)
+/** Un fondo de la app. [video] = 0 si es la imagen que la app mueve por su cuenta; [still] = la imagen quieta.
+ * [bright] = es claro: de noche se oscurece y de día los títulos van oscuros. [side] = qué lado se conserva si sobra ancho (0 izquierda, 1 derecha). */
+class Fondo(val id: String, val es: String, val en: String, val video: Int, val still: Int, val bright: Boolean = false, val side: Float = 1f)
 val FONDOS = listOf(
     Fondo("video", "Mar de estrellas", "Sea of stars", R.raw.fondo_video, R.drawable.fondo_nuevo),
+    Fondo("dia", "Danza de mariposas", "Butterfly dance", R.raw.fondo_dia, R.drawable.fondo_dia, bright = true, side = 0.5f),
     Fondo("vivo", "Clásico", "Classic", 0, R.drawable.fondo),
 )
 

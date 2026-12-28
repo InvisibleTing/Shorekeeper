@@ -92,7 +92,7 @@ fun PlayerScreen(key: String) {
     Crossfade(flight && here, animationSpec = tween(450), label = "vuelo") { flying ->
         if (flying) FlightScreen { flight = false }
         else Box(Modifier.fillMaxSize()) {
-            ArtBackground(0f)
+            ArtBackground(0f, night = true)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(5, 10, 40).copy(alpha = 0.30f), 0.5f to Color(5, 9, 38).copy(alpha = 0.58f), 0.72f to Color(4, 7, 30).copy(alpha = 0.93f), 1f to Color(3, 5, 24).copy(alpha = 0.98f))))
             CompositionLocalProvider(LocalContentColor provides Color(0xFFEAF3FF)) {
                 Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {

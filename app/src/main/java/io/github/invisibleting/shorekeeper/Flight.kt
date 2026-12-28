@@ -215,7 +215,7 @@ fun FlightScreen(onClose: () -> Unit) {
             if (d.y > 80.dp.toPx() && d.y > abs(d.x)) close() else if (d.getDistance() < viewConfiguration.touchSlop * 1.5f) tap()
         }
     }) {
-        ArtBackground(0f)
+        ArtBackground(0f, night = true)
         Box(Modifier.fillMaxSize().background(Color(4, 8, 34).copy(alpha = 0.70f)))
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current

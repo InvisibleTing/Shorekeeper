@@ -335,10 +335,11 @@ fun GlassScope(content: @Composable () -> Unit) {
 /** Nombre de la pantalla en letra caligráfica. */
 @Composable
 fun PageTitle(text: String, modifier: Modifier = Modifier, onArt: Boolean = false) {
-    // Sobre la imagen completa (Inicio) el cielo es oscuro aun de día: ahí el título va siempre claro.
-    val light = onArt || isDark()
+    // Sobre un fondo de cielo oscuro el título va claro aun de día; sobre uno claro, según el tema.
+    val pale = onArt && (isDark() || !Live.fondo.bright)
+    val light = pale || isDark()
     val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = if (light) 0.6f else 0.2f), androidx.compose.ui.geometry.Offset(0f, 2f), 12f)
-    Text(text, modifier, style = SkType.Page.copy(shadow = shadow), color = if (onArt) Color(0xFFF2F7FF) else MaterialTheme.colorScheme.onBackground, maxLines = 1)
+    Text(text, modifier, style = SkType.Page.copy(shadow = shadow), color = if (pale) Color(0xFFF2F7FF) else MaterialTheme.colorScheme.onBackground, maxLines = 1)
 }
 
 /** Etiqueta pequeña en mayúsculas espaciadas, sobre un encabezado. */
