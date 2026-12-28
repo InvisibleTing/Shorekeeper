@@ -546,7 +546,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
         NamesDialog(key, w, shown) { fixing = null; if (Names.ver != before) Speech.renamed(key) }
     }
     if (sheet == "ajustes") {
-        ModalBottomSheet(onDismissRequest = { sheet = "" }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        ModalBottomSheet(modifier = Modifier.warmTint(), onDismissRequest = { sheet = "" }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.heightIn(max = 620.dp).padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
                 TextButton(onClick = { sheet = ""; fixing = "" }) { Text(L("Corregir nombres de esta novela", "Fix names in this novel")) }
                 ReaderSettings()
@@ -554,12 +554,12 @@ fun ReaderScreen(key: String, startIndex: Int) {
         }
     }
     if (sheet == "voz") {
-        ModalBottomSheet(onDismissRequest = { sheet = "" }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        ModalBottomSheet(modifier = Modifier.warmTint(), onDismissRequest = { sheet = "" }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             VoiceSettings()
         }
     }
     if (sheet == "capitulos") {
-        ModalBottomSheet(onDismissRequest = { sheet = "" }) {
+        ModalBottomSheet(modifier = Modifier.warmTint(), onDismissRequest = { sheet = "" }) {
             val cl = rememberLazyListState(initialFirstVisibleItemIndex = (index - 3).coerceAtLeast(0))
             LazyColumn(Modifier.heightIn(max = 520.dp), state = cl) {
                 itemsIndexed(chapters) { i, c ->

@@ -196,7 +196,7 @@ fun LibraryScreen() {
                             else L("No hay archivos nuevos en la carpeta Shorekeeper", "No new files in the Shorekeeper folder"))
         }
     }
-    if (askSkFolder) AlertDialog(
+    if (askSkFolder) AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = { askSkFolder = false },
         title = { Text(L("Permite leer la carpeta Shorekeeper", "Allow reading the Shorekeeper folder")) },
         text = { Text(L("Android solo deja ver por su cuenta los archivos que Shorekeeper creó desde que se instaló. Para leer los demás (los que copiaste o los de una instalación anterior), elige la carpeta Descargas/Shorekeeper en la siguiente pantalla y toca «Usar esta carpeta». Solo se pide una vez.",
@@ -433,7 +433,7 @@ fun LibraryScreen() {
     opened?.let { id -> Parts.entries(all).firstOrNull { it.key == id && !it.single }?.let { e -> GroupDialog(e) { opened = null } } }
     if (grouping) GroupNameDialog(picked.orEmpty(), { grouping = false }) { grouping = false; picked = null }
     val sel = picked?.toList().orEmpty()
-    if (dropPicked && sel.isNotEmpty()) AlertDialog(
+    if (dropPicked && sel.isNotEmpty()) AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = { dropPicked = false },
         title = { Text(L("¿Quitar ${sel.size} novelas de la app?", "Remove ${sel.size} novels from the app?")) },
         text = { Text(L("Desaparecen de Shorekeeper con su progreso y sus capítulos guardados. Los archivos del teléfono NO se borran.",
@@ -450,7 +450,7 @@ fun LibraryScreen() {
     removingFolder?.let { f ->
         val count = all.count { it.origin in f.origins && it.sourceId == "local" }
         var withNovels by remember(f.id) { mutableStateOf(true) }
-        AlertDialog(
+        AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { removingFolder = null },
             title = { Text(L("¿Quitar la carpeta «${f.label}»?", "Remove the \"${f.label}\" folder?")) },
             text = {
@@ -476,7 +476,7 @@ fun LibraryScreen() {
     }
     if (foldersOpen) {
         var folders by remember { mutableStateOf(FolderImport.folders()) }
-        AlertDialog(
+        AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { foldersOpen = false },
             title = { Text(L("Carpetas de novelas", "Novel folders")) },
             text = {
@@ -514,7 +514,7 @@ fun LibraryScreen() {
     if (pasting) {
         var title by remember { mutableStateOf("") }
         var text by remember { mutableStateOf("") }
-        AlertDialog(
+        AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { pasting = false },
             title = { Text(L("Pegar texto", "Paste text")) },
             text = {
@@ -620,7 +620,7 @@ fun NovelOptionsDialog(n: LibNovel, onSelectMany: (() -> Unit)? = null, onDismis
             onDismiss()
         } catch (e: Exception) { toast(ctx, e.message ?: "error") }
     }
-    AlertDialog(
+    AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = onDismiss,
         title = { Text(n.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
@@ -660,7 +660,7 @@ fun NovelOptionsDialog(n: LibNovel, onSelectMany: (() -> Unit)? = null, onDismis
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(L("Cerrar", "Close")) } },
     )
-    if (confirmDelete) AlertDialog(
+    if (confirmDelete) AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = { confirmDelete = false },
         title = { Text(L("¿Quitar «${n.title}»?", "Remove \"${n.title}\"?")) },
         text = { Text(if (n.sourceId == "local")
@@ -808,7 +808,7 @@ private fun GroupDialog(e: ShelfEntry, onDismiss: () -> Unit) {
     fun read(n: LibNovel) { onDismiss(); Nav.go(Screen.Reader(n.key, n.lastChapter.coerceAtLeast(0))) }
     // Si la última que leíste ya está terminada, se sigue con la que viene.
     val at = e.latest.let { n -> if (n.total > 0 && n.unread == 0) Parts.next(n.key) ?: n else n }
-    AlertDialog(
+    AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = onDismiss,
         title = { Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
@@ -834,7 +834,7 @@ private fun GroupDialog(e: ShelfEntry, onDismiss: () -> Unit) {
 @Composable
 private fun GroupNameDialog(keys: Set<String>, onDismiss: () -> Unit, onDone: () -> Unit) {
     var name by remember { mutableStateOf(keys.mapNotNull { Library.novels[it] }.minByOrNull { it.title.length }?.let { Parts.split(it.title).first }.orEmpty()) }
-    AlertDialog(
+    AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = onDismiss,
         title = { Text(L("Agrupar ${keys.size} novelas", "Group ${keys.size} novels")) },
         text = { Column {

@@ -101,7 +101,7 @@ fun NamesDialog(key: String, start: String, paras: List<String>, onDismiss: () -
     var all by remember { mutableStateOf(false) }
     val seen = remember(paras) { Names.guess(paras) }
     val rules = remember(Names.ver) { Names.load(key).map { key to it } + Names.load(Names.ALL).map { Names.ALL to it } }
-    AlertDialog(
+    AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = onDismiss,
         title = { Text(L("Corregir nombres", "Fix names")) },
         text = {

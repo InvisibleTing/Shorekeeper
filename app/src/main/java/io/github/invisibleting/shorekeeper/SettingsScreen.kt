@@ -273,7 +273,7 @@ private fun AiProvidersSection() {
         var result by remember(p0.id) { mutableStateOf("") }
         var testing by remember(p0.id) { mutableStateOf(false) }
         fun current() = p0.copy(key = key.trim(), model = model.trim(), baseUrl = base.trim())
-        AlertDialog(
+        AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { editing = null },
             title = { Text(p0.name) },
             text = {
@@ -394,7 +394,7 @@ private fun LibrarySettings() {
         OutlinedButton(enabled = busy.isEmpty(), onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }) { Text(L("Restaurar", "Restore")) }
     }
     if (busy.isNotEmpty()) Text(busy, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-    if (confirmClean) AlertDialog(onDismissRequest = { confirmClean = false },
+    if (confirmClean) AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = { confirmClean = false },
         title = { Text(L("¿Borrar esos datos?", "Clear that data?")) },
         text = { Text(L("Se borran los capítulos guardados y el progreso de las novelas de internet que abriste pero no añadiste a tu biblioteca. No se puede deshacer.",
             "Saved chapters and progress of online novels you opened but didn't add to your library are deleted. This can't be undone.")) },
@@ -405,7 +405,7 @@ private fun LibrarySettings() {
         }) { Text(L("Borrar", "Clear"), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmClean = false }) { Text(L("Cancelar", "Cancel")) } })
     restoreFrom?.let { uri ->
-        AlertDialog(onDismissRequest = { restoreFrom = null },
+        AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = { restoreFrom = null },
             title = { Text(L("¿Restaurar esta copia?", "Restore this backup?")) },
             text = { Text(L("Tu biblioteca y tus ajustes actuales se reemplazan por los de la copia. Al terminar, la app se reinicia.",
                 "Your current library and settings are replaced by the backup's. The app restarts when done.")) },
@@ -496,7 +496,7 @@ private fun About() {
         try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${Updater.REPO}"))) } catch (_: Exception) { }
     }) { Text("GitHub") }
     TextButton(onClick = { ErrorLog.clear(); toast(ctx, L("Registro borrado", "Log cleared")) }) { Text(L("Borrar registro de errores", "Clear error log")) }
-    if (notes.isNotBlank()) AlertDialog(onDismissRequest = { notes = "" }, confirmButton = { TextButton(onClick = { notes = "" }) { Text("OK") } },
+    if (notes.isNotBlank()) AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = { notes = "" }, confirmButton = { TextButton(onClick = { notes = "" }) { Text("OK") } },
         title = { Text(L("Novedades", "What's new")) }, text = { Column(Modifier.verticalScroll(rememberScrollState())) { SimpleMarkdown(notes) } })
 }
 

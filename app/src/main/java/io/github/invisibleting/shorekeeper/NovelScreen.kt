@@ -287,7 +287,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
     if (showDownload && n != null) {
         val unreadIdx = chapters.indices.filter { !chapters[it].read }
         val fromNext = (next until chapters.size).toList()
-        AlertDialog(
+        AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { showDownload = false },
             title = { Text(L("Descargar capítulos", "Download chapters")) },
             text = {
@@ -481,7 +481,7 @@ private fun Mp3Dialog(n: LibNovel, total: Int, next: Int, onDismiss: () -> Unit)
     var to by remember { mutableStateOf(minOf(next + 10, total).toString()) }
     var translate by remember { mutableStateOf(false) }
     var engine by remember { mutableStateOf(Prefs.ttsEngine.takeIf { it in listOf("edge", "piper", "system") } ?: "edge") }
-    AlertDialog(
+    AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = onDismiss,
         title = { Text(L("Crear audiolibro", "Create audiobook")) },
         text = {

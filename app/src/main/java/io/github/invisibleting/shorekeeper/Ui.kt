@@ -245,7 +245,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun InfoDialog(title: String, text: String, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+    AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
         title = { Text(title) }, text = { Text(text) })
 }
 

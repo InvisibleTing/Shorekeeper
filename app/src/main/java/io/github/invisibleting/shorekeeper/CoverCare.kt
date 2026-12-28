@@ -183,7 +183,7 @@ fun CoverSearchDialog(n: LibNovel, onDismiss: () -> Unit) {
         catch (e: CancellationException) { throw e } catch (e: Exception) { toast(ctx, L("No se pudo traducir", "Couldn't translate")) }
         busy = false
     } }
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = onDismiss,
         title = { Text(L("Buscar una portada mejor", "Find a better cover")) },
         text = { Column {
             Text(L("Se abre un buscador de imágenes. Mantén pulsada la que te guste para usarla.", "An image search opens. Long-press the one you like to use it."), style = MaterialTheme.typography.bodyMedium)
@@ -214,7 +214,7 @@ fun CoverConfirmDialog() {
         val b = withContext(Dispatchers.IO) { CoverPick.load(urls, page)?.let { b -> CoverCare.decode(b)?.let { b to CoverCare.infoOf(it) } } }
         if (b == null) failed = true else { info = b.second; bytes = b.first }
     }
-    AlertDialog(onDismissRequest = { CoverPick.found = null },
+    AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = { CoverPick.found = null },
         title = { Text(L("¿Usar esta portada?", "Use this cover?")) },
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -245,7 +245,7 @@ fun PoorCoversDialog(onDismiss: () -> Unit) {
     var search by remember { mutableStateOf<LibNovel?>(null) }
     search?.let { CoverSearchDialog(it) { search = null; if (CoverPick.target != null) onDismiss() }; return }
     val list = CoverCare.poor()
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = onDismiss,
         title = { Text(L("Portadas por mejorar", "Covers to improve")) },
         text = {
             if (list.isEmpty()) Text(L("Todas tus portadas se ven bien.", "All your covers look good."))

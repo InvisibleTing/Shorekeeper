@@ -111,13 +111,13 @@ fun StorageSettings() {
             toast(ctx, L("Espacio liberado", "Space freed"))
         }
     }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+    if (confirm) AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = { confirm = false },
         title = { Text(L("¿Liberar ${mb(total)}?", "Free up ${mb(total)}?")) },
         text = { Text(L("Se borra lo que marcaste de todas las novelas. Para volver a leer esos capítulos necesitarás internet.",
             "What you checked is cleared for every novel. You'll need internet to read those chapters again.")) },
         confirmButton = { TextButton(onClick = { confirm = false; clear(null, chapters, translations, temporary) }) { Text(L("Borrar", "Clear"), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(L("Cancelar", "Cancel")) } })
-    one?.let { n -> AlertDialog(onDismissRequest = { one = null },
+    one?.let { n -> AlertDialog(modifier = Modifier.warmTint(), onDismissRequest = { one = null },
         title = { Text(L("¿Borrar lo guardado de «${n.title}»?", "Clear what's saved from \"${n.title}\"?")) },
         text = { Text(L("Se borran sus capítulos recopilados y sus traducciones (${mb(n.bytes)}). La novela y tu progreso se quedan.",
             "Its collected chapters and translations are cleared (${mb(n.bytes)}). The novel and your progress stay.")) },

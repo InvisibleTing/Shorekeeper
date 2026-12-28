@@ -101,7 +101,7 @@ fun WordSheet(word: String, onRead: () -> Unit, onName: () -> Unit, onCopy: () -
             if (!t.equals(word, true)) tr = t
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(modifier = Modifier.warmTint(), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onRead, Modifier.weight(1f)) { Text(L("Escuchar desde aquí", "Listen from here"), maxLines = 1) }

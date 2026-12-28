@@ -187,7 +187,7 @@ fun DeleteForeverFlow(keys: List<String>, onDone: () -> Unit) {
     }
     val all = plan
     when {
-        need != null -> need!!.let { q -> AlertDialog(
+        need != null -> need!!.let { q -> AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { },
             title = { Text(L("Falta un permiso", "Permission needed")) },
             text = { Text(L("Android pide que confirmes la carpeta «${q.label}» para poder borrar archivos en ella. En la siguiente pantalla toca «Usar esta carpeta» y luego «Permitir». Solo se pide una vez por carpeta.",
@@ -197,12 +197,12 @@ fun DeleteForeverFlow(keys: List<String>, onDone: () -> Unit) {
                 try { picker.launch(q.folder) } catch (e: Exception) { need = null; failures = failures + L("Este teléfono no tiene selector de carpetas", "This phone has no folder picker") }
             }) { Text(L("Continuar", "Continue")) } },
             dismissButton = { TextButton(onClick = onDone) { Text(L("Cancelar", "Cancel")) } }) }
-        failures.isNotEmpty() && !busy -> AlertDialog(
+        failures.isNotEmpty() && !busy -> AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = onDone,
             title = { Text(L("Algunos archivos no se borraron", "Some files weren't deleted")) },
             text = { Text(failures.distinct().joinToString("\n") { "• $it" }, Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = onDone) { Text(L("Entendido", "Got it")) } })
-        all != null -> AlertDialog(
+        all != null -> AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { if (!busy) onDone() },
             title = { Text(if (keys.size == 1) L("¿Eliminar «${Library.get(keys[0])?.title.orEmpty()}» para siempre?", "Delete \"${Library.get(keys[0])?.title.orEmpty()}\" forever?")
                 else L("¿Eliminar ${keys.size} novelas para siempre?", "Delete ${keys.size} novels forever?")) },

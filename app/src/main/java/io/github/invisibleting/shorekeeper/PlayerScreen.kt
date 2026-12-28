@@ -134,7 +134,7 @@ fun PlayerScreen(key: String) {
             }
         }
     }
-    if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { VoiceSettings() }
+    if (sheet) ModalBottomSheet(modifier = Modifier.warmTint(), onDismissRequest = { sheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { VoiceSettings() }
 }
 
 private const val A0 = -0.90f      // extremos del arco, en medias vueltas

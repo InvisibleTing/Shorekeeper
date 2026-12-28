@@ -431,7 +431,7 @@ fun PluginsScreen() {
     }
     if (repoDialog) {
         var text by remember { mutableStateOf(Prefs.repos) }
-        AlertDialog(
+        AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { repoDialog = false },
             title = { Text(L("Repositorios de plugins", "Plugin repositories")) },
             text = {
@@ -483,7 +483,7 @@ fun RulesScreen() {
     if (adding) {
         var text by remember { mutableStateOf("") }
         var err by remember { mutableStateOf("") }
-        AlertDialog(
+        AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { adding = false },
             title = { Text(L("Añadir reglas", "Add rules")) },
             text = {

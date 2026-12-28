@@ -265,7 +265,7 @@ fun Root(showSplash: Boolean, sharedUrl: String?) {
 
     if (!splash && update != null) {
         val u = update!!
-        AlertDialog(
+        AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { if (updating < 0f) update = null },
             title = { Text(L("Nueva versión ${u.version}", "New version ${u.version}")) },
             text = {
@@ -295,7 +295,7 @@ fun Root(showSplash: Boolean, sharedUrl: String?) {
     }
     ManualTranslate.job?.let { if (!splash) ManualTranslateDialog(it) }
     if (!splash && versionNotes.isNotBlank()) {
-        AlertDialog(
+        AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { versionNotes = "" },
             title = { Text(L("Novedades de esta versión", "What's new")) },
             text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { SimpleMarkdown(versionNotes) } },

@@ -1,5 +1,6 @@
 package io.github.invisibleting.shorekeeper
 
+import androidx.compose.ui.Modifier
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -113,7 +114,7 @@ fun ManualTranslateDialog(j: ManualJob) {
             toast(ctx, L("Importando… mira Actividad", "Importing… see Activity"))
         }
     }
-    AlertDialog(
+    AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = { },
         title = { Text(L("Traducir con Google Traductor", "Translate with Google Translate")) },
         text = {

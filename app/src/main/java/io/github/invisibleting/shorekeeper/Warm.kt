@@ -43,15 +43,20 @@ object Warm {
     fun clock(m: Int) = "%02d:%02d".format(m / 60 % 24, m % 60)
 }
 
+/** Tiñe lo que dibuja. Multiplicar solo resta azul y algo de verde: el negro sigue negro y no se lava el contraste. */
+@Composable
+fun Modifier.warmTint(): Modifier {
+    val k by animateFloatAsState(if (Warm.active) 0.15f + Warm.strength * 0.85f else 0f, tween(900), label = "calida")
+    return drawWithContent {
+        drawContent()
+        if (k > 0.004f) drawRect(Color(1f, 1f - 0.34f * k, 1f - 0.72f * k), blendMode = BlendMode.Modulate)
+    }
+}
+
 @Composable
 fun WarmLight(content: @Composable () -> Unit) {
     LaunchedEffect(Unit) { while (true) { Warm.minute = Warm.now(); delay(20_000) } }
-    val k by animateFloatAsState(if (Warm.active) 0.15f + Warm.strength * 0.85f else 0f, tween(900), label = "calida")
-    Box(Modifier.fillMaxSize().drawWithContent {
-        drawContent()
-        // Multiplicar solo resta azul y algo de verde: el negro sigue negro y no se lava el contraste.
-        if (k > 0.004f) drawRect(Color(1f, 1f - 0.34f * k, 1f - 0.72f * k), blendMode = BlendMode.Multiply)
-    }) { content() }
+    Box(Modifier.fillMaxSize().warmTint()) { content() }
 }
 
 @Composable
