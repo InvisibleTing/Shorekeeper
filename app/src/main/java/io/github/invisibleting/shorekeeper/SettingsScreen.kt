@@ -184,6 +184,9 @@ private fun Appearance() {
             Slider(Prefs.artSpeed, { Prefs.setArtSpeed(it) }, valueRange = 0.5f..2.5f)
         }
     }
+    Gap(6)
+    WarmSettings()
+    Gap(6)
     SwitchRow(L("Cristal líquido", "Liquid glass"), Live.liquid,
         if (android.os.Build.VERSION.SDK_INT >= 33) L("Los paneles difuminan y deforman el fondo como un vidrio real", "Panels blur and bend the background like real glass")
         else L("Necesita Android 13 o más nuevo", "Needs Android 13 or newer")) { Live.putLiquid(it) }
@@ -636,6 +639,8 @@ private fun ProfilePage() {
                 modifier = Modifier.weight(1f), textAlign = TextAlign.End)
         }
     }
+    Gap(12)
+    ReadCalendar()
     Gap(12)
     Button(onClick = {
         scope.launch {

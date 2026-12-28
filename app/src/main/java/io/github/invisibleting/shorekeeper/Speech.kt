@@ -222,6 +222,22 @@ object Speech {
         if (playing) runFrom(target) else { idx = target; wordStart = -1; SpeechService.update() }
     }
 
+    /** Cambió lo que la voz se salta: se vuelve a repartir el capítulo sin perder el lugar. */
+    fun refilter() {
+        if (!active || paras.isEmpty()) return
+        val at = current
+        units = VoiceFilter.units(paras, splitUnits(paras))
+        idx = if (at == null) 0 else units.indexOfFirst { it.para > at.para || it.para == at.para && it.end > at.start }.coerceAtLeast(0)
+        settingsChanged()
+    }
+
+    /** Cambiaron los nombres corregidos: el capítulo se vuelve a leer del disco desde el mismo párrafo. */
+    fun renamed(key: String) {
+        if (!active || novelKey != key) return
+        val n = Library.get(key) ?: return
+        if (playing) play(n, chapter, null, current?.para ?: 0, translated) else stop()
+    }
+
     /** Ir a una frase concreta (barra de avance del audiolibro). */
     fun seek(i: Int) = skip(i - idx)
 
@@ -276,6 +292,7 @@ object Speech {
             val chs = Library.chapters(n.key)
             val c = chs[ch]
             val list = given ?: withContext(Dispatchers.IO) {
+                Names.of(n.key).fix(run {
                 val raw = fetchChapter(n, c.path, save = n.inLibrary)
                 if (!translated) raw else {
                     Library.loadTranslation(n.key, c.path, Prefs.targetLang, raw)
@@ -283,11 +300,12 @@ object Speech {
                             if (n.inLibrary) Library.saveTranslation(n.key, c.path, Prefs.targetLang, it)
                         }
                 }
+                })
             }
             synchronized(edgeCache) { edgeCache.values.forEach { it.cancel() }; edgeCache.clear() }
             synchronized(piperCache) { piperCache.values.forEach { it.cancel() }; piperCache.clear() }
             paras = list
-            units = splitUnits(list)
+            units = VoiceFilter.units(list, splitUnits(list))
             chapter = ch
             chapterName = c.name
             idx = units.indexOfFirst { it.para >= fromPara }.coerceAtLeast(0)
@@ -375,7 +393,7 @@ object Speech {
     }
 
     private suspend fun speak(i: Int, u: Utt) {
-        val text = paras[u.para].substring(u.start, u.end)
+        val text = VoiceFilter.mask(paras[u.para].substring(u.start, u.end))
         val t0 = System.currentTimeMillis()
         try {
             when (engineInUse) {
@@ -396,7 +414,7 @@ object Speech {
         synchronized(edgeCache) {
             if (s != edgeSig) { edgeCache.values.forEach { it.cancel() }; edgeCache.clear(); edgeSig = s }
             edgeCache[i]?.let { return it }
-            val text = paras[u.para].substring(u.start, u.end)
+            val text = VoiceFilter.mask(paras[u.para].substring(u.start, u.end))
             val d = scope.async(Dispatchers.IO) { EdgeTts.synth(text, Prefs.ttsVoice, Prefs.ttsRate, Prefs.ttsPitch, Prefs.ttsVolume) }
             edgeCache[i] = d
             // Limpia lo ya leído.
@@ -437,7 +455,7 @@ object Speech {
         synchronized(piperCache) {
             if (s != piperSig) { piperCache.values.forEach { it.cancel() }; piperCache.clear(); piperSig = s }
             piperCache[i]?.let { return it }
-            val text = paras[u.para].substring(u.start, u.end)
+            val text = VoiceFilter.mask(paras[u.para].substring(u.start, u.end))
             val d = scope.async(Dispatchers.Default) { Piper.synth(Prefs.piperVoice, text, Prefs.ttsRate) }
             piperCache[i] = d
             piperCache.keys.filter { it < i - 2 }.forEach { piperCache.remove(it)?.cancel() }

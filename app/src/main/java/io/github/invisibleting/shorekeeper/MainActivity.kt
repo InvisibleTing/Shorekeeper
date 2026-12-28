@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
             Nav.go(Screen.Player(Speech.novelKey))
         if (savedInstanceState == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) openReader(intent)
         setContent {
-            AppTheme { GlassScope { Root(showSplash = fromLauncher && Prefs.splash, sharedUrl = shared) } }
+            AppTheme { WarmLight { GlassScope { Root(showSplash = fromLauncher && Prefs.splash, sharedUrl = shared) } } }
         }
     }
 

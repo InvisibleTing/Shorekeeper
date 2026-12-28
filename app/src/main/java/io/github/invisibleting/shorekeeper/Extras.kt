@@ -215,18 +215,18 @@ object Stats {
         Prefs.setString("stNovels", o.toString())
     }
 
-    fun chapterDone() { touchDay(); chapters++; Prefs.setString("stChapters", chapters.toString()) }
+    fun chapterDone() { touchDay(); DayLog.add(chapters = 1); chapters++; Prefs.setString("stChapters", chapters.toString()) }
 
     fun addRead(key: String, ms: Long) {
         if (ms < 3000) return
         val m = ms.coerceAtMost(3 * 3600_000L)
-        touchDay(); readMs += m; Prefs.setString("stRead", readMs.toString()); addNovel(key, m)
+        touchDay(); DayLog.add(read = m); readMs += m; Prefs.setString("stRead", readMs.toString()); addNovel(key, m)
     }
 
     fun addListen(key: String, ms: Long) {
         if (ms <= 0) return
         val m = ms.coerceAtMost(600_000L)
-        touchDay(); listenMs += m; Prefs.setString("stListen", listenMs.toString()); if (key.isNotBlank()) addNovel(key, m)
+        touchDay(); DayLog.add(listen = m); listenMs += m; Prefs.setString("stListen", listenMs.toString()); if (key.isNotBlank()) addNovel(key, m)
     }
 
     /** La novela con más tiempo (leyendo + escuchando). */

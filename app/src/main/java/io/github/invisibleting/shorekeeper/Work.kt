@@ -633,7 +633,8 @@ object Exporter {
                 untranslated.forEach { failed += chs[range[it]].name + L(" (sin traducir)", " (untranslated)") }
             }
             pr.phase(L("Creando el archivo ${if (manual) "DOCX" else format.uppercase()}…", "Building ${if (manual) "DOCX" else format.uppercase()} file…"), 0, 0.95f, 1f)
-            results.forEach { if (it != null) out += it }
+            val names = Names.of(n.key)          // los nombres que corregiste también salen bien en el archivo
+            results.forEach { if (it != null) out += if (names.empty) it else Chapter(names.fix(it.title), names.fix(it.paragraphs)) }
             val cover = n.cover?.let { Covers.normalize(Http.bytes(it)) }
             var summary = n.summary
             var title = n.title
@@ -731,6 +732,7 @@ object AudioExport {
             val folder = safeFileName(n.title)
             val failed = ArrayList<String>()
             val sys = if (engine == "system") SystemTtsFile(App.ctx).also { it.open() } else null
+            val names = Names.of(n.key)
             val tmpWav = File(App.ctx.cacheDir, "mp3_parte_${j.id}.wav")
             try {
                 for (i in range) {
@@ -741,6 +743,7 @@ object AudioExport {
                         var paras = fetchChapter(n, c.path, true).filter { !it.startsWith(IMG) }
                         if (translate) paras = Library.loadTranslation(n.key, c.path, lang, paras)
                             ?: Translator.translate(paras, "auto", lang, trEngine, phone).also { Library.saveTranslation(n.key, c.path, lang, it) }
+                        paras = VoiceFilter.paragraphs(names.fix(paras)).ifEmpty { paras }
                         val parts = if (engine == "edge") chunks(c.name, paras) else chunks(c.name, paras).flatMap { splitShort(it) }
                         val audio = java.io.ByteArrayOutputStream()
                         var aac: AacWriter? = null

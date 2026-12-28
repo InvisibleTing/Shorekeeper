@@ -178,11 +178,16 @@ fun ReaderScreen(key: String, startIndex: Int) {
 
     // La voz está leyendo esta misma novela y capítulo.
     val speechHere = Speech.active && Speech.novelKey == key && Speech.chapter == index && !Speech.loading
-    val shown: List<String> = when {
-        speechHere -> Speech.paras
-        showTranslated && translated != null -> translated!!
-        else -> paras
-    }
+    // Los nombres corregidos se aplican al mostrar; lo que lee la voz ya viene corregido.
+    val names = remember(key, Names.ver) { Names.of(key) }
+    val raw = if (showTranslated && translated != null) translated!! else paras
+    val fixed = remember(raw, names) { names.fix(raw) }
+    val shown: List<String> = if (speechHere) Speech.paras else fixed
+    val chapterTitle = names.fix(chapters[index].name)
+    var word by remember { mutableStateOf<Triple<String, Int, String>?>(null) }     // palabra tocada, su párrafo y el texto del párrafo
+    var fixing by remember { mutableStateOf<String?>(null) }
+    var edgeInfo by remember { mutableStateOf("") }
+    val layouts = remember { HashMap<Int, androidx.compose.ui.text.TextLayoutResult>() }
 
     // Tiempo de lectura para el perfil.
     // Solo cuenta con la app a la vista (antes sumaba también el tiempo en segundo plano).
@@ -333,6 +338,51 @@ fun ReaderScreen(key: String, startIndex: Int) {
         }
     }
 
+    fun flipDay() {
+        if (theme.bg.luminance() < 0.5f) { Prefs.setString("readerNight", theme.id); Prefs.setReaderTheme(Prefs.getString("readerDay", "papel")) }
+        else { Prefs.setString("readerDay", theme.id); Prefs.setReaderTheme(Prefs.getString("readerNight", "noche")) }
+    }
+    fun flipTranslation() {
+        showTranslated = !showTranslated
+        if (Speech.active && Speech.novelKey == key) Speech.pause()
+        if (showTranslated && translated == null) scope.launch { translateNow() }
+    }
+    fun flipAuto() {
+        auto = !auto
+        if (auto) {
+            if (Speech.active && Speech.novelKey == key) Speech.stop()
+            bars = false
+            toast(ctx, L("Toca el centro para cambiar la velocidad o detenerlo", "Tap the center to change the speed or stop"))
+        }
+    }
+    // Los gestos se escuchan una sola vez; así usan siempre lo que hay ahora en pantalla.
+    val nowBars = androidx.compose.runtime.rememberUpdatedState(bars)
+    val act = androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { a ->
+        when (a) {
+            "nextCh" -> if (index < chapters.size - 1) goChapter(index + 1) else nextPart?.let { goNextPart(it) }
+            "prevCh" -> goChapter(index - 1)
+            "voice" -> if (speechHere) Speech.toggle() else startSpeech((list.firstVisibleItemIndex - 1).coerceAtLeast(0))
+            "auto" -> flipAuto()
+            "tr" -> flipTranslation()
+            "day" -> flipDay()
+        }
+    }
+    fun readFrom(p: Int) { if (speechHere) Speech.fromParagraph(p) else startSpeech(p); toast(ctx, L("Leyendo desde aquí", "Reading from here")) }
+    val held = androidx.compose.runtime.rememberUpdatedState<(androidx.compose.ui.geometry.Offset, Float) -> Unit> { o, d ->
+        val y = o.y + list.layoutInfo.viewportStartOffset
+        val item = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
+        val p = (item?.index ?: 0) - 1
+        if (item != null && p in shown.indices && !shown[p].startsWith(IMG)) {
+            Haptics.tick(ctx)
+            if (ReadStyle.hold == "leer") readFrom(p) else {
+                val text = shown[p]
+                val at = layouts[p]?.takeIf { it.layoutInput.text.text == text }?.getOffsetForPosition(androidx.compose.ui.geometry.Offset(o.x - Prefs.margin * d, y - item.offset)) ?: -1
+                val w = if (at < 0) "" else Regex("[\\p{L}\\p{N}]+(?:['’-]\\p{L}+)*").findAll(text).firstOrNull { at >= it.range.first && at <= it.range.last + 1 }?.value.orEmpty()
+                word = Triple(w, p, text)
+            }
+        }
+    }
+
     val font = when (Prefs.fontFamily) { "sans" -> FontFamily.SansSerif; "mono" -> FontFamily.Monospace; else -> Serif }
     val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
         color = theme.fg, fontFamily = font, fontSize = Prefs.fontSize.sp, lineHeight = Prefs.lineHeight.em,
@@ -357,28 +407,19 @@ fun ReaderScreen(key: String, startIndex: Int) {
             }
         } else {
             LazyColumn(
-                Modifier.fillMaxSize().pointerInput(Prefs.tapZones) {
+                Modifier.fillMaxSize().edgeSlide(ReadStyle.edges) { edgeInfo = it }.pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { o ->
-                            val w = size.width
                             val h = list.layoutInfo.viewportSize.height.toFloat()
-                            if (Prefs.tapZones && !bars && o.x < w * 0.28f) {
-                                scope.launch { list.animateScrollBy(-h * 0.9f) }
-                            } else if (Prefs.tapZones && !bars && o.x > w * 0.72f) {
-                                scope.launch { list.animateScrollBy(h * 0.9f) }
-                            } else {
-                                bars = !bars
+                            when (if (!Prefs.tapZones || nowBars.value) "menu" else ReadStyle.at(o.x / size.width, o.y / size.height)) {
+                                "prev" -> scope.launch { list.animateScrollBy(-h * 0.9f) }
+                                "next" -> scope.launch { list.animateScrollBy(h * 0.9f) }
+                                "none" -> {}
+                                "menu" -> bars = !bars
+                                else -> { Haptics.tick(ctx); act.value(ReadStyle.at(o.x / size.width, o.y / size.height)) }
                             }
                         },
-                        onLongPress = { o ->
-                            // Mantener pulsado un párrafo: leer en voz alta desde ahí.
-                            val item = list.layoutInfo.visibleItemsInfo.firstOrNull { o.y >= it.offset && o.y < it.offset + it.size }
-                            val p = (item?.index ?: 1) - 1
-                            if (p in shown.indices) {
-                                if (speechHere) Speech.fromParagraph(p) else startSpeech(p)
-                                toast(ctx, L("Leyendo desde aquí", "Reading from here"))
-                            }
-                        },
+                        onLongPress = { o -> held.value(o, density) },
                     )
                 },
                 state = list,
@@ -387,7 +428,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
                 item {
                     Text(L("CAPÍTULO ${index + 1} DE ${chapters.size}", "CHAPTER ${index + 1} OF ${chapters.size}"), Modifier.padding(top = 22.dp),
                         style = SkType.Strap, color = theme.fg.copy(alpha = 0.6f))
-                    Text(chapters[index].name, Modifier.padding(top = 6.dp, bottom = 22.dp), color = theme.fg,
+                    Text(chapterTitle, Modifier.padding(top = 6.dp, bottom = 22.dp), color = theme.fg,
                         fontFamily = Garamond, fontWeight = FontWeight.Medium, fontSize = (Prefs.fontSize * 1.45f).sp, lineHeight = (Prefs.fontSize * 1.8f).sp)
                     if (translating) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 12.dp), color = theme.accent)
                 }
@@ -397,21 +438,18 @@ fun ReaderScreen(key: String, startIndex: Int) {
                             contentScale = ContentScale.FillWidth)
                     } else {
                         val u = if (speechHere) Speech.current else null
-                        val text = if (u != null && u.para == i && u.end <= p.length) buildAnnotatedString {
-                            append(p.substring(0, u.start))
-                            withStyle(SpanStyle(background = theme.accent.copy(alpha = 0.20f))) {
+                        val bold = if (ReadStyle.focus == "inicio") remember(p) { ReadStyle.starts(p) } else null
+                        val text = buildAnnotatedString {
+                            append(p)
+                            bold?.forEach { addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.first, it.last + 1) }
+                            if (u != null && u.para == i && u.end <= p.length) {
+                                addStyle(SpanStyle(background = theme.accent.copy(alpha = 0.20f)), u.start, u.end)
                                 val ws = Speech.wordStart; val we = Speech.wordEnd
-                                if (ws >= u.start && we <= u.end && we > ws) {
-                                    append(p.substring(u.start, ws))
-                                    withStyle(SpanStyle(color = theme.accent, background = theme.accent.copy(alpha = 0.28f), fontWeight = FontWeight.SemiBold)) {
-                                        append(p.substring(ws, we))
-                                    }
-                                    append(p.substring(we, u.end))
-                                } else append(p.substring(u.start, u.end))
+                                if (ws >= u.start && we <= u.end && we > ws)
+                                    addStyle(SpanStyle(color = theme.accent, background = theme.accent.copy(alpha = 0.28f), fontWeight = FontWeight.SemiBold), ws, we)
                             }
-                            append(p.substring(u.end))
-                        } else buildAnnotatedString { append(p) }
-                        Text(text, Modifier.fillMaxWidth().padding(bottom = (Prefs.fontSize * Prefs.paraSpacing).dp), style = bodyStyle)
+                        }
+                        Text(text, Modifier.fillMaxWidth().padding(bottom = (Prefs.fontSize * Prefs.paraSpacing).dp), style = bodyStyle, onTextLayout = { layouts[i] = it })
                     }
                 }
                 item {
@@ -430,8 +468,13 @@ fun ReaderScreen(key: String, startIndex: Int) {
         }
       }
 
+        if (ReadStyle.focus == "regla" && !loading && error.isBlank())
+            ReadingRuler(theme.bg, theme.accent, with(androidx.compose.ui.platform.LocalDensity.current) { (Prefs.fontSize * Prefs.lineHeight).sp.toPx() })
+        if (edgeInfo.isNotEmpty()) Text(edgeInfo, Modifier.align(Alignment.Center).clip(RoundedCornerShape(20.dp)).background(theme.bg.copy(alpha = 0.94f))
+            .border(1.dp, theme.accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp)).padding(horizontal = 22.dp, vertical = 14.dp), color = theme.fg, style = MaterialTheme.typography.titleMedium)
+
         // Línea de estado discreta (hora, capítulo, avance, batería).
-        if (Prefs.showStatus && !bars && !loading) StatusLine(theme, chapters[index].name, index + 1, chapters.size,
+        if (Prefs.showStatus && !bars && !loading) StatusLine(theme, chapterTitle, index + 1, chapters.size,
             list.firstVisibleItemIndex.toFloat() / list.layoutInfo.totalItemsCount.coerceAtLeast(1), Modifier.align(Alignment.BottomCenter))
 
         // Barra superior
@@ -444,21 +487,14 @@ fun ReaderScreen(key: String, startIndex: Int) {
                         Text(n.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = if (n.title.length <= 34 && n.title.any { it in 'a'..'z' }) SkType.Page.copy(fontSize = 24.sp, lineHeight = 28.sp)
                                     else MaterialTheme.typography.titleMedium)
-                        Text(chapters[index].name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Garamond))
+                        Text(chapterTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Garamond))
                     }
-                    IconButton(onClick = {
-                        if (theme.bg.luminance() < 0.5f) { Prefs.setString("readerNight", theme.id); Prefs.setReaderTheme(Prefs.getString("readerDay", "papel")) }
-                        else { Prefs.setString("readerDay", theme.id); Prefs.setReaderTheme(Prefs.getString("readerNight", "noche")) }
-                    }) { Icon(painterResource(if (theme.bg.luminance() < 0.5f) R.drawable.ic_sun else R.drawable.ic_moon), L("Día / noche", "Day / night")) }
+                    IconButton(onClick = { flipDay() }) { Icon(painterResource(if (theme.bg.luminance() < 0.5f) R.drawable.ic_sun else R.drawable.ic_moon), L("Día / noche", "Day / night")) }
                     val src = Sources.get(n.sourceId)
                     if (src != null && src.kind != "local") TextButton(onClick = {
                         ManualTranslate.open(ctx, ManualTranslate.googleWebUrl(src.webUrl(chapters[index].path)))
                     }) { Text("G", color = theme.accent, fontWeight = FontWeight.Bold) }
-                    TextButton(onClick = {
-                        showTranslated = !showTranslated
-                        if (Speech.active && Speech.novelKey == key) Speech.pause()
-                        if (showTranslated && translated == null) scope.launch { translateNow() }
-                    }) { Text(if (showTranslated) L("Original", "Original") else L("Traducir", "Translate"), color = theme.accent) }
+                    TextButton(onClick = { flipTranslation() }) { Text(if (showTranslated) L("Original", "Original") else L("Traducir", "Translate"), color = theme.accent) }
                 }
             }
         }
@@ -481,14 +517,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
                         IconButton(onClick = {
                             if (speechHere) panelOpen = true else startSpeech((list.firstVisibleItemIndex - 1).coerceAtLeast(0))
                         }) { Icon(painterResource(R.drawable.ic_n_headphones), L("Leer en voz alta", "Read aloud")) }
-                        IconButton(onClick = {
-                            auto = !auto
-                            if (auto) {
-                                if (Speech.active && Speech.novelKey == key) Speech.stop()
-                                bars = false
-                                toast(ctx, L("Toca el centro para cambiar la velocidad o detenerlo", "Tap the center to change the speed or stop"))
-                            }
-                        }) { Icon(painterResource(R.drawable.ic_scroll), L("Desplazamiento automático", "Auto-scroll"), tint = if (auto) theme.accent else theme.fg) }
+                        IconButton(onClick = { flipAuto() }) { Icon(painterResource(R.drawable.ic_scroll), L("Desplazamiento automático", "Auto-scroll"), tint = if (auto) theme.accent else theme.fg) }
                         IconButton(onClick = { sheet = "ajustes" }) { Icon(Icons.Default.Settings, L("Ajustes de lectura", "Reading settings")) }
                         IconButton(enabled = index < chapters.size - 1, onClick = { goChapter(index + 1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, L("Siguiente", "Next")) }
                     }
@@ -509,9 +538,19 @@ fun ReaderScreen(key: String, startIndex: Int) {
         }
     }
 
+    word?.let { (w, p, text) ->
+        WordSheet(w, onRead = { word = null; readFrom(p) }, onName = { word = null; fixing = w }, onCopy = { word = null; copyText(ctx, "Shorekeeper", text) }) { word = null }
+    }
+    fixing?.let { w ->
+        val before = remember { Names.ver }
+        NamesDialog(key, w, shown) { fixing = null; if (Names.ver != before) Speech.renamed(key) }
+    }
     if (sheet == "ajustes") {
         ModalBottomSheet(onDismissRequest = { sheet = "" }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.heightIn(max = 620.dp).padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) { ReaderSettings() }
+            Column(Modifier.heightIn(max = 620.dp).padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
+                TextButton(onClick = { sheet = ""; fixing = "" }) { Text(L("Corregir nombres de esta novela", "Fix names in this novel")) }
+                ReaderSettings()
+            }
         }
     }
     if (sheet == "voz") {
@@ -659,6 +698,8 @@ fun VoiceSettings() {
     Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
         Text(L("Voz", "Voice"), style = MaterialTheme.typography.titleLarge)
         Gap()
+        VoiceFilterSettings()
+        Gap(10)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(Prefs.ttsEngine == "edge", { Prefs.setTtsEngine("edge"); Speech.settingsChanged() }, { Text(L("Edge neural (internet)", "Edge neural (online)")) })
             FilterChip(Prefs.ttsEngine == "piper", { Prefs.setTtsEngine("piper"); Speech.settingsChanged() }, { Text(L("Sin internet", "Offline")) })
@@ -827,14 +868,15 @@ fun ReaderSettings() {
             Slider(if (Prefs.brightness < 0f) 0.5f else Prefs.brightness, { Prefs.setBrightness(it) }, Modifier.weight(1f),
                 valueRange = 0.02f..1f, enabled = Prefs.brightness >= 0f)
         }
-        SwitchRow(L("Tocar los lados para pasar página", "Tap sides to turn page"), Prefs.tapZones,
-            L("Izquierda: atrás · Derecha: adelante · Centro: menú", "Left: back · Right: forward · Center: menu")) { Prefs.setTapZones(it) }
+        Gap(6)
+        GestureSettings()
+        Gap(6)
         SwitchRow(L("Línea de estado (hora, avance, batería)", "Status line (time, progress, battery)"), Prefs.showStatus) { Prefs.setShowStatus(it) }
         SwitchRow(L("Pantalla siempre encendida", "Keep screen on"), Prefs.keepScreenOn) { Prefs.setKeepScreenOn(it) }
         SwitchRow(L("Pasar página con el volumen", "Volume keys scroll"), Prefs.volumeKeys) { Prefs.setVolumeKeys(it) }
         SwitchRow(L("Traducir siempre al abrir", "Always translate"), Prefs.autoTranslate) { Prefs.setAutoTranslate(it) }
         Gap(4)
-        Text(L("Consejo: mantén pulsado un párrafo para escucharlo desde ahí.", "Tip: long-press a paragraph to listen from there."),
+        Text(L("Consejo: mantén pulsada una palabra para ver qué significa, corregir un nombre o escuchar desde ahí.", "Tip: long-press a word to see its meaning, fix a name or listen from there."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
