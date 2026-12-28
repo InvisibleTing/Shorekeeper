@@ -182,7 +182,7 @@ private fun SlideRow(label: String, value: String, v: Float, range: ClosedFloati
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(92.dp), style = MaterialTheme.typography.bodyMedium)
         Slider(v, onChange, Modifier.weight(1f), valueRange = range)
-        Text(value, Modifier.width(44.dp).padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(value, Modifier.width(56.dp).padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -266,7 +266,7 @@ private fun ThemeEditor(start: ReadTheme, onDismiss: () -> Unit) {
     var t by remember { mutableStateOf(start) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            try { val name = withContext(Dispatchers.IO) { ReadLook.importImage(ctx, uri) }; t = t.copy(image = name) }
+            try { val name = withContext(Dispatchers.IO) { ReadLook.importImage(ctx, uri) }; t = t.copy(image = name, shown = if (t.image.isBlank()) 0.4f else t.shown) }
             catch (e: Exception) { ErrorLog.record("Imagen del tema", e); toast(ctx, L("No se pudo usar: ", "Couldn't use it: ") + e.message) }
         }
     }
