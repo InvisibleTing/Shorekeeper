@@ -170,12 +170,16 @@ private fun Appearance() {
     Gap(12)
     SwitchRow(L("Fondo con el arte de Shorekeeper", "Shorekeeper art background"), Prefs.artBackground) { Prefs.setArtBackground(it) }
     if (Prefs.artBackground) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(Live.video, { Live.putVideo(true) }, { Text(L("Fondo nuevo", "New background")) })
+            FilterChip(!Live.video, { Live.putVideo(false) }, { Text(L("Fondo anterior", "Previous background")) })
+        }
         Text(L("Intensidad del fondo", "Background strength"), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.artStrength, { Prefs.setArtStrength(it) }, valueRange = 0.1f..1f)
-        Text(L("Distancia del fondo", "Background distance"), style = MaterialTheme.typography.labelLarge)
+        if (!Live.video) { Text(L("Distancia del fondo", "Background distance"), style = MaterialTheme.typography.labelLarge)
         Slider(Prefs.artDistance, { Prefs.setArtDistance(it) }, valueRange = 0f..1f)
         Text(L("A la izquierda se ve de cerca; a la derecha, lejos y casi completo, como la imagen original.", "Left: close up. Right: far away and almost whole, like the original picture."),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         SwitchRow(L("Fondo en movimiento", "Moving background"), Live.move,
             L("Ella respira y parpadea; el viento mueve su cabello y las telas, y las mariposas vuelan. Gasta algo más de batería y se detiene con el ahorro de batería.",
                 "She breathes and blinks; hair and water sway. Uses a bit more battery and stops in battery saver.")) { Live.putMove(it) }
@@ -192,7 +196,7 @@ private fun Appearance() {
         else L("Necesita Android 13 o más nuevo", "Needs Android 13 or newer")) { Live.putLiquid(it) }
     SwitchRow(L("Fondo vivo", "Live background"), Live.on,
         L("Mariposas de luz y destellos que se mueven despacio", "Light butterflies and sparkles drifting slowly")) { Live.putOn(it) }
-    if (Live.on) SwitchRow(L("Mover el fondo al inclinar el teléfono", "Move background when tilting"), Live.tilt) { Live.putTilt(it) }
+    if (Live.on && !Live.video) SwitchRow(L("Mover el fondo al inclinar el teléfono", "Move background when tilting"), Live.tilt) { Live.putTilt(it) }
     SwitchRow(L("Vibración suave", "Gentle haptics"), Live.haptics,
         L("Al cambiar de pestaña, girar el carrusel y terminar una tarea", "When switching tabs, spinning the carousel and finishing a task")) { Live.putHaptics(it) }
     SwitchRow(L("Animación de entrada", "Intro animation"), Prefs.splash, L("Al abrir desde el ícono. Se salta tocando la pantalla.", "When opening from the icon. Tap to skip.")) {

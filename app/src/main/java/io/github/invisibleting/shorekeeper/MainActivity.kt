@@ -194,15 +194,21 @@ private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, de
     // Arriba de la Biblioteca el fondo se ve casi completo; al bajar se atenúa hasta la intensidad elegida.
     val a = (1f - p) * 1f + p * base
     // La imagen no cambia de tamaño ni de lugar entre pestañas: solo se atenúa. Se mueve un poco al inclinar.
+    val video = Live.video && !ArtVideo.failed
     val m = Modifier.fillMaxSize().graphicsLayer {
         alpha = a
+        // El video no se agranda ni se inclina: se cortaría la mano.
+        if (video) return@graphicsLayer
         scaleX = 1.08f; scaleY = 1.08f
         val tilt = 12f * density
         // La copia quieta que lee el cristal no se inclina si encima va la animada: así el cristal no se recalcula al mover el teléfono.
         if (moving || !Live.move) { translationX = -Live.tx * tilt; translationY = Live.ty * tilt }
     }
     // Con la intensidad casi en cero no se ve: tampoco se calcula.
-    if (moving && a < 0.02f) Box(Modifier.fillMaxSize().background(bg)) else if (moving) LivingArt(Modifier.fillMaxSize().background(bg).then(m)) else StillArt(Modifier.fillMaxSize().background(bg).then(m))
+    if (moving && a < 0.02f) Box(Modifier.fillMaxSize().background(bg)) else {
+        val on = Modifier.fillMaxSize().background(bg).then(m)
+        if (video) { if (moving) VideoArt(on) else VideoStill(on) } else if (moving) LivingArt(on) else StillArt(on)
+    }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
         0f to bg.copy(alpha = 0.10f * p),
         0.5f to bg.copy(alpha = 0.10f + 0.25f * p),

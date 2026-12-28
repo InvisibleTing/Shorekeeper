@@ -57,6 +57,10 @@ object Live {
     /** La imagen de fondo se mueve (respira, ondea el cabello, aletean las mariposas). */
     var move by mutableStateOf(Prefs.getString("liveMove", "1") == "1")
     fun putMove(v: Boolean) { move = v; Prefs.setString("liveMove", if (v) "1" else "0") }
+    /** Qué fondo: el nuevo en video, o el anterior (imagen que la app mueve por su cuenta). */
+    var video by mutableStateOf(Prefs.getString("fondoTipo", "video") == "video"); private set
+    fun putVideo(v: Boolean) { video = v; Prefs.setString("fondoTipo", if (v) "video" else "vivo") }
+    val art: Int get() = if (video) R.drawable.fondo_nuevo else R.drawable.fondo
     var tilt by mutableStateOf(Prefs.getString("liveTilt", "1") == "1")
     var haptics by mutableStateOf(Prefs.getString("haptics", "1") == "1")
     /** Cristal líquido real (Android 13+). */

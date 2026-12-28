@@ -463,7 +463,7 @@ fun SplashScreen(onNear: () -> Unit = {}, onDone: () -> Unit) {
             drawRect(Brush.radialGradient(listOf(Color(20, 30, 90).copy(alpha = 0.9f), Color.Transparent), Offset(size.width / 2, size.height * 0.43f), size.maxDimension * 0.7f))
         }
         // El fondo de la app aparece al final.
-        Image(painterResource(R.drawable.fondo), null, Modifier.fillMaxSize().graphicsLayer { alpha = 0.38f * easeInOut(seg(anim.value, 4.60f, 5.45f)) },
+        Image(painterResource(Live.art), null, Modifier.fillMaxSize().graphicsLayer { alpha = 0.38f * easeInOut(seg(anim.value, 4.60f, 5.45f)) },
             contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
         Canvas(Modifier.fillMaxSize()) {
             val t0 = anim.value; val t = t0 - 1.55f

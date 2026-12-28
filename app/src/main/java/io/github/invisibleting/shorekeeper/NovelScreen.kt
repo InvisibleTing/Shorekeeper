@@ -146,7 +146,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
         }
         val strong = if (android.os.Build.VERSION.SDK_INT >= 31) 0.75f else 0.4f
         if (!cover.isNullOrBlank()) AsyncImage(cover, null, bgMod.blur(36.dp).alpha(if (isDark()) strong else strong * 0.8f), contentScale = ContentScale.Crop)
-        else androidx.compose.foundation.Image(painterResource(R.drawable.fondo), null, bgMod.alpha(0.5f), contentScale = ContentScale.Crop)
+        else androidx.compose.foundation.Image(painterResource(Live.art), null, bgMod.alpha(0.5f), contentScale = ContentScale.Crop)
         val bgc = MaterialTheme.colorScheme.background
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bgc.copy(alpha = 0.15f), 0.35f to bgc.copy(alpha = 0.35f), 1f to bgc.copy(alpha = 0.8f))))
       }
