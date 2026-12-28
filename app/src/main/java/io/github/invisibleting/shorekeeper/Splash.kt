@@ -441,7 +441,7 @@ private fun DrawScope.drawCocoon(m: SplashModel, t0: Float) {
 }
 
 @Composable
-fun SplashScreen(onDone: () -> Unit) {
+fun SplashScreen(onNear: () -> Unit = {}, onDone: () -> Unit) {
     val anim = remember { Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -452,6 +452,8 @@ fun SplashScreen(onDone: () -> Unit) {
         anim.animateTo(SPLASH_TOTAL, tween((SPLASH_TOTAL * 1000).toInt(), easing = LinearEasing))
         onDone()
     }
+    // Poco antes de terminar se prepara la app debajo: así la entrada se desvanece sobre ella y no hay un salto a negro.
+    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { anim.value >= 5.05f }.collect { if (it) onNear() } }
     val model = remember { SplashModel() }
     val measurer = rememberTextMeasurer()
     // El tiempo solo se lee al dibujar: la pantalla no se recompone en cada cuadro.

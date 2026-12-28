@@ -184,7 +184,10 @@ internal object ArtPace {
     private val wait = longArrayOf(25, 33, 42)                 // milisegundos entre cuadros
     var level by mutableStateOf(0); private set
     /** Mientras se desliza entre pestañas el fondo espera: la pantalla queda libre para seguir al dedo. */
-    var hold by mutableStateOf(false)
+    var scrolling by mutableStateOf(false)
+    /** Mientras la animación de entrada lo tapa tampoco se dibuja. */
+    var covered by mutableStateOf(false)
+    val hold: Boolean get() = scrolling || covered
     private var slow = 0
 
     val step: Long get() = wait[level]

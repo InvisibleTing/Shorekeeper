@@ -184,7 +184,8 @@ private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, de
         // La copia quieta que lee el cristal no se inclina si encima va la animada: así el cristal no se recalcula al mover el teléfono.
         if (moving || !Live.move) { translationX = -Live.tx * tilt; translationY = Live.ty * tilt }
     }
-    if (moving) LivingArt(Modifier.fillMaxSize().background(bg).then(m)) else StillArt(Modifier.fillMaxSize().background(bg).then(m))
+    // Con la intensidad casi en cero no se ve: tampoco se calcula.
+    if (moving && a < 0.02f) Box(Modifier.fillMaxSize().background(bg)) else if (moving) LivingArt(Modifier.fillMaxSize().background(bg).then(m)) else StillArt(Modifier.fillMaxSize().background(bg).then(m))
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
         0f to bg.copy(alpha = 0.10f * p),
         0.5f to bg.copy(alpha = 0.10f + 0.25f * p),
@@ -195,6 +196,8 @@ private fun ArtImage(progress: Float, bg: androidx.compose.ui.graphics.Color, de
 @Composable
 fun Root(showSplash: Boolean, sharedUrl: String?) {
     var splash by rememberSaveable { mutableStateOf(showSplash) }
+    var near by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ArtPace.covered = false } }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -237,10 +240,10 @@ fun Root(showSplash: Boolean, sharedUrl: String?) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        if (!splash) {
+        if (!splash || near) {
             if (!Prefs.guideSeen) Guide { Prefs.setGuideSeen(true) } else Main()
         }
-        if (splash) SplashScreen { splash = false }
+        if (splash) SplashScreen(onNear = { ArtPace.covered = true; near = true }) { splash = false; ArtPace.covered = false }
     }
 
     if (!splash && update != null) {
@@ -339,22 +342,25 @@ fun Main() {
 fun Home() {
     val pager = rememberPagerState(initialPage = Nav.tab) { 5 }
     // La barra y el deslizador siempre van de acuerdo.
-    // Mientras la mueve un toque de la barra, [auto] evita que una parada intermedia cambie la pestaña pedida.
-    val auto = remember { java.util.concurrent.atomic.AtomicInteger(0) }
+    // El deslizador solo decide la pestaña cuando lo movió el dedo. Antes también lo hacía al cortarse la animación
+    // del toque anterior: volvía a poner la pestaña vieja y el toque nuevo se perdía.
+    val byHand = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     LaunchedEffect(Nav.tab) {
         if (pager.currentPage != Nav.tab || pager.currentPageOffsetFraction != 0f) {
-            auto.incrementAndGet()
+            byHand.set(false)
             // Termina al llegar a medio píxel. Antes seguía «moviéndose» sin que se viera un par de segundos,
             // y el primer toque en la pantalla solo servía para frenarla.
-            try { pager.animateScrollToPage(Nav.tab, animationSpec = Fluid.spring(0.42f, 0.95f, 1f)) } finally { auto.decrementAndGet() }
+            pager.animateScrollToPage(Nav.tab, animationSpec = Fluid.spring(0.42f, 0.95f, 1f))
         }
     }
-    LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { ArtPace.hold = it } }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ArtPace.hold = false } }
+    LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { ArtPace.scrolling = it } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ArtPace.scrolling = false } }
     val hctx = LocalContext.current
     LaunchedEffect(pager) {
-        var first = true
-        snapshotFlow { pager.settledPage }.collect { if (auto.get() == 0) Nav.tab = it }
+        pager.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) byHand.set(true) }
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.isScrollInProgress to pager.settledPage }.collect { (going, page) -> if (!going && byHand.get()) { byHand.set(false); Nav.tab = page } }
     }
     LaunchedEffect(pager) {
         var first = true
