@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Shorekeeper</string>
+    <string name="widget_name">Continuar leyendo</string>
+    <string name="widget_desc">Tu última novela, con botones para leer y escuchar</string>
 </resources>

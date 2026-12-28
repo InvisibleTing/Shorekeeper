@@ -170,6 +170,7 @@ object Speech {
         novelKey = n.key; novelTitle = n.title
         Prefs.setString("lastListen", n.key); Prefs.setString("lastListenAt", System.currentTimeMillis().toString())
         active = true; playing = true
+        ReadingWidget.refresh()
         job = scope.launch {
             try {
                 loadChapter(n, ch, paragraphs, fromPara)
@@ -211,6 +212,7 @@ object Speech {
         Awake.release("voz")
         abandonFocus()
         SpeechService.stop(ctx())
+        ReadingWidget.refresh()
     }
 
     /** Frase siguiente/anterior. */
@@ -617,7 +619,7 @@ class SpeechService : Service() {
             if (instance == null) try { ContextCompat.startForegroundService(c, Intent(c, SpeechService::class.java)) } catch (e: Exception) { ErrorLog.record("SpeechService", e) }
             else update()
         }
-        fun update() { instance?.refresh() }
+        fun update() { instance?.refresh(); ReadingWidget.refresh() }
         /** Ya se mostró en primer plano. Antes de eso no se puede detener: Android cerraría la app. */
         @Volatile private var shown = false
         fun stop(c: Context) { if (shown) try { c.stopService(Intent(c, SpeechService::class.java)) } catch (_: Exception) { } }

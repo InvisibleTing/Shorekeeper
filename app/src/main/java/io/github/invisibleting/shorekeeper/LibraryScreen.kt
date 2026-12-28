@@ -539,7 +539,8 @@ private fun RecentCarousel(items: List<LibNovel>) {
         Text(L("Continuar leyendo", "Continue reading"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Gap(10)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val card = (maxWidth * 0.62f).coerceAtMost(300.dp)
+            // Más pequeña que antes (−25 %): muchas portadas traen poca calidad y en grande se veían borrosas.
+            val card = (maxWidth * 0.465f).coerceAtMost(225.dp)
             val side = ((maxWidth - card) / 2).coerceAtLeast(0.dp)
             HorizontalPager(pager, Modifier.fillMaxWidth().edgeGlass(pager, edge = 0.13f, pull = 0.45f, lift = 0.08f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side, vertical = 8.dp),
                 // La lista puede cambiar de tamaño mientras el carrusel se arma: nunca se pide una que ya no existe.
@@ -562,7 +563,7 @@ private fun RecentCarousel(items: List<LibNovel>) {
                     Cover(n.cover, n.title, Modifier.fillMaxWidth(), corner = 14)
                     Column(Modifier.padding(top = 6.dp).fillMaxWidth().glass(10).padding(horizontal = 8.dp, vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(n.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        Text(n.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
                         val ch = Library.chapters(n.key).getOrNull(n.lastChapter)?.name
                         Text(ch ?: L("Sin empezar", "Not started"), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

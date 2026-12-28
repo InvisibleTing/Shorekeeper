@@ -29,10 +29,7 @@ import java.time.LocalTime
 fun StartScreen() {
     val listenKey = Prefs.getString("lastListen", "")
     val listenAt = Prefs.getString("lastListenAt", "0").toLongOrNull() ?: 0L
-    val novels = Library.novels.values.filter { it.inLibrary }
-    val last = novels.maxByOrNull { maxOf(it.lastReadAt, if (it.key == listenKey) listenAt else 0L) }
-        ?.takeIf { maxOf(it.lastReadAt, if (it.key == listenKey) listenAt else 0L) > 0L }
-        ?: novels.maxByOrNull { it.addedAt }
+    val last = lastNovel()
     val name = Prefs.getString("readerName", "")
     val hour = LocalTime.now().hour
     val hello = when (hour) {

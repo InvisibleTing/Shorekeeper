@@ -109,6 +109,7 @@ object Prefs {
         justify = sp.getBoolean("justify", true)
         keepScreenOn = sp.getBoolean("keepScreenOn", true)
         volumeKeys = sp.getBoolean("volumeKeys", false)
+        autoSpeed = sp.getFloat("autoSpeed", 28f)
         autoTranslate = sp.getBoolean("autoTranslate", false)
         ttsRate = sp.getFloat("ttsRate", 1.0f)
         lastVersionSeen = sp.getString("lastVersionSeen", "")!!
@@ -178,6 +179,8 @@ object Prefs {
     var justify by mutableStateOf(true); private set
     var keepScreenOn by mutableStateOf(true); private set
     var volumeKeys by mutableStateOf(false); private set
+    /** Desplazamiento automático del lector, en dp por segundo. */
+    var autoSpeed by mutableStateOf(28f); private set
     var autoTranslate by mutableStateOf(false); private set
     var ttsRate by mutableStateOf(1.0f); private set
     var lastVersionSeen by mutableStateOf(""); private set
@@ -224,6 +227,7 @@ object Prefs {
     @JvmName("putFontFamily") fun setFontFamily(v: String) { fontFamily = v; put("fontFamily", v) }
     @JvmName("putJustify") fun setJustify(v: Boolean) { justify = v; put("justify", v) }
     @JvmName("putKeepScreenOn") fun setKeepScreenOn(v: Boolean) { keepScreenOn = v; put("keepScreenOn", v) }
+    @JvmName("putAutoSpeed") fun setAutoSpeed(v: Float) { autoSpeed = v; put("autoSpeed", v) }
     @JvmName("putVolumeKeys") fun setVolumeKeys(v: Boolean) { volumeKeys = v; put("volumeKeys", v) }
     @JvmName("putAutoTranslate") fun setAutoTranslate(v: Boolean) { autoTranslate = v; put("autoTranslate", v) }
     @JvmName("putTtsRate") fun setTtsRate(v: Float) { ttsRate = v; put("ttsRate", v) }

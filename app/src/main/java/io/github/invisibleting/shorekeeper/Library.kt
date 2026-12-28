@@ -167,6 +167,7 @@ object Library {
                 goodOnDisk = true
             } catch (e: Exception) { ErrorLog.record("Library.save", e) }
         }
+        ReadingWidget.refresh()
     }
 
     private fun chaptersJson(list: List<ChapterState>): String {

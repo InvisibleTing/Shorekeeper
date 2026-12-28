@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
         val shared = if (savedInstanceState == null) sharedLink(intent) else null
         if (savedInstanceState == null && intent?.getBooleanExtra("openPlayer", false) == true && Speech.active && Nav.top !is Screen.Player)
             Nav.go(Screen.Player(Speech.novelKey))
+        if (savedInstanceState == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) openReader(intent)
         setContent {
             AppTheme { GlassScope { Root(showSplash = fromLauncher && Prefs.splash, sharedUrl = shared) } }
         }
@@ -119,8 +120,18 @@ class MainActivity : ComponentActivity() {
         Work.scope.launch { Library.flushNow() }
     }
 
+    /** Botón «Leer» del widget. */
+    private fun openReader(i: Intent?) {
+        val n = Library.novels[i?.getStringExtra("openReader") ?: return] ?: return
+        val top = Nav.top
+        if (top is Screen.Reader && top.key == n.key) return
+        if (Library.chapters(n.key).isEmpty()) Nav.openNovel(n.sourceId, n.path, n.title, n.cover)
+        else Nav.go(Screen.Reader(n.key, n.lastChapter.coerceAtLeast(0)))
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        openReader(intent)
         if (intent.getBooleanExtra("openPlayer", false) && Speech.active && Nav.top !is Screen.Player) Nav.go(Screen.Player(Speech.novelKey))
         sharedLink(intent)?.let { url -> val (src, path) = Sources.forUrl(url); Nav.openNovel(src.id, path) }
     }

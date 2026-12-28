@@ -194,6 +194,14 @@ private fun Appearance() {
     if (Prefs.splash) SwitchRow(L("Sonido de entrada", "Intro sound"), Prefs.introSound,
         L("El estallido del capullo. No suena con el teléfono en silencio ni si hay música.", "The cocoon's boom. Silent when the phone is muted or music is playing.")) { Prefs.setIntroSound(it) }
     Gap(12)
+    Text(L("Widget para la pantalla de inicio", "Home screen widget"), style = MaterialTheme.typography.labelLarge)
+    Text(L("Tu última novela con su portada y los botones «Leer» y «Escuchar».", "Your latest novel with its cover and \"Read\" and \"Listen\" buttons."),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val wctx = LocalContext.current
+    OutlinedButton(onClick = {
+        if (!ReadingWidget.pin(wctx)) toast(wctx, L("Mantén pulsada la pantalla de inicio, toca «Widgets» y busca Shorekeeper", "Long-press the home screen, tap \"Widgets\" and find Shorekeeper"))
+    }) { Text(L("Añadir widget", "Add widget")) }
+    Gap(12)
     Text(L("Idioma de la app", "App language"), style = MaterialTheme.typography.labelLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((id, label) in listOf("auto" to L("Del teléfono", "Phone"), "es" to "Español", "en" to "English"))

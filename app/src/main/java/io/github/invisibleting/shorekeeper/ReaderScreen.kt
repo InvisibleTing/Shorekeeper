@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -164,6 +165,7 @@ fun ReaderScreen(key: String, startIndex: Int) {
     var sheet by remember { mutableStateOf("") }        // "", "ajustes", "capitulos", "voz"
     var panelOpen by remember { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
+    var auto by remember { mutableStateOf(false) }      // desplazamiento automático
     val list = rememberLazyListState()
     val theme = readTheme()
 
@@ -195,8 +197,8 @@ fun ReaderScreen(key: String, startIndex: Int) {
     }
 
     // Pantalla encendida, brillo y pantalla completa.
-    DisposableEffect(Prefs.keepScreenOn) {
-        view.keepScreenOn = Prefs.keepScreenOn
+    DisposableEffect(Prefs.keepScreenOn, auto) {
+        view.keepScreenOn = Prefs.keepScreenOn || auto
         VolumeKeys.readerOpen = true
         onDispose { view.keepScreenOn = false; VolumeKeys.readerOpen = false }
     }
@@ -294,8 +296,33 @@ fun ReaderScreen(key: String, startIndex: Int) {
 
     fun startSpeech(fromPara: Int) {
         if (shown.isEmpty()) return
+        auto = false
         Speech.play(n, index, shown, fromPara, showTranslated && translated != null)
         panelOpen = true
+    }
+
+    // El texto baja solo. Con el dedo en la pantalla (o mientras termina el impulso) espera.
+    val px = androidx.compose.ui.platform.LocalDensity.current.density
+    LaunchedEffect(auto, index, loading, sheet, error) {
+        if (error.isNotBlank()) auto = false
+        if (!auto || loading || sheet.isNotEmpty()) return@LaunchedEffect
+        delay(600)
+        var last = androidx.compose.runtime.withFrameNanos { it }
+        while (true) {
+            val now = androidx.compose.runtime.withFrameNanos { it }
+            val dt = ((now - last) / 1e9f).coerceAtMost(0.05f); last = now
+            if (Speech.playing) { auto = false; return@LaunchedEffect }
+            if (list.isScrollInProgress) continue
+            if (!list.canScrollForward) {
+                // Fin del capítulo: un respiro y sigue con el siguiente (salvo que hayas vuelto atrás).
+                delay(3000)
+                if (list.canScrollForward) continue
+                if (index < chapters.size - 1) goChapter(index + 1) else { auto = false; toast(ctx, L("Fin: no hay más capítulos", "The end: no more chapters")) }
+                return@LaunchedEffect
+            }
+            try { list.scrollBy(Prefs.autoSpeed * px * dt) }
+            catch (e: CancellationException) { kotlin.coroutines.coroutineContext.ensureActive() }     // la tocó el dedo: se sigue después
+        }
     }
 
     val font = when (Prefs.fontFamily) { "sans" -> FontFamily.SansSerif; "mono" -> FontFamily.Monospace; else -> Serif }
@@ -430,6 +457,11 @@ fun ReaderScreen(key: String, startIndex: Int) {
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides theme.fg) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp).glass(28, frost = 16, tint = theme.bg)
                     .padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    if (auto) Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(L("Velocidad", "Speed"), style = MaterialTheme.typography.labelMedium)
+                        Slider(Prefs.autoSpeed, { Prefs.setAutoSpeed(it) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 8f..110f)
+                        TextButton(onClick = { auto = false }) { Text(L("Detener", "Stop"), color = theme.accent) }
+                    }
                     val total = list.layoutInfo.totalItemsCount.coerceAtLeast(1)
                     LinearProgressIndicator(progress = { (list.firstVisibleItemIndex.toFloat() / total).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), color = theme.accent)
@@ -439,6 +471,14 @@ fun ReaderScreen(key: String, startIndex: Int) {
                         IconButton(onClick = {
                             if (speechHere) panelOpen = true else startSpeech((list.firstVisibleItemIndex - 1).coerceAtLeast(0))
                         }) { Icon(painterResource(R.drawable.ic_n_headphones), L("Leer en voz alta", "Read aloud")) }
+                        IconButton(onClick = {
+                            auto = !auto
+                            if (auto) {
+                                if (Speech.active && Speech.novelKey == key) Speech.stop()
+                                bars = false
+                                toast(ctx, L("Toca el centro para cambiar la velocidad o detenerlo", "Tap the center to change the speed or stop"))
+                            }
+                        }) { Icon(painterResource(R.drawable.ic_scroll), L("Desplazamiento automático", "Auto-scroll"), tint = if (auto) theme.accent else theme.fg) }
                         IconButton(onClick = { sheet = "ajustes" }) { Icon(Icons.Default.Settings, L("Ajustes de lectura", "Reading settings")) }
                         IconButton(enabled = index < chapters.size - 1, onClick = { goChapter(index + 1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, L("Siguiente", "Next")) }
                     }
