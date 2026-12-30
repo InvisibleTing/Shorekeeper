@@ -53,13 +53,14 @@ import kotlin.math.sin
 // ── Fondo vivo: mariposas de luz, destellos y movimiento al inclinar ──
 
 /** Un fondo de la app. [video] = 0 si es la imagen que la app mueve por su cuenta; [still] = la imagen quieta.
- * [bright] = es claro: de noche se oscurece y de día los títulos van oscuros. [side] = qué lado se conserva si sobra ancho (0 izquierda, 1 derecha). */
-class Fondo(val id: String, val es: String, val en: String, val video: Int, val still: Int, val bright: Boolean = false, val side: Float = 1f)
+ * [bright] = es claro: de noche se oscurece y de día los títulos van oscuros. [side] = qué lado se conserva si sobra ancho (0 izquierda, 1 derecha).
+ * [busy] = arriba hay mucho dibujo: en Inicio el título va claro sobre una sombra suave. */
+class Fondo(val id: String, val es: String, val en: String, val video: Int, val still: Int, val bright: Boolean = false, val side: Float = 1f, val busy: Boolean = false)
 val FONDOS = listOf(
     Fondo("video", "Mar de estrellas", "Sea of stars", R.raw.fondo_video, R.drawable.fondo_nuevo),
     Fondo("dia", "Danza de mariposas", "Butterfly dance", R.raw.fondo_dia, R.drawable.fondo_dia, bright = true, side = 0.5f),
     Fondo("orilla", "Orilla del cosmos", "Shore of the cosmos", R.raw.fondo_orilla, R.drawable.fondo_orilla, side = 0.5f),
-    Fondo("sueno", "Sueño de mariposas", "Butterfly dream", R.raw.fondo_sueno, R.drawable.fondo_sueno, bright = true, side = 0.5f),
+    Fondo("sueno", "Sueño de mariposas", "Butterfly dream", R.raw.fondo_sueno, R.drawable.fondo_sueno, bright = true, side = 0.5f, busy = true),
     Fondo("aurora", "Aurora en la orilla", "Aurora by the shore", R.raw.fondo_aurora, R.drawable.fondo_aurora, side = 0.35f),
     Fondo("jardin", "Jardín de violetas", "Violet garden", R.raw.fondo_jardin, R.drawable.fondo_jardin, bright = true, side = 0.4f),
     Fondo("poza", "Poza de luna", "Moonlit pool", R.raw.fondo_poza, R.drawable.fondo_poza, side = 0.5f),
