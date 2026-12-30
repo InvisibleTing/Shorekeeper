@@ -21,10 +21,7 @@ sp(){ adb shell am force-stop $P; for e in "$@"; do adb shell "sed -i '$e' $X"; 
 sp 's#<map>#<map><string name=\"liveMove\">0</string>#'
 adb logcat -c; start 25; echo "reproductores en Inicio"; t Ajustes 0 6; t Apariencia 0 6; adb shell input swipe 360 1200 360 700 500; sleep 3; shot 01-selector
 for n in "Sueño de mariposas" "Jardín de violetas" "Poza de luna" "Al azar" "Aurora en la orilla" "Orilla del cosmos"; do t "$n" 0 4; done; shot 02-selector; adb shell am force-stop $P; adb shell "grep -o 'fondoTipo\">[^<]*\|fondoUltimo\">[^<]*' $X"
-for id in orilla sueno aurora jardin poza; do sp "s#fondoTipo\\\">[a-z]*#fondoTipo\\\">$id#" 's#liveMove\">[01]#liveMove\">1#' 's#themeMode\">[a-z]*#themeMode\">oscuro#'; start 14; shot 1-$id-inicio; sleep 3; adb exec-out screencap -p > b.png
-python3 -c "
-import subprocess;f=lambda p:subprocess.run(['ffmpeg','-v','error','-i',p,'-vf','crop=720:400:0:80,scale=180:100','-f','rawvideo','-pix_fmt','gray','-'],capture_output=True).stdout
-a,b=f('salida/1-$id-inicio.png'),f('b.png');print('MOVIMIENTO $id',sum(abs(x-y) for x,y in zip(a,b))/max(1,len(a)))"
+for id in orilla sueno aurora jardin poza; do sp "s#fondoTipo\\\">[a-z]*#fondoTipo\\\">$id#" 's#liveMove\">[01]#liveMove\">1#' 's#themeMode\">[a-z]*#themeMode\">oscuro#'; start 14; shot 1-$id-inicio; sleep 3; shot 1b-$id-luego
 adb shell input tap 220 1470; sleep 7; shot 2-$id-biblioteca; done
 for id in sueno jardin poza; do sp "s#fondoTipo\\\">[a-z]*#fondoTipo\\\">$id#" 's#themeMode\">[a-z]*#themeMode\">claro#'; start 14; shot 3-$id-dia; adb shell input tap 220 1470; sleep 7; shot 4-$id-dia-bib; done
 adb logcat -d > salida/logcat.txt; grep -E "FATAL EXCEPTION|ANR in|Fatal signal" -A14 salida/logcat.txt | grep -E "AndroidRuntime|ANR in|Fatal" | head -40; adb shell cat $D/files/errores.log | tail -30; echo "== FIN"; exit 0

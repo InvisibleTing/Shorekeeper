@@ -341,7 +341,7 @@ fun Main() {
     // Íconos de la barra de estado: claros sobre el cielo de Inicio y Biblioteca, y según el tema del lector.
     val view = androidx.compose.ui.platform.LocalView.current
     val lightBar = when (Nav.top) {
-        is Screen.Home -> if (isDark()) Nav.tab == 0 && Prefs.artBackground && Live.fondo.bright else !(Prefs.artBackground && Nav.tab <= 1 && !Live.fondo.bright)
+        is Screen.Home -> if (isDark()) Nav.tab == 0 && Prefs.artBackground && Live.fondo.bright && !Live.fondo.busy else !(Prefs.artBackground && Nav.tab <= 1 && (!Live.fondo.bright || Nav.tab == 0 && Live.fondo.busy))
         is Screen.Reader -> readTheme().bg.luminance() > 0.5f
         else -> !isDark()
     }

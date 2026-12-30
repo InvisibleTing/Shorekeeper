@@ -1,5 +1,7 @@
 package io.github.invisibleting.shorekeeper
 
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.draw.drawBehind
 import io.github.invisibleting.shorekeeper.glass.backdrop.drawBackdrop
 import io.github.invisibleting.shorekeeper.glass.backdrop.effects.blur
 import io.github.invisibleting.shorekeeper.glass.backdrop.effects.lens
@@ -335,6 +337,15 @@ fun GlassScope(content: @Composable () -> Unit) {
 /** Nombre de la pantalla en letra caligráfica. */
 @Composable
 fun PageTitle(text: String, modifier: Modifier = Modifier, onArt: Boolean = false, clear: Boolean = false) {
+    if (clear && Prefs.artBackground && Live.fondo.busy) {
+        val ink = Color(0xFF0B1430)
+        Text(text, modifier.drawBehind {
+            // Mancha oscura muy difuminada, más ancha que el título, para que no se confunda con el dibujo.
+            val r = size.width * 0.75f
+            scale(1f, 0.42f, center) { drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(0f to ink.copy(alpha = 0.72f), 0.55f to ink.copy(alpha = 0.50f), 1f to Color.Transparent, center = center, radius = r), r) }
+        }, style = SkType.Page.copy(shadow = androidx.compose.ui.graphics.Shadow(ink.copy(alpha = 0.9f), androidx.compose.ui.geometry.Offset(0f, 2f), 14f)), color = Color(0xFFF7FAFF), maxLines = 1)
+        return
+    }
     // Sobre un fondo claro sin oscurecer (Inicio de noche) el título va en tinta.
     if (clear && isDark() && Prefs.artBackground && Live.fondo.bright) {
         Text(text, modifier, style = SkType.Page.copy(shadow = androidx.compose.ui.graphics.Shadow(Color.White.copy(alpha = 0.7f), androidx.compose.ui.geometry.Offset.Zero, 14f)), color = Color(0xFF16233F), maxLines = 1)
