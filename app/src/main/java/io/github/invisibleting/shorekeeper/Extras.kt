@@ -58,6 +58,11 @@ class Fondo(val id: String, val es: String, val en: String, val video: Int, val 
 val FONDOS = listOf(
     Fondo("video", "Mar de estrellas", "Sea of stars", R.raw.fondo_video, R.drawable.fondo_nuevo),
     Fondo("dia", "Danza de mariposas", "Butterfly dance", R.raw.fondo_dia, R.drawable.fondo_dia, bright = true, side = 0.5f),
+    Fondo("orilla", "Orilla del cosmos", "Shore of the cosmos", R.raw.fondo_orilla, R.drawable.fondo_orilla, side = 0.5f),
+    Fondo("sueno", "Sueño de mariposas", "Butterfly dream", R.raw.fondo_sueno, R.drawable.fondo_sueno, bright = true, side = 0.5f),
+    Fondo("aurora", "Aurora en la orilla", "Aurora by the shore", R.raw.fondo_aurora, R.drawable.fondo_aurora, side = 0.35f),
+    Fondo("jardin", "Jardín de violetas", "Violet garden", R.raw.fondo_jardin, R.drawable.fondo_jardin, bright = true, side = 0.4f),
+    Fondo("poza", "Poza de luna", "Moonlit pool", R.raw.fondo_poza, R.drawable.fondo_poza, side = 0.5f),
     Fondo("vivo", "Clásico", "Classic", 0, R.drawable.fondo),
 )
 

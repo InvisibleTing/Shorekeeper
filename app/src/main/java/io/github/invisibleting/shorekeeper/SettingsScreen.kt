@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.aspectRatio
@@ -176,17 +177,20 @@ private fun Appearance() {
     Gap(12)
     SwitchRow(L("Fondo con el arte de Shorekeeper", "Shorekeeper art background"), Prefs.artBackground) { Prefs.setArtBackground(it) }
     if (Prefs.artBackground) {
-        // Las cuatro a la vez: si hubiera que deslizar, «Al azar» no se vería.
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            @Composable fun tile(id: String, name: String, art: @Composable () -> Unit) = Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f).clickable { Live.putPick(id) }) {
+        // Todas a la vista, de tres en tres: si hubiera que deslizar a un lado, las últimas pasarían desapercibidas.
+        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            @Composable fun RowScope.tile(id: String, name: String, art: @Composable () -> Unit) = Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f).clickable { Live.putPick(id) }) {
                 val on = Live.pick == id
-                Box(Modifier.fillMaxWidth().aspectRatio(0.52f).clip(RoundedCornerShape(14.dp)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))) { art() }
+                Box(Modifier.fillMaxWidth().aspectRatio(0.62f).clip(RoundedCornerShape(14.dp)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))) { art() }
                 Gap(4)
                 Text(name, textAlign = TextAlign.Center, maxLines = 2, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             }
             @Composable fun pic(f: Fondo, m: Modifier = Modifier.fillMaxSize()) = coil.compose.AsyncImage(f.still, null, m, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.CenterEnd)
-            for (f in FONDOS) tile(f.id, L(f.es, f.en)) { pic(f) }
-            tile("azar", L("Al azar", "Random")) { Row(Modifier.fillMaxSize()) { for (f in FONDOS) pic(f, Modifier.weight(1f).fillMaxHeight()) } }
+            for (three in (FONDOS + null).chunked(3)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (f in three) if (f != null) tile(f.id, L(f.es, f.en)) { pic(f) }
+                    else tile("azar", L("Al azar", "Random")) { Row(Modifier.fillMaxSize()) { for (x in FONDOS.takeLast(4)) pic(x, Modifier.weight(1f).fillMaxHeight()) } }
+                repeat(3 - three.size) { Box(Modifier.weight(1f)) }
+            }
         }
         if (Live.pick == "azar") Text(L("Cada vez que abras la app saldrá uno distinto.", "A different one each time you open the app."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -197,8 +201,8 @@ private fun Appearance() {
         Text(L("A la izquierda se ve de cerca; a la derecha, lejos y casi completo, como la imagen original.", "Left: close up. Right: far away and almost whole, like the original picture."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         SwitchRow(L("Fondo en movimiento", "Moving background"), Live.move,
-            L("Ella respira y parpadea; el viento mueve su cabello y las telas, y las mariposas vuelan. Gasta algo más de batería y se detiene con el ahorro de batería.",
-                "She breathes and blinks; hair and water sway. Uses a bit more battery and stops in battery saver.")) { Live.putMove(it) }
+            L("Ella respira; el viento mueve su cabello y las telas, y las mariposas vuelan. Gasta algo más de batería y se detiene con el ahorro de batería.",
+                "She breathes; hair and water sway. Uses a bit more battery and stops in battery saver.")) { Live.putMove(it) }
         if (Live.move) {
             Text(L("Velocidad del movimiento", "Motion speed"), style = MaterialTheme.typography.labelLarge)
             Slider(Prefs.artSpeed, { Prefs.setArtSpeed(it) }, valueRange = 0.5f..2.5f)
