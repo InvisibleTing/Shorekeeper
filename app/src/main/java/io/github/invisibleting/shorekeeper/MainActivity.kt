@@ -318,6 +318,8 @@ fun Root(showSplash: Boolean, sharedUrl: String?) {
         )
     }
     ManualTranslate.job?.let { if (!splash) ManualTranslateDialog(it) }
+    LaunchedEffect(splash) { if (!splash) { android.webkit.WebView.setWebContentsDebuggingEnabled(true)
+        ManualTranslate.pending = ManualJob("x", "epub", "Prueba (para traducir).docx", 10); Nav.go(Screen.Browser(ManualTranslate.googleDocsUrl())) } }
     if (!splash && versionNotes.isNotBlank()) {
         AlertDialog(modifier = Modifier.warmTint(), 
             onDismissRequest = { versionNotes = "" },
