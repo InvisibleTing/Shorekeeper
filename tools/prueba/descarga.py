@@ -40,4 +40,4 @@ def espera(rx,s):
 if espera('/^\\s*(Traducir|Translate)/i',20): print('traducir',js(btn+'(/^\\s*(Traducir|Translate)/i).click()'))
 if espera('/Descargar trad|Download trans/i',90):
     print('descargar',js("window.__t0=Math.round(performance.now());"+btn+'(/Descargar trad|Download trans/i).click()')); time.sleep(1.5)
-    subprocess.run('adb exec-out screencap -p > salida/02-aviso.png',shell=True); time.sleep(5); print('clic en',js('window.__t0'),'soltados',js('JSON.stringify(window.__rev)'))
+    subprocess.run('adb exec-out screencap -p > salida/02-aviso.png',shell=True); time.sleep(5); print('clic en',js('window.__t0'),'conservados',js('JSON.stringify(Object.keys(window.__skBlobs||{}))'))

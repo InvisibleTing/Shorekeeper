@@ -589,32 +589,45 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
     addJavascriptInterface(SaveBridge(this, st), "SKDL")
     addJavascriptInterface(TranslateBridge(this, st.scope) { st.trState.value = it }, "SK")
     addJavascriptInterface(GoogleBridge(this) { st.trState.value = it }, "SKGT")
-    // Solo en Google Traductor: así ninguna otra página nota el cambio.
+    // Tiene que llegar también a los marcos aislados, que no tienen dirección propia; el guion solo actúa en Google Traductor.
     if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
-        try { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, KEEP_BLOBS_JS, setOf("https://translate.google.com")) } catch (e: Exception) { ErrorLog.record("Navegador", e) }
+        try { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, KEEP_BLOBS_JS, setOf("*")) } catch (e: Exception) { ErrorLog.record("Navegador", e) }
     loadUrl(st.url.value)
 }
 
 /**
- * Google Traductor crea el documento traducido en memoria y lo suelta en cuanto pulsas «Descargar traducción»:
- * al ir a leerlo, su dirección ya no existe. Este guion, puesto antes de que cargue la página, conserva los últimos.
+ * Google Traductor crea el documento traducido en memoria dentro de un marco aislado (origen «null»), que la página
+ * de fuera no puede leer. Este guion se pone antes de que cargue nada: el marco manda una copia a la página principal,
+ * que guarda las últimas. Fuera de Google Traductor no hace nada.
  */
 private const val KEEP_BLOBS_JS = """
 (function(){
+ var G = 'https://translate.google.com', top_ = window === window.top;
  if (window.__skBlobs) return;
- var m = window.__skBlobs = {}, k = [], make = URL.createObjectURL;
+ if (location.origin !== G) {
+  var a = location.ancestorOrigins, ok = false;
+  for (var i = 0; !top_ && a && i < a.length; i++) if (a[i] === G) ok = true;
+  if (!ok) return;
+ }
+ var m = {}, k = [], make = URL.createObjectURL;
+ Object.defineProperty(window, '__skBlobs', { value: m });
+ function keep(u, b){ m[u] = b; k.push(u); if (k.length > 8) delete m[k.shift()]; }
  URL.createObjectURL = function(b){
   var u = make.apply(URL, arguments);
-  try { if (b instanceof Blob) { m[u] = b; k.push(u); if (k.length > 8) delete m[k.shift()]; } } catch (e) { }
+  try { if (b instanceof Blob) { if (top_) keep(u, b); else window.top.postMessage({ skBlob: u, b: b }, G); } } catch (e) { }
   return u;
  };
+ if (top_) window.addEventListener('message', function(e){
+  var d = e.data;
+  if (d && typeof d.skBlob === 'string' && d.b instanceof Blob) { e.stopImmediatePropagation(); keep(d.skBlob, d.b); }
+ }, true);
 })();
 """
 
 /** Lee un archivo que la página creó en memoria y lo pasa a la app. */
 private const val BLOB_JS = """
 (function(){
- var url = %URL%;
+ var url = %URL%, left = 20;
  function no(e){ SKDL.fail('%TOKEN%', String(e && e.message || e)); }
  function send(b){
   var f = new FileReader();
@@ -622,16 +635,13 @@ private const val BLOB_JS = """
   f.onerror = function(){ no(f.error || 'lectura'); };
   f.readAsDataURL(b);
  }
- function kept(w){
-  try { if (w.__skBlobs && w.__skBlobs[url]) return w.__skBlobs[url]; } catch (e) { return null; }
-  for (var i = 0; i < w.frames.length; i++) { var b = kept(w.frames[i]); if (b) return b; }
-  return null;
+ function look(){
+  var m = window.__skBlobs;
+  if (m && m[url]) return send(m[url]);
+  if (m && left-- > 0) return setTimeout(look, 150);      // la copia del marco puede tardar un instante
+  try { fetch(url).then(function(r){ return r.blob(); }).then(send).catch(no); } catch (e) { no(e); }
  }
- try {
-  var b = kept(window);
-  if (b) return send(b);
-  fetch(url).then(function(r){ return r.blob(); }).then(send).catch(no);
- } catch (e) { no(e); }
+ look();
 })();
 """
 
