@@ -440,8 +440,9 @@ private fun DrawScope.drawCocoon(m: SplashModel, t0: Float) {
     }
 }
 
+/** La entrada anterior, dibujada cuadro a cuadro. Solo se usa si el teléfono no puede con el video (Intro.kt). */
 @Composable
-fun SplashScreen(onNear: () -> Unit = {}, onDone: () -> Unit) {
+internal fun DrawnSplash(onNear: () -> Unit = {}, onDone: () -> Unit) {
     val anim = remember { Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
