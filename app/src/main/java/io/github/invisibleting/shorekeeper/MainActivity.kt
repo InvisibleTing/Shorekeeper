@@ -319,6 +319,9 @@ fun Root(showSplash: Boolean, sharedUrl: String?) {
     }
     ManualTranslate.job?.let { if (!splash) ManualTranslateDialog(it) }
     LaunchedEffect(splash) { if (!splash) { android.webkit.WebView.setWebContentsDebuggingEnabled(true)
+        val tx = listOf("喬桑把手機放在桌上，看見窗外的雨越下越大。","「你真的決定要成為御獸師嗎？」母親輕聲問道。","她點了點頭，心裡卻有一點緊張。","那隻小小的火牙狗從箱子裡探出頭來，好奇地看著四周。","老師說過，第一次契約需要非常安靜的地方。","學校的鐘聲響起，同學們紛紛走進教室。","他沒有回答，只是慢慢地打開了那封信。","晚飯之後，他們沿著河邊散步，談起小時候的事情。","比賽明天早上九點開始，所有人都必須準時到場。","火焰照亮了整個房間，牆上的影子不停地晃動。")
+        kotlinx.coroutines.withContext(Dispatchers.IO) { java.io.File(ctx.filesDir, "prueba.docx").outputStream().use { o ->
+            DocxBuilder.build(o, "神寵供應商", "作者", "一個女孩和她的寵物的故事。", null, (1..10).map { c -> Chapter("第${c}章 新的開始", (0..19).map { tx[(it * c + c) % 10] }) }, "") } }
         ManualTranslate.pending = ManualJob("x", "epub", "Prueba (para traducir).docx", 10); Nav.go(Screen.Browser(ManualTranslate.googleDocsUrl())) } }
     if (!splash && versionNotes.isNotBlank()) {
         AlertDialog(modifier = Modifier.warmTint(), 
