@@ -1,14 +1,7 @@
-"""Traduce un DOCX en Google Traductor dentro del navegador de la app y lo descarga (necesita la app con depuración web)."""
-import json,subprocess,sys,time,urllib.request,zipfile,websocket
+"""Traduce files/prueba.docx (lo crea la versión de prueba con DocxBuilder) en Google Traductor dentro del navegador de la app y lo descarga (necesita la app con depuración web)."""
+import json,subprocess,sys,time,urllib.request,websocket
 P='io.github.invisibleting.shorekeeper'; sh=lambda c: subprocess.run(c,shell=True,capture_output=True,text=True).stdout.strip()
-w='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
-ps=[('Heading1' if i%8==0 else '',f'第{i//8+1}章 神寵' if i%8==0 else '月光落在海岸上，少女安靜地看著遠方的大海。') for i in range(80)]
-doc=f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {w}><w:body>'+''.join(f'<w:p><w:pPr><w:pStyle w:val="{s}"/></w:pPr><w:r><w:t>{t}</w:t></w:r></w:p>' if s else f'<w:p><w:r><w:t>{t}</w:t></w:r></w:p>' for s,t in ps)+'</w:body></w:document>'
-with zipfile.ZipFile('prueba.docx','w',zipfile.ZIP_DEFLATED) as z:
-    z.writestr('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
-    z.writestr('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-    z.writestr('word/document.xml',doc)
-D=f'/data/data/{P}/files/prueba.docx'; sh(f'adb push prueba.docx /data/local/tmp/p.docx'); sh(f'adb shell "cp /data/local/tmp/p.docx {D}; chown $(adb shell stat -c %U /data/data/{P}) {D}; restorecon {D}; chmod 644 {D}"')
+D=f'/data/data/{P}/files/prueba.docx'; sh(f'adb pull {D} salida/original.docx'); print('original',sh('ls -la salida/original.docx'))
 sh(f'adb forward tcp:9222 localabstract:webview_devtools_remote_{sh("adb shell pidof "+P)}')
 for _ in range(20):
     try:
@@ -40,4 +33,4 @@ def espera(rx,s):
 if espera('/^\\s*(Traducir|Translate)/i',20): print('traducir',js(btn+'(/^\\s*(Traducir|Translate)/i).click()'))
 if espera('/Descargar trad|Download trans/i',90):
     print('descargar',js("window.__t0=Math.round(performance.now());"+btn+'(/Descargar trad|Download trans/i).click()')); time.sleep(1.5)
-    subprocess.run('adb exec-out screencap -p > salida/02-aviso.png',shell=True); time.sleep(5); print('clic en',js('window.__t0'),'conservados',js('JSON.stringify(Object.keys(window.__skBlobs||{}))'))
+    subprocess.run('adb exec-out screencap -p > salida/02-aviso.png',shell=True); time.sleep(5); print('clic en',js('window.__t0'),'conservados',js("JSON.stringify(Object.keys(window.__skBlobs||{}).map(function(u){return u+' '+window.__skBlobs[u].size+' '+window.__skBlobs[u].type}))"),js('JSON.stringify(Object.keys(window.__skBlobs||{}))'))
