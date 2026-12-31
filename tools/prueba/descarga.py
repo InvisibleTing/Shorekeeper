@@ -27,8 +27,8 @@ cdp('Log.enable'); cdp('Runtime.enable'); print('motor',js('navigator.userAgent'
 # avisa cuándo la página suelta el archivo
 js("(function(){var r=URL.revokeObjectURL;window.__rev=[];URL.revokeObjectURL=function(u){window.__rev.push(Math.round(performance.now())+' '+u);return r.apply(URL,arguments)}})()")
 btn="(function(t){return [].slice.call(document.querySelectorAll('button')).filter(function(b){return b.offsetParent&&t.test(b.innerText+' '+(b.ariaLabel||''))})[0]})"
-def una(sl,tl):
-    red.clear(); js(f"location.href='https://translate.google.com/?sl={sl}&tl={tl}&op=docs'"); time.sleep(12); print('=====',sl,tl,js('location.href'))
+def una(sl,tl,D=D,n=''):
+    red.clear(); js(f"location.href='https://translate.google.com/?sl={sl}&tl={tl}&op=docs'"); time.sleep(12); print('=====',n,sl,tl,js('location.href'))
     root=cdp('DOM.getDocument',depth=-1)['root']['nodeId']
     for x in cdp('DOM.querySelectorAll',nodeId=root,selector='input[type=file]')['nodeIds']:
         a=cdp('DOM.getAttributes',nodeId=x).get('attributes',[])
@@ -40,12 +40,20 @@ def una(sl,tl):
     if not espera('/Descargar trad|Download trans/i',90): return
     print('idiomas',js("document.body.innerText")[:400].replace(chr(10),' / '))
     js(btn+'(/Descargar trad|Download trans/i).click()'); time.sleep(1.5); subprocess.run(f'adb exec-out screencap -p > salida/02-aviso-{sl}.png',shell=True); time.sleep(6)
-    for v in red.values(): print('  red',v[2],v[3],v[0][:230],'|',v[1][:200])
+    for k,v in red.items():
+        if 'batchexecute' in v[0]:
+            q=str(cdp('Network.getRequestPostData',requestId=k).get('postData','')); b=str(cdp('Network.getResponseBody',requestId=k).get('body','')); print('  pide',len(q),q[:120],'...',q[-260:]); print('  responde',len(b),b[:160].replace(chr(10),' '),'...',b[-260:].replace(chr(10),' '))
     print('conservados',js("JSON.stringify(Object.keys(window.__skBlobs||{}).map(function(u){return u+' '+window.__skBlobs[u].size}))"))
-    f='"/sdcard/Download/Shorekeeper/Prueba (traducido).docx"'; sh(f"adb pull {f} salida/traducido-{sl}-{tl}.docx"); print(sh(f"unzip -p salida/traducido-{sl}-{tl}.docx word/document.xml | sed 's/<[^>]*>/ /g' | tr -s ' ' | cut -c1-500")); sh(f"adb shell 'rm {f}'")
+    f='"/sdcard/Download/Shorekeeper/Prueba (traducido).docx"'; sh(f"adb pull {f} salida/traducido-{n}{sl}-{tl}.docx"); print(sh(f"unzip -p salida/traducido-{n}{sl}-{tl}.docx word/document.xml | sed 's/<[^>]*>/ /g' | tr -s ' ' | cut -c1-500")); sh(f"adb shell 'rm {f}'")
 def espera(rx,s):
     for _ in range(s):
         if js(btn+f'({rx}) ? 1 : 0'): return True
         time.sleep(1)
     print('no apareció',rx,js("document.body.innerText")[:500])
-una('auto','es'); una('zh-TW','es'); una('zh-CN','en')
+from docx import Document
+T=['喬桑把手機放在桌上，看見窗外的雨越下越大。','她點了點頭，心裡卻有一點緊張。','比賽明天早上九點開始，所有人都必須準時到場。']; I=['She put the phone on the table and looked at the rain.','He did not answer and slowly opened the letter.','The match starts tomorrow at nine in the morning.']
+for n,t,c in (('word',T,'第1章 新的開始'),('ingles',I,'Chapter 1 A new start')):
+    d=Document(); d.add_heading(c,1); [d.add_paragraph(x) for x in t*4]; d.save(n+'.docx'); X=f'/data/data/{P}/files/{n}.docx'; sh(f'adb push {n}.docx /data/local/tmp/p.docx'); sh(f'adb shell "cp /data/local/tmp/p.docx {X}; chown $(adb shell stat -c %U /data/data/{P}) {X}; restorecon {X}; chmod 644 {X}"')
+    una('auto','es',X,n)
+una('auto','es',D,'app')
+js("location.href='https://translate.google.com/?sl=zh-TW&tl=es&op=translate&text=%E5%A5%B9%E9%BB%9E%E4%BA%86%E9%BB%9E%E9%A0%AD'"); time.sleep(12); print('texto suelto:',js("document.body.innerText")[:400].replace(chr(10),' / '))

@@ -439,7 +439,12 @@ fun saveToDownloads(ctx: Context, name: String, mime: String, subdir: String = "
     try {
         r.openOutputStream(uri)!!.use { write(it) }
         values.clear(); values.put(MediaStore.Downloads.IS_PENDING, 0)
-        r.update(uri, values, null, null)
+        try { r.update(uri, values, null, null) } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            // Android todavía recuerda un archivo con ese nombre que se borró por fuera: se guarda con otro.
+            val dot = name.lastIndexOf('.').let { if (it > 0) it else name.length }
+            values.put(MediaStore.Downloads.DISPLAY_NAME, name.take(dot) + " " + System.currentTimeMillis() / 1000 % 100000 + name.drop(dot))
+            r.update(uri, values, null, null)
+        }
     } catch (e: Exception) {
         r.delete(uri, null, null); throw e
     }
