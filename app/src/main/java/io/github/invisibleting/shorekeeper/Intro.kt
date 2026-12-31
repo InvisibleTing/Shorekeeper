@@ -67,6 +67,7 @@ private fun VideoSplash(onNear: () -> Unit, onDone: () -> Unit, onFail: (String)
     val sound = remember { IntroSound(ctx.applicationContext).apply { prepare() } }
     val player = remember { MediaPlayer() }
     var going by remember { mutableStateOf(false) }
+    val frame = remember { longArrayOf(0L) }          // cuándo llegó el último cuadro del video
     DisposableEffect(Unit) {
         var ok = true
         fun bad(why: String) { if (ok && !over) { ok = false; if (time > 0.3f) finish() else fail(why) } }
@@ -86,12 +87,15 @@ private fun VideoSplash(onNear: () -> Unit, onDone: () -> Unit, onFail: (String)
     }
     LaunchedEffect(going) {
         if (!going) { delay(5000); if (!going) finish(); return@LaunchedEffect }
-        var told = false
+        var told = false; frame[0] = android.os.SystemClock.uptimeMillis()
         while (!over) withFrameNanos {
             val t = try { player.currentPosition / 1000f } catch (_: Exception) { INTRO_END }
             time = t; sound.at(t)
             if (!told && t >= 6.85f) { told = true; near() }          // la app se prepara debajo mientras se escribe el nombre
-            if (t >= INTRO_END) finish()
+            // El teléfono no da abasto y el video se quedó quieto: se entra a la app en vez de esperar.
+            val stuck = android.os.SystemClock.uptimeMillis() - frame[0] > 1200
+            if (stuck && !over) ErrorLog.note("Entrada en video", "Se detuvo en " + t + " s")
+            if (t >= INTRO_END || stuck) finish()
         }
     }
     val measurer = rememberTextMeasurer()
@@ -109,7 +113,7 @@ private fun VideoSplash(onNear: () -> Unit, onDone: () -> Unit, onFail: (String)
                     }
                     override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) { fit(w, h) }
                     override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { try { player.setSurface(null) } catch (_: Exception) { }; s0?.release(); s0 = null; return true }
-                    override fun onSurfaceTextureUpdated(s: SurfaceTexture) { }
+                    override fun onSurfaceTextureUpdated(s: SurfaceTexture) { frame[0] = android.os.SystemClock.uptimeMillis() }
                 }
             }
         }, Modifier.fillMaxSize())
