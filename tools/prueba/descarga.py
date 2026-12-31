@@ -52,8 +52,8 @@ def espera(rx,s):
     print('no apareció',rx,js("document.body.innerText")[:500])
 from docx import Document
 T=['喬桑把手機放在桌上，看見窗外的雨越下越大。','她點了點頭，心裡卻有一點緊張。','比賽明天早上九點開始，所有人都必須準時到場。']; I=['She put the phone on the table and looked at the rain.','He did not answer and slowly opened the letter.','The match starts tomorrow at nine in the morning.']
-for n,t,c in (('word',T,'第1章 新的開始'),('ingles',I,'Chapter 1 A new start')):
-    d=Document(); d.add_heading(c,1); [d.add_paragraph(x) for x in t*4]; d.save(n+'.docx'); X=f'/data/data/{P}/files/{n}.docx'; sh(f'adb push {n}.docx /data/local/tmp/p.docx'); sh(f'adb shell "cp /data/local/tmp/p.docx {X}; chown $(adb shell stat -c %U /data/data/{P}) {X}; restorecon {X}; chmod 644 {X}"')
-    una('auto','es',X,n)
+for nom,t,c in (('word',T,'第1章 新的開始'),('ingles',I,'Chapter 1 A new start')):
+    d=Document(); d.add_heading(c,1); [d.add_paragraph(x) for x in t*4]; d.save(nom+'.docx'); X=f'/data/data/{P}/files/{nom}.docx'; sh(f'adb push {nom}.docx /data/local/tmp/p.docx'); sh(f'adb shell "cp /data/local/tmp/p.docx {X}; chown $(adb shell stat -c %U /data/data/{P}) {X}; restorecon {X}; chmod 644 {X}"')
+    una('auto','es',X,nom)
 una('auto','es',D,'app')
 js("location.href='https://translate.google.com/?sl=zh-TW&tl=es&op=translate&text=%E5%A5%B9%E9%BB%9E%E4%BA%86%E9%BB%9E%E9%A0%AD'"); time.sleep(12); print('texto suelto:',js("document.body.innerText")[:400].replace(chr(10),' / '))
