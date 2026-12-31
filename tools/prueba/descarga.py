@@ -40,7 +40,7 @@ def una(sl,tl,D=D,n=''):
     if not espera('/Descargar trad|Download trans/i',90): return
     print('idiomas',js("document.body.innerText")[:400].replace(chr(10),' / '))
     js(btn+'(/Descargar trad|Download trans/i).click()'); time.sleep(1.5); subprocess.run(f'adb exec-out screencap -p > salida/02-aviso-{sl}.png',shell=True); time.sleep(6)
-    for k,v in red.items():
+    for k,v in list(red.items()):
         if 'batchexecute' in v[0]:
             q=str(cdp('Network.getRequestPostData',requestId=k).get('postData','')); b=str(cdp('Network.getResponseBody',requestId=k).get('body','')); print('  pide',len(q),q[:120],'...',q[-260:]); print('  responde',len(b),b[:160].replace(chr(10),' '),'...',b[-260:].replace(chr(10),' '))
     print('conservados',js("JSON.stringify(Object.keys(window.__skBlobs||{}).map(function(u){return u+' '+window.__skBlobs[u].size}))"))
