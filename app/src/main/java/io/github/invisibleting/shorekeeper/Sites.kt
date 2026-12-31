@@ -549,6 +549,7 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { st.url.value = u; st.canBack.value = view.canGoBack() }
         override fun onPageFinished(view: WebView, u: String) {
             try { java.net.URI(u).host?.removePrefix("www.")?.let { Recents.addSite(it) } } catch (_: Exception) { }
+            if (u.contains("translate.google.")) view.evaluateJavascript(KEEP_BLOBS_JS, null)     // por si el motor web es antiguo
             if (CoverPick.target == null && Prefs.getString("browserTr", "1") == "1" && !u.contains("translate.google")) translatePage(view, st)
         }
     }
@@ -588,18 +589,49 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
     addJavascriptInterface(SaveBridge(this, st), "SKDL")
     addJavascriptInterface(TranslateBridge(this, st.scope) { st.trState.value = it }, "SK")
     addJavascriptInterface(GoogleBridge(this) { st.trState.value = it }, "SKGT")
+    // Solo en Google Traductor: así ninguna otra página nota el cambio.
+    if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+        try { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, KEEP_BLOBS_JS, setOf("https://translate.google.com")) } catch (e: Exception) { ErrorLog.record("Navegador", e) }
     loadUrl(st.url.value)
 }
+
+/**
+ * Google Traductor crea el documento traducido en memoria y lo suelta en cuanto pulsas «Descargar traducción»:
+ * al ir a leerlo, su dirección ya no existe. Este guion, puesto antes de que cargue la página, conserva los últimos.
+ */
+private const val KEEP_BLOBS_JS = """
+(function(){
+ if (window.__skBlobs) return;
+ var m = window.__skBlobs = {}, k = [], make = URL.createObjectURL;
+ URL.createObjectURL = function(b){
+  var u = make.apply(URL, arguments);
+  try { if (b instanceof Blob) { m[u] = b; k.push(u); if (k.length > 8) delete m[k.shift()]; } } catch (e) { }
+  return u;
+ };
+})();
+"""
 
 /** Lee un archivo que la página creó en memoria y lo pasa a la app. */
 private const val BLOB_JS = """
 (function(){
- fetch(%URL%).then(function(r){ return r.blob(); }).then(function(b){
+ var url = %URL%;
+ function no(e){ SKDL.fail('%TOKEN%', String(e && e.message || e)); }
+ function send(b){
   var f = new FileReader();
   f.onload = function(){ var s = String(f.result); SKDL.save('%TOKEN%', b.type || %MIME%, s.substring(s.indexOf(',') + 1)); };
-  f.onerror = function(){ SKDL.fail('%TOKEN%'); };
+  f.onerror = function(){ no(f.error || 'lectura'); };
   f.readAsDataURL(b);
- }).catch(function(){ SKDL.fail('%TOKEN%'); });
+ }
+ function kept(w){
+  try { if (w.__skBlobs && w.__skBlobs[url]) return w.__skBlobs[url]; } catch (e) { return null; }
+  for (var i = 0; i < w.frames.length; i++) { var b = kept(w.frames[i]); if (b) return b; }
+  return null;
+ }
+ try {
+  var b = kept(window);
+  if (b) return send(b);
+  fetch(url).then(function(r){ return r.blob(); }).then(send).catch(no);
+ } catch (e) { no(e); }
 })();
 """
 
@@ -624,7 +656,9 @@ private class SaveBridge(private val web: WebView, private val st: BrowserState)
     }
 
     @android.webkit.JavascriptInterface
-    fun fail(token: String) {
-        if (take(token)) web.post { toast(App.ctx, L("No se pudo descargar aquí; prueba con «Abrir en Chrome»", "Couldn't download here; try \"Open in Chrome\"")) }
+    fun fail(token: String, why: String) {
+        if (!take(token)) return
+        ErrorLog.note("Navegador", "Descarga sin guardar: " + why.take(200))
+        web.post { toast(App.ctx, L("No se pudo guardar. Recarga la página, sube el archivo otra vez y vuelve a descargarlo", "Couldn't save it. Reload the page, upload the file again and download it once more")) }
     }
 }
