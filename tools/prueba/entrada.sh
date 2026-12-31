@@ -19,7 +19,7 @@ U=$(adb shell stat -c %U $D | tr -d '\r'); X=$D/shared_prefs/shorekeeper.xml
 adb shell "cp -r /data/local/tmp/semilla/* $D/ && sed -i 's#<map>#<map><string name=\"liveBg\">0</string><string name=\"fondoTipo\">dia</string><string name=\"themeMode\">oscuro</string>#' $X && chown -R $U:$U $D/files $D/shared_prefs && chmod -R u+rwX,go-rwx $D/files $D/shared_prefs && restorecon -R $D"
 abre(){ adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $P/.MainActivity >/dev/null; }
 adb shell am force-stop $P; adb shell "sed -i 's/\(splash. value=.\)false/\1true/; s/>dia</>poza</' $X; grep -o 'name=.splash[^/]*\|fondoTipo[^/]*' $X"
-adb logcat -c; abre; sleep 40; shot primera
+stat -c %s app/src/main/res/raw/entrada.mp4 > salida/variante.txt; adb logcat -c; abre; sleep 40; shot primera
 graba(){ adb shell am force-stop $P; sleep 3; adb shell screenrecord --time-limit 22 --size 360x800 --bit-rate 4000000 /sdcard/v.mp4 & sleep 2; abre; wait; adb pull /sdcard/v.mp4 salida/$1.mp4 >/dev/null; shot $1-fin; }
 graba poza; adb shell am force-stop $P; adb shell "sed -i 's/>poza</>aurora</' $X; grep -o 'fondoTipo[^/]*' $X"; graba aurora
 adb shell "grep -c . $D/files/errores.log"
