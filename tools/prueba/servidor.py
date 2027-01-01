@@ -9,7 +9,7 @@ class H(http.server.BaseHTTPRequestHandler):
         p=s.path
         if p.startswith('/poner/'): k,v=p[7:].split('/'); S[k]=v=='si'; return s.out('ok')
         if p.startswith('/pop'):
-            n=int(p.split('page=')[1]); time.sleep(0 if n==1 else 12)
+            n=int(p.split('page=')[1]); time.sleep(0 if n==1 else 7)
             return s.out(''.join(f'<div class=n><a href="/novela{n}-{i}">Libro {n}-{i}</a></div>' for i in range(1,19)) if n<5 else '')
         if p=='/novela': return s.out('<h1>Novela del faro</h1><ul class=ch>'+('<li><a href="/novela/ch-0">Prólogo</a></li>' if S['prologo'] else '')+''.join(f'<li><a href="/novela/ch-{i}">Capítulo {i}</a></li>' for i in range(1,11))+'</ul><a href="/novela/2">2</a>')
         if p=='/novela/2': return s.out('no',500) if S['falla'] else s.out('<ul class=ch>'+''.join(f'<li><a href="/novela/ch-{i}">Capítulo {i}</a></li>' for i in range(11,21))+'</ul>')
