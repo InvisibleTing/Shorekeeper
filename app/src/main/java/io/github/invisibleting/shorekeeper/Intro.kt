@@ -66,8 +66,10 @@ private fun VideoSplash(onNear: () -> Unit, onDone: () -> Unit, onFail: (String)
     fun finish() { if (!over) { over = true; done() } }
     val sound = remember { IntroSound(ctx.applicationContext).apply { prepare() } }
     val player = remember { MediaPlayer() }
+    // El fondo que va detrás se deja listo desde ya: si no, el cruce del final pasaría por una pantalla oscura.
+    LaunchedEffect(Unit) { if (Live.video) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ArtVideo.poster(ctx.applicationContext, Live.art) } }
     var going by remember { mutableStateOf(false) }
-    val frame = remember { longArrayOf(0L) }          // cuándo llegó el último cuadro del video
+    val frame = remember { longArrayOf(0L, 0L) }          // cuándo llegó el último cuadro del video y cuántos van
     DisposableEffect(Unit) {
         var ok = true
         fun bad(why: String) { if (ok && !over) { ok = false; if (time > 0.3f) finish() else fail(why) } }
@@ -92,9 +94,9 @@ private fun VideoSplash(onNear: () -> Unit, onDone: () -> Unit, onFail: (String)
             // Al terminar, el reproductor vuelve a marcar 0: el tiempo nunca retrocede, o la entrada reaparecería un instante.
             val t = maxOf(time, try { player.currentPosition / 1000f } catch (_: Exception) { INTRO_END })
             time = t; sound.at(t)
-            if (!told && t >= 6.85f) { told = true; near() }          // la app se prepara debajo mientras se escribe el nombre
+            if (!told && t >= 6.60f) { told = true; near() }          // la app se prepara debajo mientras se escribe el nombre
             // El teléfono no da abasto y el video se quedó quieto: se entra a la app en vez de esperar.
-            val stuck = android.os.SystemClock.uptimeMillis() - frame[0] > 1200
+            val stuck = android.os.SystemClock.uptimeMillis() - frame[0] > (if (frame[1] < 12) 3500 else 1500)          // al arrancar puede tardar más
             if (stuck && !over) ErrorLog.note("Entrada en video", "Se detuvo en " + t + " s")
             if (t >= INTRO_END || stuck) finish()
         }
@@ -114,7 +116,7 @@ private fun VideoSplash(onNear: () -> Unit, onDone: () -> Unit, onFail: (String)
                     }
                     override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) { fit(w, h) }
                     override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { try { player.setSurface(null) } catch (_: Exception) { }; s0?.release(); s0 = null; return true }
-                    override fun onSurfaceTextureUpdated(s: SurfaceTexture) { frame[0] = android.os.SystemClock.uptimeMillis() }
+                    override fun onSurfaceTextureUpdated(s: SurfaceTexture) { frame[0] = android.os.SystemClock.uptimeMillis(); frame[1]++ }
                 }
             }
         }, Modifier.fillMaxSize())
