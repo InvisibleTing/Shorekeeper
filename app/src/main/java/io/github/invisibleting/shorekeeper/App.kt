@@ -33,6 +33,12 @@ class App : Application() {
             }
         }
         Library.init(this)
+        val restored = java.io.File(filesDir, CloudBackup.MARK).delete()
+        if (restored) for (k in listOf("folderSeen", "importFolderSeen", "importFolders")) Prefs.setString(k, "")     // los permisos de carpetas no viajan
+        Work.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            if (restored) try { Library.recheckFiles() } catch (e: Exception) { ErrorLog.record("Tras restaurar", e) }
+            Updater.cleanOld(this@App)
+        }
         Jobs.load()
         Secrets.migrate()
         AiTranslator.load()

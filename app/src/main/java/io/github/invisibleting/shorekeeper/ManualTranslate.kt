@@ -34,7 +34,20 @@ class ManualJob(val key: String, val format: String, val savedAs: String, val ch
 object ManualTranslate {
     var job by mutableStateOf<ManualJob?>(null)
     /** Último trabajo por novela, para importar más tarde. */
-    val last = HashMap<String, ManualJob>()
+    private val last: HashMap<String, ManualJob> by lazy {
+        val m = HashMap<String, ManualJob>()
+        try { val o = org.json.JSONObject(Prefs.getString("traduccionMano", "{}"))
+            for (k in o.keys()) o.getJSONObject(k).let { m[k] = ManualJob(k, it.getString("f"), it.getString("s"), it.getInt("c")) } } catch (_: Exception) { }
+        m
+    }
+    fun lastOf(key: String): ManualJob? = last[key]
+    /** Se guarda en el teléfono: puedes importar el traducido aunque se haya cerrado la app. */
+    fun keep(j: ManualJob) {
+        last[j.key] = j
+        val o = org.json.JSONObject()
+        for ((k, v) in last) if (k == j.key || Library.get(k) != null) o.put(k, org.json.JSONObject().put("f", v.format).put("s", v.savedAs).put("c", v.chapters))
+        Prefs.setString("traduccionMano", o.toString())
+    }
     /** Trabajo que se está traduciendo en el navegador de la app (muestra el botón «Importar» allí). */
     var pending by mutableStateOf<ManualJob?>(null)
 
@@ -132,7 +145,7 @@ fun ManualTranslateDialog(j: ManualJob) {
                 Gap(12)
                 // Se abre en el navegador de la app, con un botón para importar el traducido ahí mismo.
                 OutlinedButton(onClick = {
-                    ManualTranslate.last[j.key] = j; ManualTranslate.pending = j; ManualTranslate.job = null
+                    ManualTranslate.pending = j; ManualTranslate.job = null
                     Nav.go(Screen.Browser(ManualTranslate.googleDocsUrl()))
                 }) { Text(L("Abrir Google Traductor aquí", "Open Google Translate here")) }
                 TextButton(onClick = { ManualTranslate.open(ctx, ManualTranslate.googleDocsUrl()) }) {
@@ -141,6 +154,6 @@ fun ManualTranslateDialog(j: ManualJob) {
             }
         },
         confirmButton = { Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text(L("Importar traducido", "Import translated")) } },
-        dismissButton = { TextButton(onClick = { ManualTranslate.last[j.key] = j; ManualTranslate.job = null }) { Text(L("Después", "Later")) } },
+        dismissButton = { TextButton(onClick = { ManualTranslate.job = null }) { Text(L("Después", "Later")) } },
     )
 }

@@ -26,6 +26,8 @@ data class NovelDetails(
     val status: String = "",
     val chapters: List<ChapterRef> = emptyList(),
     val notes: String = "",
+    /** La lista vino cortada (falló una página del sitio): lo que ya se conocía no se quita. */
+    val partial: Boolean = false,
 )
 
 /** Novela guardada (en la biblioteca o abierta alguna vez). */
@@ -185,6 +187,19 @@ object Library {
         return arr.toString()
     }
 
+    /** Mientras dura [block] nadie más escribe la biblioteca en el disco (para restaurar una copia). */
+    fun <T> locked(block: () -> T): T = synchronized(writeLock) { block() }
+
+    /** Tras restaurar: lo que no venía en la copia (capítulos de internet) deja de figurar como descargado. */
+    fun recheckFiles() {
+        for (k in novels.keys.toList()) synchronized(this) {
+            val l = chapters(k)
+            val fixed = l.map { c -> val d = isDownloaded(k, c.path); if (d == c.downloaded) c else c.copy(downloaded = d) }
+            if (fixed != l) saveChapters(k, fixed)
+        }
+        flushNow()
+    }
+
     /** Vuelve a leer todo del disco (después de restaurar una copia). */
     fun reload() {
         synchronized(writeLock) { synchronized(this) {
@@ -231,20 +246,32 @@ object Library {
         val key = novelKey(sourceId, path)
         val old = novels[key]
         val oldCh = chapters(key)
+        val local = sourceId == "local"
         val known = oldCh.associateBy { it.path }
-        val list = d.chapters.map { c ->
-            val k = known[c.path]
+        // Un libro importado otra vez puede traer otra dirección para el mismo capítulo: se reconoce por su nombre.
+        val byName = if (local) oldCh.groupBy { it.name }.filterValues { it.size == 1 } else emptyMap()
+        val fresh = d.chapters.map { c ->
+            val name = ChapNames.fix(c.name)
+            val k = known[c.path] ?: byName[name]?.first()
             ChapterState(
-                name = ChapNames.fix(c.name), path = c.path, date = c.date,
+                name = name, path = c.path, date = c.date,
                 read = k?.read ?: false,
-                downloaded = k?.downloaded ?: isDownloaded(key, c.path),
+                downloaded = if (local || k == null) isDownloaded(key, c.path) else k.downloaded,
                 isNew = if (k != null) k.isNew else (markNew && oldCh.isNotEmpty()),
             )
         }
+        val list = if (local) fresh else keepMissing(oldCh, fresh, d.partial)
         val newCount = list.count { it.isNew }
         if (d.chapters.isNotEmpty() || oldCh.isEmpty()) saveChapters(key, list)
         val effective = if (d.chapters.isNotEmpty()) list else oldCh
+        // El avance se guarda por número: si la lista cambió, se busca dónde quedó ese mismo capítulo.
+        val at = old?.lastChapter?.let { i ->
+            val c = oldCh.getOrNull(i) ?: return@let i
+            effective.indexOfFirst { it.path == c.path }.takeIf { it >= 0 }
+                ?: (if (local) effective.indexOfFirst { it.name == c.name }.takeIf { it >= 0 } else null) ?: i
+        } ?: -1
         val n = (old ?: LibNovel(key, sourceId, path, d.title)).copy(
+            lastChapter = at,
             title = d.title.ifBlank { old?.title ?: "Novela" },
             author = d.author.ifBlank { old?.author.orEmpty() },
             cover = if (old?.cover?.let { it.startsWith("sk:") || it.contains("cover_custom") } == true) old.cover else d.cover ?: old?.cover,
@@ -260,6 +287,22 @@ object Library {
         novels[key] = n
         save()
         return n
+    }
+
+    /**
+     * Si la lista nueva vino cortada, los capítulos que ya se conocían se quedan en su lugar, con sus marcas.
+     * Se da por cortada si la fuente lo avisa, o si faltan muchos y lo que sí vino es lo de siempre.
+     */
+    private fun keepMissing(old: List<ChapterState>, new: List<ChapterState>, partial: Boolean): List<ChapterState> {
+        if (old.isEmpty() || new.isEmpty()) return new
+        val here = new.mapTo(HashSet()) { it.path }
+        val same = old.count { it.path in here }
+        if (same == 0 || same == old.size) return new
+        if (!partial && !(new.size < old.size * 0.9 && same * 2 >= new.size)) return new
+        // Cada capítulo que falta va detrás del que tenía delante.
+        val after = HashMap<String, ArrayList<ChapterState>>(); var prev = ""
+        for (c in old) if (c.path in here) prev = c.path else after.getOrPut(prev) { ArrayList() } += c
+        return after[""].orEmpty() + new.flatMap { listOf(it) + after[it.path].orEmpty() }
     }
 
     fun setCover(key: String, cover: String) = update(key) { it.copy(cover = cover) }
@@ -352,12 +395,21 @@ object Library {
             val arr = JSONObject(f.readText()).getJSONArray("p")
             List(arr.length()) { arr.getString(it) }
         }
+    } catch (e: org.json.JSONException) {
+        // Quedó a medias (la app se cerró al guardarlo): deja de figurar como descargado y se baja de nuevo.
+        chFile(key, path).delete(); markDownloaded(key, path, false); null
     } catch (e: Exception) { null }
 
-    fun saveText(key: String, path: String, paragraphs: List<String>) {
-        val f = chFile(key, path)
+    /** Se escribe aparte y se cambia de una vez: si la app se cierra a la mitad, no queda un archivo cortado. */
+    private fun writeWhole(f: File, text: String) {
         f.parentFile?.mkdirs()
-        f.writeText(JSONObject().put("p", JSONArray(paragraphs)).toString())
+        val tmp = File(f.parentFile, f.name + "." + Thread.currentThread().id + ".tmp")
+        try { tmp.writeText(text); if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) throw java.io.IOException(L("No se pudo guardar el capítulo", "Couldn't save the chapter")) } }
+        catch (e: Exception) { tmp.delete(); throw e }
+    }
+
+    fun saveText(key: String, path: String, paragraphs: List<String>) {
+        writeWhole(chFile(key, path), JSONObject().put("p", JSONArray(paragraphs)).toString())
     }
 
     private val dirty = HashSet<String>()
@@ -450,9 +502,7 @@ object Library {
     } catch (e: Exception) { null }
 
     fun saveTranslation(key: String, path: String, lang: String, paragraphs: List<String>) {
-        val f = trFile(key, path, lang)
-        f.parentFile?.mkdirs()
-        f.writeText(JSONObject().put("v", 2).put("p", JSONArray(paragraphs)).toString())
+        writeWhole(trFile(key, path, lang), JSONObject().put("v", 2).put("p", JSONArray(paragraphs)).toString())
     }
 
     /** Olvida las traducciones guardadas de esos capítulos, para hacerlas de nuevo con otro motor. */

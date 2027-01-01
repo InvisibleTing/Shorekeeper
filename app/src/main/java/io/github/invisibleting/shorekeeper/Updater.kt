@@ -99,6 +99,22 @@ object Updater {
         return id
     }
 
+    /** Borra el instalador de una versión que ya está puesta (unos 100 MB). Nunca uno más nuevo, que aún falta instalar. */
+    fun cleanOld(ctx: Context) {
+        try {
+            val now = currentName(ctx)
+            val sp = ctx.getSharedPreferences("updater", Context.MODE_PRIVATE)
+            val ver = sp.getString("ver", "").orEmpty(); val id = sp.getLong("id", -1L)
+            if (id >= 0 && ver.isNotEmpty() && !newerVersion(ver, now)) {
+                (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(id)
+                sp.edit().remove("id").remove("ver").apply()
+            }
+            ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.listFiles()?.forEach { f ->
+                if (f.name.startsWith("Shorekeeper-") && f.name.endsWith(".apk") && !newerVersion(f.name.removePrefix("Shorekeeper-").removeSuffix(".apk"), now)) f.delete()
+            }
+        } catch (e: Exception) { ErrorLog.note("Instaladores viejos", e.message ?: "") }
+    }
+
     fun apkFile(ctx: Context, version: String): File =
         File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Shorekeeper-$version.apk")
 

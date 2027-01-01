@@ -361,7 +361,7 @@ object Importer {
         val container = files["META-INF/container.xml"]?.toString(Charsets.UTF_8) ?: error(L("EPUB sin container.xml", "EPUB missing container.xml"))
         val opfPath = Jsoup.parse(container, "", Parser.xmlParser()).selectFirst("rootfile")?.attr("full-path")
             ?: error(L("EPUB sin OPF", "EPUB missing OPF"))
-        val opf = Jsoup.parse(files[opfPath]?.toString(Charsets.UTF_8) ?: error("OPF"), "", Parser.xmlParser())
+        val opf = Jsoup.parse(entry(files, opfPath)?.toString(Charsets.UTF_8) ?: error("OPF"), "", Parser.xmlParser())
         val title = opf.selectFirst("dc|title, title")?.text()?.ifBlank { null }
             // Un archivo «Novela (101-200).epub» conserva el rango en el título, para distinguir las partes.
             ?.let { t -> if (FolderSync.PART.containsMatchIn(t)) t else t + (FolderSync.PART.find(fileName.substringBeforeLast('.'))?.let { " (${it.groupValues[1]}-${it.groupValues[2]})" } ?: "") }
@@ -374,12 +374,12 @@ object Importer {
         // Títulos desde el índice (toc.ncx o nav.xhtml) cuando existen.
         val tocTitles = HashMap<String, String>()
         manifest.values.firstOrNull { it.second == "application/x-dtbncx+xml" }?.let { (href, _) ->
-            val p = resolve(opfPath, href)
+            val p = real(files, resolve(opfPath, href)) ?: return@let
             files[p]?.let { b ->
                 Jsoup.parse(b.toString(Charsets.UTF_8), "", Parser.xmlParser()).select("navPoint").forEach { np ->
                     val src = np.selectFirst("content")?.attr("src") ?: return@forEach
                     val label = np.selectFirst("navLabel text")?.text().orEmpty()
-                    if (label.isNotBlank()) tocTitles.putIfAbsent(resolve(p, src), label)
+                    if (label.isNotBlank()) real(files, resolve(p, src))?.let { tocTitles.putIfAbsent(it, label) }
                 }
             }
         }
@@ -393,7 +393,7 @@ object Importer {
             if (ref.attr("idref") in navIds) continue
             val (href, type) = manifest[ref.attr("idref")] ?: continue
             if (!type.contains("html")) continue
-            val p = resolve(opfPath, href)
+            val p = real(files, resolve(opfPath, href)) ?: continue
             val html = files[p]?.toString(Charsets.UTF_8) ?: continue
             val doc = Jsoup.parse(html)
             val paras = htmlToParagraphs(doc.body()?.html().orEmpty(), "").filter { !it.startsWith(IMG) }
@@ -415,13 +415,16 @@ object Importer {
         return finish(key, "epub:" + sha(fileName + files.size), title, author, summary, cover, chapters)
     }
 
-    /** Busca un archivo del EPUB aunque la ruta venga con %20 o con otras mayúsculas. */
-    private fun entry(files: Map<String, ByteArray>, path: String): ByteArray? {
-        files[path]?.let { return it }
+    /** El nombre verdadero de un archivo del EPUB, aunque el índice lo escriba con %20, otras mayúsculas o las tildes de otra forma. */
+    private fun real(files: Map<String, ByteArray>, path: String): String? {
+        if (path in files) return path
         val dec = try { java.net.URLDecoder.decode(path.replace("+", "%2B"), "UTF-8") } catch (_: Exception) { path }
-        files[dec]?.let { return it }
-        return files.entries.firstOrNull { it.key.equals(path, true) || it.key.equals(dec, true) }?.value
+        if (dec in files) return dec
+        fun flat(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).lowercase()
+        val a = flat(path); val b = flat(dec)
+        return files.keys.firstOrNull { val k = flat(it); k == a || k == b }
     }
+    private fun entry(files: Map<String, ByteArray>, path: String): ByteArray? = real(files, path)?.let { files[it] }
 
     /**
      * Portada del EPUB. Prueba, en orden: la que indica el OPF (EPUB 2 y 3), la de <guide>, la imagen
@@ -501,7 +504,7 @@ object Importer {
 
     private fun importTxt(ctx: Context, uri: Uri, fileName: String): LibNovel {
         val bytes = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-        return importText(fileName.substringBeforeLast('.'), bytes.toString(Charsets.UTF_8), "txt:" + sha(fileName + bytes.size), null)
+        return importText(fileName.substringBeforeLast('.'), TextCodec.decode(bytes), "txt:" + sha(fileName + bytes.size), null)
     }
 
     /** Texto pegado por el usuario: se guarda como libro local para leerlo o escucharlo. */
@@ -579,7 +582,6 @@ object Importer {
 
     private fun finish(key: String, path: String, title: String, author: String, summary: String, cover: String?, chapters: List<ChapterState>): LibNovel {
         Library.upsert("local", path, NovelDetails(title, author, cover, summary, chapters = chapters.map { ChapterRef(it.name, it.path) }))
-        Library.saveChapters(key, chapters)
         Library.setInLibrary(key, true)
         return Library.get(key)!!
     }

@@ -435,6 +435,8 @@ private fun LibrarySettings() {
             text = { Text(L("Tu biblioteca y tus ajustes actuales se reemplazan por los de la copia. Al terminar, la app se reinicia.",
                 "Your current library and settings are replaced by the backup's. The app restarts when done.")) },
             confirmButton = { TextButton(onClick = {
+                if (Work.busy() || FolderImport.busy) { toast(ctx, L("Espera a que terminen las tareas, o páusalas en Actividad", "Wait for tasks to finish, or pause them in Activity")); return@TextButton }
+                Speech.stop()
                 restoreFrom = null; busy = L("Restaurando…", "Restoring…")
                 scope.launch {
                     try {
@@ -639,12 +641,16 @@ private fun ProfilePage() {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(Prefs.getString("readerName", "")) }
     var cardStyle by remember { mutableStateOf(Prefs.getString("cardStyle", "plata")) }
-    val card = remember(name, cardStyle, Stats.chapters, Stats.readMs, Stats.listenMs) { profileCard(ctx, name, cardStyle).asImageBitmap() }
+    // Se dibuja aparte y cuando dejas de escribir: hacerlo con cada letra daba tirones.
+    val card by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, name, cardStyle, Stats.chapters) {
+        if (value != null) kotlinx.coroutines.delay(250)
+        value = withContext(Dispatchers.Default) { profileCard(ctx, name, cardStyle).asImageBitmap() }
+    }
     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((id, label) in listOf("plata" to L("Plata", "Silver"), "negro" to L("Metal negro", "Black metal"), "arte" to L("Arte", "Art")))
             FilterChip(cardStyle == id, { cardStyle = id; Prefs.setString("cardStyle", id) }, { Text(label) })
     }
-    androidx.compose.foundation.Image(card, null, Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)))
+    Box(Modifier.fillMaxWidth().aspectRatio(1080f / 1350f).clip(RoundedCornerShape(20.dp))) { card?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize()) } }
     Gap(14)
     OutlinedTextField(name, { name = it.take(24); Prefs.setString("readerName", name) }, Modifier.fillMaxWidth(), singleLine = true,
         label = { Text(L("Tu nombre en la tarjeta", "Your name on the card")) })

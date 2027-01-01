@@ -89,7 +89,7 @@ object WebSource : NovelSource {
     override suspend fun details(path: String, progress: (String) -> Unit): NovelDetails = withContext(Dispatchers.IO) {
         val info = Crawler.loadNovel(path, "", progress)
         NovelDetails(info.title, info.author, info.coverUrl, info.synopsis, "", "",
-            info.chapters.map { ChapterRef(it.title, it.url) }, info.notes)
+            info.chapters.map { ChapterRef(it.title, it.url) }, info.notes, info.partial)
     }
 
     override suspend fun chapter(path: String): List<String> = withContext(Dispatchers.IO) {
@@ -227,7 +227,7 @@ class RuleSource(val json: JSONObject, val user: Boolean) : NovelSource {
     override suspend fun details(path: String, progress: (String) -> Unit): NovelDetails = withContext(Dispatchers.IO) {
         val info = Crawler.loadNovel(path, if (user) chaptersSel else "", progress)
         NovelDetails(info.title, info.author, info.coverUrl, info.synopsis, "", "",
-            info.chapters.map { ChapterRef(it.title, it.url) }, info.notes)
+            info.chapters.map { ChapterRef(it.title, it.url) }, info.notes, info.partial)
     }
 
     override suspend fun chapter(path: String): List<String> = withContext(Dispatchers.IO) {

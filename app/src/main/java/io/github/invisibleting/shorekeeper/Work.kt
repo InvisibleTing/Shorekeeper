@@ -44,7 +44,9 @@ object Notifier {
     private const val CH_PROGRESS = "progreso"
     private const val CH_DONE = "terminado"
     const val ID_PROGRESS = 71
-    private const val ID_DONE = 72
+    /** Desde aquí, un número por aviso: así el de una tarea no tapa al de otra. */
+    private const val ID_DONE = 900
+    private val seq = AtomicInteger()
 
     private fun nm(ctx: Context) = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -101,7 +103,7 @@ object Notifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true).setContentIntent(openApp(ctx))
             .build()
-        try { nm(ctx).notify(ID_DONE, n) } catch (_: Exception) { }
+        try { nm(ctx).notify(ID_DONE + Math.floorMod(seq.getAndIncrement(), 20), n) } catch (_: Exception) { }
     }
 }
 
@@ -189,7 +191,8 @@ object Work {
     fun launch(title: String, saved: SavedJob? = null, block: suspend (Task) -> String): Task {
         val t = Task(title, saved?.id)
         tasks.add(0, t)
-        while (tasks.size > 30) tasks.removeAt(tasks.size - 1)
+        // Se quitan las más viejas que ya acabaron; nunca una en marcha.
+        while (tasks.size > 30) { val i = tasks.indexOfLast { it.done }; if (i < 0) break; tasks.removeAt(i) }
         val ctx = App.ctx
         if (active.getAndIncrement() == 0) { Notifier.start(ctx); Awake.hold("tareas") }
         val closed = java.util.concurrent.atomic.AtomicBoolean()
@@ -353,14 +356,14 @@ object Downloads {
         val todo = indices.filter { it in chs.indices && !chs[it].downloaded }
         if (todo.isEmpty()) return null
         return run(Jobs.create("download", L("Descargando: ", "Downloading: ") + n.title,
-            org.json.JSONObject().put("key", n.key).put("pick", org.json.JSONArray(todo))))
+            org.json.JSONObject().put("key", n.key).put("pick", org.json.JSONArray(todo)).put("marks", Jobs.marks(chs, todo))))
     }
 
     /** Empieza o continúa: solo baja los que falten. */
     fun run(j: SavedJob): Task {
         val n = Library.get(j.args.getString("key")) ?: error(L("La novela ya no está en la app", "The novel is no longer in the app"))
         val chs = Library.chapters(n.key)
-        val todo = Jobs.ints(j.args.optJSONArray("pick")).filter { it in chs.indices && !Library.isDownloaded(n.key, chs[it].path) }
+        val todo = (Jobs.places(chs, j.args.optString("marks")) ?: Jobs.ints(j.args.optJSONArray("pick"))).filter { it in chs.indices && !Library.isDownloaded(n.key, chs[it].path) }
         return Work.launch(j.title, j) { t ->
             val pr = Progress(t)
             t.render = { pr.render() }
@@ -411,10 +414,10 @@ object Downloads {
                     i.toFloat() / list.size.coerceAtLeast(1))
                 try {
                     val src = Sources.get(n.sourceId) ?: error("sin fuente")
-                    val before = Library.chapters(key).size
+                    val before = n.newCount
                     val d = src.details(n.path)
                     val after = Library.upsert(n.sourceId, n.path, d, markNew = true)
-                    found += (after.total - before).coerceAtLeast(0)
+                    found += (after.newCount - before).coerceAtLeast(0)
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     errors += "${n.title}: ${e.message}"
                     ErrorLog.note("Novedades", "${n.title}: ${e.message}")
@@ -477,7 +480,9 @@ object Exporter {
                queued: Boolean = false): Task {
         val a = org.json.JSONObject().put("key", n.key).put("from", from).put("to", to).put("format", format).put("translate", translate0)
             .put("manual", manual).put("queued", queued).put("lang", Prefs.targetLang).put("engine", Prefs.translator).put("phone", Prefs.phoneBackup)
-        if (pick != null) a.put("pick", org.json.JSONArray(pick))
+        val chs = Library.chapters(n.key)
+        a.put("ends", Jobs.marks(chs, listOf(from.coerceIn(0, (chs.size - 1).coerceAtLeast(0)), to.coerceIn(0, (chs.size - 1).coerceAtLeast(0)))))
+        if (pick != null) a.put("pick", org.json.JSONArray(pick)).put("marks", Jobs.marks(chs, pick))
         return run(Jobs.create("export", (if (manual) L("Preparando para Google Traductor: ", "Preparing for Google Translate: ")
             else L("Exportando ", "Exporting ") + format.uppercase() + ": ") + n.title, a))
     }
@@ -497,7 +502,7 @@ object Exporter {
     fun run(j: SavedJob): Task {
         val a = j.args
         val n = Library.get(a.getString("key")) ?: error(L("La novela ya no está en la app", "The novel is no longer in the app"))
-        val from = a.optInt("from"); val to = a.optInt("to"); val format = a.getString("format")
+        val format = a.getString("format")
         val translate0 = a.optBoolean("translate"); val manual = a.optBoolean("manual"); val queued = a.optBoolean("queued")
         val pick = a.optJSONArray("pick")?.let { Jobs.ints(it) }
         val lang = a.optString("lang").ifBlank { Prefs.targetLang }
@@ -518,7 +523,8 @@ object Exporter {
             val translate = translate0 && !manual
             val chs = Library.chapters(n.key)
             // Capítulos elegidos a mano (pueden no ser seguidos) o un rango «desde–hasta».
-            val range = pick?.filter { it in chs.indices }?.distinct()?.sorted() ?: (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).toList()
+            val (from, to) = Jobs.span(chs, a)
+            val range = (pick?.let { Jobs.places(chs, a.optString("marks")) ?: it })?.filter { it in chs.indices }?.distinct()?.sorted() ?: (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).toList()
             require(range.isNotEmpty()) { L("No elegiste capítulos", "No chapters chosen") }
             val out = ArrayList<Chapter>()
             val sem = Semaphore(Prefs.parallel.coerceIn(1, 8))
@@ -676,7 +682,7 @@ object Exporter {
                 saveToDownloads(ctx, file, "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
                     DocxBuilder.build(it, title, n.author, summary, cover, out, link)
                 }
-                withContext(Dispatchers.Main) { ManualTranslate.job = ManualJob(n.key, format, file, out.size) }
+                withContext(Dispatchers.Main) { ManualJob(n.key, format, file, out.size).let { m -> ManualTranslate.keep(m); ManualTranslate.job = m } }
                 return@launch L("Listo: «$file». Súbelo a Google Traductor y luego importa el traducido.",
                     "Ready: \"$file\". Upload it to Google Translate, then import the translated file.")
             }
@@ -724,18 +730,20 @@ object AudioExport {
     /** engine: edge (MP3, con internet) · piper o system (M4A, sin internet). */
     fun export(n: LibNovel, from: Int, to: Int, translate: Boolean, engine: String = "edge"): Task =
         run(Jobs.create("audio", L("Creando audiolibro: ", "Creating audiobook: ") + n.title, org.json.JSONObject().put("key", n.key).put("from", from).put("to", to)
+            .put("ends", Library.chapters(n.key).let { l -> Jobs.marks(l, listOf(from.coerceIn(0, (l.size - 1).coerceAtLeast(0)), to.coerceIn(0, (l.size - 1).coerceAtLeast(0)))) })
             .put("translate", translate).put("voice", engine).put("lang", Prefs.targetLang).put("engine", Prefs.translator).put("phone", Prefs.phoneBackup)))
 
     /** Empieza o continúa: los capítulos que ya tienen su archivo no se repiten. */
     fun run(j: SavedJob): Task {
         val a = j.args
         val n = Library.get(a.getString("key")) ?: error(L("La novela ya no está en la app", "The novel is no longer in the app"))
-        val from = a.optInt("from"); val to = a.optInt("to"); val translate = a.optBoolean("translate"); val engine = a.optString("voice", "edge")
+        val translate = a.optBoolean("translate"); val engine = a.optString("voice", "edge")
         val lang = a.optString("lang").ifBlank { Prefs.targetLang }
         val trEngine = a.optString("engine").ifBlank { Prefs.translator }; val phone = a.optBoolean("phone")
-        val ready = Jobs.ints(a.optJSONArray("done")).toMutableSet()
         return Work.launch(j.title, j) { t ->
             val chs = Library.chapters(n.key)
+            val (from, to) = Jobs.span(chs, a)
+            val ready = (Jobs.places(chs, a.optString("doneMarks")) ?: Jobs.ints(a.optJSONArray("done"))).toMutableSet()
             val range = (from.coerceAtLeast(0)..to.coerceAtMost(chs.size - 1)).filter { it !in ready }
             if (range.isEmpty() && ready.isNotEmpty()) return@launch L("Todos los capítulos ya estaban creados", "All chapters were already created")
             require(range.isNotEmpty()) { L("Rango vacío", "Empty range") }
@@ -799,7 +807,7 @@ object AudioExport {
                         val name = "%03d - %s.%s".format(i + 1, safeFileName(c.name).take(60), ext)
                         if (engine == "edge") saveToDownloads(App.ctx, name, "audio/mpeg", "Audio/$folder") { it.write(audio.toByteArray()) }
                         else saveToDownloads(App.ctx, name, "audio/mp4", "Audio/$folder") { o -> tmpOut.inputStream().use { it.copyTo(o) } }
-                        ready += i; Jobs.setArg(j.id, "done", org.json.JSONArray(ready.toList()))
+                        ready += i; Jobs.setArg(j.id, "doneMarks", Jobs.marks(chs, ready))
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         failed += c.name + ": " + (e.message ?: "")
                         ErrorLog.note("Audiolibro ${n.title}", "${c.name}: ${e.message}")

@@ -175,7 +175,7 @@ fun NovelScreen(sourceId: String, path: String, title0: String, cover0: String?,
                         })
                         DropdownMenuItem(text = { Text(L("Recopilar y traducir (EPUB, PDF o DOCX)", "Collect and translate (EPUB, PDF or DOCX)")) }, onClick = { menu = false; showExport = true })
                         DropdownMenuItem(text = { Text(L("Crear audiolibro (MP3/M4A)", "Create audiobook (MP3/M4A)")) }, onClick = { menu = false; showMp3 = true })
-                        ManualTranslate.last[key]?.let { j ->
+                        ManualTranslate.lastOf(key)?.let { j ->
                             DropdownMenuItem(text = { Text(L("Importar traducción de Google", "Import Google translation")) }, onClick = {
                                 menu = false; ManualTranslate.job = j })
                         }

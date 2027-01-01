@@ -176,9 +176,7 @@ object Speech {
                 loadChapter(n, ch, paragraphs, fromPara)
                 loop()
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                status = L("No se pudo leer: ", "Couldn't read: ") + e.message
-                ErrorLog.record("Lectura en voz alta", e)
-                playing = false; SpeechService.update()
+                failed(e)
             }
         }
     }
@@ -187,6 +185,34 @@ object Speech {
         resumeOnGain = false
         halt()
         abandonFocus()          // al continuar se vuelve a pedir, para no sonar encima de otra app
+    }
+
+    /** La lectura se cortó por un error: se suelta todo, para no dejar el teléfono despierto sin sonar nada. */
+    private fun failed(e: Exception) {
+        status = L("No se pudo leer: ", "Couldn't read: ") + (e.message ?: e.javaClass.simpleName)
+        ErrorLog.record("Lectura en voz alta", e)
+        resumeOnGain = false; playing = false
+        stopAudio(); probe?.cancel()
+        Awake.release("voz"); abandonFocus()
+        SpeechService.update()
+    }
+
+    /** Con la voz del teléfono de reemplazo, se pregunta de vez en cuando si Edge ya responde, sin cortar la lectura. */
+    private var probe: Job? = null
+    private fun watchEdge() {
+        probe?.cancel()
+        if (Prefs.ttsEngine != "edge") return
+        probe = scope.launch {
+            var wait = 45_000L
+            while (fallback && active) {
+                delay(wait); wait = (wait * 3 / 2).coerceAtMost(300_000L)
+                if (!playing) continue
+                try { withContext(Dispatchers.IO) { EdgeTts.synth("Hola", Prefs.ttsVoice, 1f, 0, 50, words = false) } }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
+                synchronized(edgeCache) { edgeCache.values.forEach { it.cancel() }; edgeCache.clear() }
+                fallback = false; edgeFails = 0; status = ""
+            }
+        }
     }
 
     private fun halt() {
@@ -208,7 +234,7 @@ object Speech {
         job?.cancel(); job = null
         stopAudio()
         playing = false; active = false; wordStart = -1; wordEnd = -1
-        sleepAt = 0L; sleepEndChapter = false; resumeOnGain = false
+        sleepAt = 0L; sleepEndChapter = false; resumeOnGain = false; probe?.cancel()
         Awake.release("voz")
         abandonFocus()
         SpeechService.stop(ctx())
@@ -255,7 +281,7 @@ object Speech {
         playing = true
         job = scope.launch {
             try { loadChapter(n, target, null, 0); loop() }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { status = e.message ?: "error"; playing = false; SpeechService.update() }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) }
         }
     }
 
@@ -280,9 +306,7 @@ object Speech {
         idx = i.coerceIn(0, (units.size - 1).coerceAtLeast(0))
         playing = true
         job = scope.launch {
-            try { loop() } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                status = e.message ?: "error"; playing = false; SpeechService.update()
-            }
+            try { loop() } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) }
         }
     }
 
@@ -343,6 +367,7 @@ object Speech {
                             fallback = true
                             status = (if (engineInUse == "edge") L("Edge no responde", "Edge not responding") else L("Piper falló", "Piper failed")) +
                                 L(": usando la voz del teléfono", ": using phone voice")
+                            watchEdge()
                         }
                         continue   // reintenta la misma frase
                     } else {

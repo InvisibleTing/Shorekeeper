@@ -21,6 +21,8 @@ data class NovelInfo(
     val synopsis: String = "",
     val missing: List<Int> = emptyList(),
     val notes: String = "",
+    /** Falló alguna página de la lista de capítulos. */
+    val partial: Boolean = false,
 )
 
 object Http {
@@ -266,7 +268,7 @@ object Crawler {
 
     /** Recorre «Next» de la lista de capítulos hasta que no aparezcan capítulos nuevos. */
     private fun followPager(start: Document, startUrl: String, selector: String, h: String,
-                            known: MutableSet<String>, onProgress: (String) -> Unit): List<ChapterLink> {
+                            known: MutableSet<String>, onFail: () -> Unit, onProgress: (String) -> Unit): List<ChapterLink> {
         val out = ArrayList<ChapterLink>()
         var doc = start; var cur = startUrl
         val visited = HashSet<String>()
@@ -276,7 +278,7 @@ object Crawler {
             val next = pagerNext(doc, cur, h) ?: break
             if (next.trimEnd('/') in visited) break
             onProgress("Leyendo la lista de capítulos: página ${page + 1} (${known.size + out.size} capítulos hasta ahora)…")
-            val d2 = try { Jsoup.parse(Http.get(next), next) } catch (e: Exception) { break }
+            val d2 = try { Jsoup.parse(Http.get(next), next) } catch (e: Exception) { onFail(); break }
             var more = extractLinks(d2, selector, h)
             if (selector.isBlank()) more = addSiblings(d2, more, h)
             val fresh = more.filter { it.url.substringBefore('#') !in known }
@@ -596,6 +598,7 @@ object Crawler {
             selector = ""
         }
         val h = host(url)
+        var cut = false         // faltó leer alguna página de la lista
 
         val extraDocs = ArrayList<Document>()
         val log = StringBuilder()
@@ -637,7 +640,7 @@ object Crawler {
             val list = acc.values.toList()
             if (list.size > 1) {
                 return info.copy(chapters = list, missing = emptyList(),
-                    notes = if (failed.isNotEmpty()) "No pude leer las páginas de la lista: ${failed.joinToString(", ")}" else "")
+                    partial = failed.isNotEmpty(), notes = if (failed.isNotEmpty()) "No pude leer las páginas de la lista: ${failed.joinToString(", ")}" else "")
             }
         }
         var links = extractLinks(doc, selector, h)
@@ -648,13 +651,13 @@ object Crawler {
             try {
                 links = links + extractLinks(Jsoup.parse(Http.get(p), p), selector, h)
                 Thread.sleep(150)
-            } catch (e: Exception) { log.append("No pude leer ").append(p.takeLast(50)).append(": ").append(e.message).append('\n') }
+            } catch (e: Exception) { cut = true; log.append("No pude leer ").append(p.takeLast(50)).append(": ").append(e.message).append('\n') }
         }
         // Paginador «Next / Last» de la lista de capítulos.
         run {
             val known = links.map { it.url.substringBefore('#') }.toMutableSet()
             val before = links.size
-            links = links + followPager(doc, url, selector, h, known, onProgress)
+            links = links + followPager(doc, url, selector, h, known, { cut = true }, onProgress)
             log.append("Paginador «Next»: +").append(links.size - before).append(" capítulos\n")
         }
         // «Lista completa»: página aparte con todos los capítulos (y su propia paginación).
@@ -673,7 +676,7 @@ object Crawler {
                         if (selector.isBlank()) m3 = addSiblings(d3, m3, h)
                         links = links + m3
                         Thread.sleep(150)
-                    } catch (e: Exception) { }
+                    } catch (e: Exception) { cut = true }
                 }
             } catch (e: Exception) { /* se ignora */ }
         }
@@ -737,7 +740,7 @@ object Crawler {
         val missing = missingNumbers(links)
 
         if (links.isEmpty()) links = listOf(ChapterLink(info.title, url)) // URL de un solo capítulo
-        return info.copy(chapters = links, missing = missing, notes = if (missing.isNotEmpty()) log.toString().trim() else "")
+        return info.copy(chapters = links, missing = missing, partial = cut, notes = if (missing.isNotEmpty()) log.toString().trim() else "")
     }
 
     private val NEXT_SELECTORS = listOf(

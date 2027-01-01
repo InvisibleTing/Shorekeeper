@@ -41,7 +41,7 @@ object Backup {
         for (n in Library.novels.values.toList()) {
             val d = Library.dir(n.key)
             d.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.forEach { add("novels/${n.key}/${it.name}", it.readBytes()) }
-            if (n.sourceId == "local") File(d, "ch").listFiles()?.forEach { add("novels/${n.key}/ch/${it.name}", it.readBytes()) }
+            if (n.sourceId == "local") File(d, "ch").listFiles()?.filter { !it.name.endsWith(".tmp") }?.forEach { add("novels/${n.key}/ch/${it.name}", it.readBytes()) }
         }
         ReadLook.dir(ctx).listFiles()?.forEach { add("temas/${it.name}", it.readBytes()) }
         z.finish(); z.flush()
@@ -68,6 +68,7 @@ object Backup {
             val lib = File(tmp, "library.json")
             require(valid && lib.exists()) { L("Ese archivo no es una copia de Shorekeeper", "That file isn't a Shorekeeper backup") }
             JSONObject(lib.readText()).getJSONArray("novels")      // si está dañada, falla antes de tocar nada
+            Library.locked {
             Library.flushNow()
             File(tmp, "novels").takeIf { it.exists() }?.copyRecursively(File(ctx.filesDir, "novels"), true)
             File(tmp, "temas").takeIf { it.exists() }?.copyRecursively(ReadLook.dir(ctx), true)
@@ -86,13 +87,8 @@ object Backup {
                 ed.commit()
             }
             Library.reload()
-            // Lo que no venía en la copia (capítulos de internet) deja de figurar como descargado.
-            for (k in Library.novels.keys.toList()) {
-                val l = Library.chapters(k)
-                val fixed = l.map { c -> val d = Library.isDownloaded(k, c.path); if (d == c.downloaded) c else c.copy(downloaded = d) }
-                if (fixed != l) Library.saveChapters(k, fixed)
             }
-            Library.flushNow()
+            Library.recheckFiles()
             return Library.novels.values.count { it.inLibrary }
         } finally { tmp.deleteRecursively() }
     }

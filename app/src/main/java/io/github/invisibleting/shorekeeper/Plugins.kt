@@ -335,15 +335,18 @@ class PluginSource(val info: PluginInfo) : NovelSource {
     override suspend fun details(path: String, progress: (String) -> Unit): NovelDetails {
         val o = PluginEngine.call(info.id, "parseNovel", path) as? JSONObject ?: error(L("El plugin no devolvió la novela", "Plugin returned nothing"))
         var list = chapters(o)
+        var partial = false
         val pages = o.optInt("totalPages", 0)
         if (pages > 1) {
             val all = ArrayList<ChapterRef>()
             for (p in 1..minOf(pages, 300)) {
                 progress(L("Leyendo capítulos: página $p de $pages", "Reading chapters: page $p of $pages"))
-                try {
-                    val po = PluginEngine.call(info.id, "parsePage", path, p) as? JSONObject
-                    all += chapters(po)
-                } catch (e: Exception) { if (p == 1) all += list }
+                for (attempt in 1..2) try {
+                    all += chapters(PluginEngine.call(info.id, "parsePage", path, p) as? JSONObject); break
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    if (attempt == 1) { kotlinx.coroutines.delay(1500); continue }
+                    if (p == 1) all += list else partial = true
+                }
             }
             if (all.isNotEmpty()) list = all.distinctBy { it.path }
         }
@@ -356,6 +359,7 @@ class PluginSource(val info: PluginInfo) : NovelSource {
             genres = genres,
             status = o.optString("status"),
             chapters = list,
+            partial = partial,
         )
     }
 

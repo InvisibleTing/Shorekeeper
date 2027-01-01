@@ -178,22 +178,25 @@ fun SourceScreen(id: String, initialQuery: String) {
     val grid = kept("cuadricula") { androidx.compose.foundation.lazy.grid.LazyGridState() }
     val loaded = kept("cargado") { mutableStateOf("") }        // qué búsqueda ya está cargada
 
+    // Número de la última carga: si empieza otra (cambiaste de pestaña o de búsqueda), la anterior ya no cuenta.
+    val turn = remember { intArrayOf(0) }
     suspend fun loadPage(p: Int) {
-        if (mode == 2 && submitted.isBlank()) return
+        val mine = ++turn[0]
+        if (mode == 2 && submitted.isBlank()) { loading = false; return }
         loading = true; error = ""
         try {
             val res = withContext(Dispatchers.IO) {
                 if (mode == 2) src.search(submitted, p) else src.browse(p, mode == 1)
             }
+            if (mine != turn[0]) return
             val fresh = res.filter { r -> items.none { it.path == r.path } }
             if (fresh.isEmpty()) end = true
             items.addAll(fresh)
             page = p
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            error = e.message ?: e.javaClass.simpleName
+            if (mine == turn[0]) error = e.message ?: e.javaClass.simpleName
             ErrorLog.record("Fuente ${src.name}", e)
-        }
-        loading = false
+        } finally { if (mine == turn[0]) loading = false }
     }
 
     LaunchedEffect(mode, submitted, reload) {
@@ -205,7 +208,7 @@ fun SourceScreen(id: String, initialQuery: String) {
     }
     val nearEnd by remember { derivedStateOf { val last = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0; last >= items.size - 6 } }
     LaunchedEffect(nearEnd, items.size) {
-        if (nearEnd && !loading && !end && items.isNotEmpty() && error.isBlank()) loadPage(page + 1)
+        if (nearEnd && !loading && !end && items.isNotEmpty() && error.isBlank()) scope.launch { loadPage(page + 1) }      // aparte: subir la lista no debe cortar la carga
     }
 
     Box(Modifier.fillMaxSize()) {

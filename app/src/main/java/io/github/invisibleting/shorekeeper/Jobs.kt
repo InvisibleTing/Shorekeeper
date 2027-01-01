@@ -98,5 +98,20 @@ object Jobs {
         return err
     }
 
+    /** Huella corta de un capítulo. Los números cambian si el sitio mete capítulos en medio; su dirección, no. */
+    private fun mark(c: ChapterState) = Integer.toHexString(c.path.hashCode())
+    fun marks(chs: List<ChapterState>, at: Collection<Int>): String = at.mapNotNull { chs.getOrNull(it) }.joinToString(" ") { mark(it) }
+    /** Dónde están ahora esos capítulos. null = tarea de una versión anterior, sin huellas. */
+    fun places(chs: List<ChapterState>, marks: String): List<Int>? {
+        if (marks.isBlank()) return null
+        val at = HashMap<String, Int>(); chs.forEachIndexed { i, c -> at.putIfAbsent(mark(c), i) }
+        return marks.split(' ').mapNotNull { at[it] }
+    }
+    /** Lo mismo para un tramo «desde–hasta», guardado como sus dos extremos. */
+    fun span(chs: List<ChapterState>, a: JSONObject): Pair<Int, Int> {
+        val p = places(chs, a.optString("ends"))?.takeIf { it.size == 2 } ?: return a.optInt("from") to a.optInt("to")
+        return minOf(p[0], p[1]) to maxOf(p[0], p[1])
+    }
+
     fun ints(a: JSONArray?): List<Int> = if (a == null) emptyList() else List(a.length()) { a.getInt(it) }
 }
