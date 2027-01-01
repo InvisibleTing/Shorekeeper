@@ -89,7 +89,8 @@ private fun VideoSplash(onNear: () -> Unit, onDone: () -> Unit, onFail: (String)
         if (!going) { delay(5000); if (!going) finish(); return@LaunchedEffect }
         var told = false; frame[0] = android.os.SystemClock.uptimeMillis()
         while (!over) withFrameNanos {
-            val t = try { player.currentPosition / 1000f } catch (_: Exception) { INTRO_END }
+            // Al terminar, el reproductor vuelve a marcar 0: el tiempo nunca retrocede, o la entrada reaparecería un instante.
+            val t = maxOf(time, try { player.currentPosition / 1000f } catch (_: Exception) { INTRO_END })
             time = t; sound.at(t)
             if (!told && t >= 6.85f) { told = true; near() }          // la app se prepara debajo mientras se escribe el nombre
             // El teléfono no da abasto y el video se quedó quieto: se entra a la app en vez de esperar.
