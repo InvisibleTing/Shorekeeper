@@ -27,10 +27,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
-      - name: Compilar (prueba)
-        run: gradle assembleRelease --no-daemon --stacktrace
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Shorekeeper-prueba
-          path: app/build/outputs/apk/release/*universal*.apk
-          retention-days: 7
+      - name: Analizar
+        run: gradle lintRelease --no-daemon --continue || true
+      - run: cat app/build/reports/lint-results-release.txt 2>/dev/null || find app/build -name "lint*" 

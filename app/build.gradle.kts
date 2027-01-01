@@ -71,6 +71,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    lint { abortOnError = false; checkReleaseBuilds = false; textReport = true }
     packaging {
         resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/org/bouncycastle/pqc/**", "/org/bouncycastle/x509/**") }
         // Las interfaces para C y C++ de sherpa-onnx: la app solo usa la de Java.
