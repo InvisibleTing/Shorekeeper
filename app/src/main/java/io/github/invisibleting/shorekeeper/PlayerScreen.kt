@@ -206,7 +206,7 @@ private fun Dial(here: Boolean, onPlay: () -> Unit, onWords: () -> Unit, onVoice
             onArc(-0.215f, 48.dp) { IconButton(onClick = { Speech.stop() }, enabled = here) { Icon(painterResource(R.drawable.ic_n_stop), L("Detener", "Stop"), tint = SOFT.copy(alpha = if (here) 1f else 0.35f)) } }
             // Frase y tiempo restante
             Column(Modifier.offset(y = w * 0.375f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val i = if (drag >= 0f) (drag * (total - 1)).roundToInt() else Speech.idx
+                val i = if (drag >= 0f) (drag * (total - 1)).roundToInt() else Speech.idx.coerceAtMost((total - 1).coerceAtLeast(0))
                 Text(if (ready) "${i + 1} / $total" else "—", fontFamily = Garamond, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 30.sp)
                 val left = if (ready) Speech.units.drop(Speech.idx).sumOf { it.end - it.start } else 0
                 Text(if (ready) "≈ " + fmtTime((left / (14.5f * Prefs.ttsRate)).toLong() * 1000) + L(" restante", " left") else L("Toca para escuchar", "Tap to listen"), color = SOFT.copy(alpha = 0.75f), fontSize = 11.sp)
