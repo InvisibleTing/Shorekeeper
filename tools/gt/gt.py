@@ -45,12 +45,32 @@ def run(pw,name,data,sl='auto',mobile=False,net=False):
     except Exception as e: print('##',name,'ERROR',str(e)[:300].replace('\n',' '),flush=True); print('   ',g.inner_text('body')[:400].replace('\n',' / '))
     for l in log: print('    ',l)
     br.close()
+
+def run2(pw,name,data,fn,mime,sl='auto',tl='es'):
+    br=pw.chromium.launch(channel='chrome',args=['--disable-blink-features=AutomationControlled']); c=br.new_context(accept_downloads=True,locale='es-ES',viewport={'width':1280,'height':900}); g=c.new_page()
+    try:
+        g.goto(f'https://translate.google.com/?sl={sl}&tl={tl}&op=docs',wait_until='load'); time.sleep(4)
+        g.set_input_files('input[type=file]',{'name':fn,'mimeType':mime,'buffer':data}); time.sleep(3)
+        g.get_by_role('button',name=re.compile('^(Traducir|Translate)$')).last.click()
+        q=g.get_by_role('button',name=re.compile('Descargar traducción|Download translation|Ver traducción')); q.last.wait_for(timeout=60000)
+        with g.expect_download(timeout=40000) as d: q.last.click()
+        r=open(d.value.path(),'rb').read(); print('##',name,sl,tl,'entra',len(data),'sale',len(r),'IGUAL' if r==data else 'DISTINTO',flush=True)
+        if r!=data and r[:2]==b'PK':
+            z=zipfile.ZipFile(io.BytesIO(r)); print('   ',[re.sub('<[^>]+>',' ',z.read(n).decode('utf8','replace'))[:250] for n in z.namelist() if re.search('sharedStrings|slide1.xml$|document.xml$|sheet1.xml$',n)])
+        elif r!=data: open('o.pdf','wb').write(r); import subprocess; print('   ',subprocess.run('pdftotext o.pdf - | head -12',shell=True,capture_output=True,text=True).stdout)
+    except Exception as e: print('##',name,'ERROR',str(e)[:200].replace('\n',' ')); print('   ',g.inner_text('body')[:500].replace('\n',' / '),flush=True)
+    br.close()
+import openpyxl,pptx,subprocess
+E='The boy left the house in the morning and looked at the distant mountains.'
+def xl(t):
+    w=openpyxl.Workbook(); a=w.active; [a.append([t]) for _ in range(12)]; o=io.BytesIO(); w.save(o); return o.getvalue()
+def pp(t):
+    w=pptx.Presentation(); a=w.slides.add_slide(w.slide_layouts[1]); a.shapes.title.text=t; a.placeholders[1].text=t; o=io.BytesIO(); w.save(o); return o.getvalue()
+open('a.html','w').write('<meta charset=utf8>'+f'<p>{E}</p>'*10)
 with sync_playwright() as pw:
-    run(pw,'propio',ours(),net=True)
-    run(pw,'propio movil',ours(),mobile=True)
-    run(pw,'propio zh-CN',ours(),sl='zh-CN',net=True)
-    run(pw,'propio movil zh-CN',ours(),sl='zh-CN',mobile=True)
-    run(pw,'word simple',simple())
-    run(pw,'word simple zh-CN',simple(),sl='zh-CN')
-    run(pw,'ingles simple',simple('The boy left the house in the morning and looked at the distant mountains.'),sl='en')
-    run(pw,'ingles auto',simple('The boy left the house in the morning and looked at the distant mountains.'))
+    b=pw.chromium.launch(); g=b.new_page(); g.goto('file:///'+__import__('os').getcwd()+'/a.html'); g.pdf(path='a.pdf'); b.close()
+    O='application/vnd.openxmlformats-officedocument.'
+    run2(pw,'xlsx',xl(E),'a.xlsx',O+'spreadsheetml.sheet','en'); run2(pw,'xlsx zh',xl(T),'a.xlsx',O+'spreadsheetml.sheet')
+    run2(pw,'pptx',pp(E),'a.pptx',O+'presentationml.presentation','en')
+    run2(pw,'pdf',open('a.pdf','rb').read(),'a.pdf','application/pdf','en')
+    run2(pw,'docx a frances',simple(E),'a.docx',O+'wordprocessingml.document','en','fr')
