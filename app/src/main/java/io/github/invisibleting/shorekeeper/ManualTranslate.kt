@@ -18,8 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import java.net.URLEncoder
@@ -79,7 +77,6 @@ object ManualTranslate {
         for (i in chaptersOf(j)) Library.loadText(j.key, chs[i].path)?.forEach { orig += it.trim() }
         got.size >= 3 && orig.isNotEmpty() && got.count { it in orig } > got.size * 0.6
     } catch (_: Exception) { false }
-    val SAME get() = L("Google devolvió el archivo sin traducir. Toca «Traducir aquí» y la app lo traduce sola.", "Google returned the file untranslated. Tap \"Translate here\" and the app will translate it.")
 
     fun googleDocsUrl(): String = "https://translate.google.com/?sl=auto&tl=${Prefs.targetLang}&op=docs"
 
@@ -122,12 +119,89 @@ object ManualTranslate {
         return Triple(title, synopsis, chapters)
     }
 
+    /** El archivo que se está traduciendo desde la página de Google Traductor: se ve en la barra del navegador. */
+    var fileTask by mutableStateOf<Task?>(null)
+    /** Lo último que se subió a Google sin pasar por la app, para saber si lo devuelve igual. */
+    @Volatile var uploaded = 0
+
+    fun nameOf(ctx: Context, uri: Uri): String = try {
+        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (_: Exception) { null } ?: uri.lastPathSegment ?: "documento.docx"
+
+    private val PARTS = Regex("word/(document|footnotes|endnotes|header\\d*|footer\\d*)\\.xml")
+
+    /** Traduce los párrafos de un DOCX y deja lo demás igual: estilos, imágenes, índice y enlaces. */
+    private suspend fun translateDocx(bytes: ByteArray, tgt: String, step: (Int, Int) -> Unit): ByteArray {
+        val files = ArrayList<Pair<String, ByteArray>>()
+        ZipInputStream(bytes.inputStream()).use { z -> while (true) { val e = z.nextEntry ?: break; if (!e.isDirectory) files += e.name to z.readBytes() } }
+        require(files.any { it.first == "word/document.xml" }) { L("El archivo no es un DOCX válido", "Not a valid DOCX file") }
+        val docs = files.filter { PARTS.matches(it.first) }.associate { (n, b) ->
+            n to Jsoup.parse(b.toString(Charsets.UTF_8), "", Parser.xmlParser()).apply { outputSettings().prettyPrint(false).charset(Charsets.UTF_8) }
+        }
+        val where = ArrayList<List<org.jsoup.nodes.Element>>(); val texts = ArrayList<String>()
+        for (d in docs.values) for (p in d.select("w|p")) {
+            if (p.select("w|p").size > 1) continue      // contiene un cuadro de texto: sus párrafos van aparte
+            val t = p.select("w|t"); val s = t.joinToString("") { it.wholeText() }.trim()
+            if (s.any { it.isLetter() }) { where += t.toList(); texts += s }
+        }
+        require(texts.isNotEmpty()) { L("El archivo no tiene texto", "The file has no text") }
+        // Los repetidos (el índice y los títulos) se piden una sola vez.
+        val unique = texts.distinct(); val done = HashMap<String, String>()
+        var i = 0
+        while (i < unique.size) {
+            val g = ArrayList<String>(); var size = 0
+            while (i < unique.size && g.size < 150 && (g.isEmpty() || size + unique[i].length <= 5000)) { size += unique[i].length; g += unique[i++] }
+            val r = try { PageTranslator.translate(g, tgt) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                ErrorLog.note("Traducir archivo", "Google (página): ${e.message}; se usa el traductor normal")
+                Translator.translate(g, "auto", tgt, "google", Prefs.phoneBackup)
+            }
+            g.forEachIndexed { n, s -> done[s] = r[n] }
+            step(i, unique.size)
+        }
+        if (unique.count { it.length > 8 && done[it] == it } > unique.size * 0.6) error(L("El archivo ya está en ${langName(tgt)} o no se pudo traducir", "The file is already in ${langName(tgt)} or couldn't be translated"))
+        where.forEachIndexed { n, t -> t.forEachIndexed { k, e -> e.text(if (k == 0) done[texts[n]] ?: texts[n] else ""); if (k == 0) e.attr("xml:space", "preserve") } }
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            for ((n, b) in files) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(docs[n]?.outerHtml()?.toByteArray(Charsets.UTF_8) ?: b); z.closeEntry() }
+        }
+        return out.toByteArray()
+    }
+
+    private suspend fun translated(t: Task, bytes: ByteArray): ByteArray {
+        Work.report(t, L("Traduciendo con Google…", "Translating with Google…"), 0.02f)
+        return translateDocx(bytes, Prefs.targetLang) { a, b -> Work.report(t, L("Traduciendo con Google: $a de $b párrafos", "Translating with Google: $a of $b paragraphs"), 0.02f + 0.9f * a / b) }
+    }
+
+    /**
+     * El DOCX elegido en la página de Google Traductor lo traduce la app, porque Google lo devuelve igual.
+     * Si lo creó la app, sale directamente la novela en su formato; si no, «… (traducido).docx».
+     */
+    fun translateFile(ctx: Context, name: String, read: () -> ByteArray) {
+        val near = listOfNotNull(pending) + last.values
+        pending = null
+        fileTask = Work.launch(L("Traduciendo «${name.take(60)}»", "Translating \"${name.take(60)}\"")) { t ->
+            val bytes = read()
+            val base = name.replace(Regex("\\.docx$", RegexOption.IGNORE_CASE), "")
+            val j = near.firstOrNull { base.startsWith(it.savedAs.removeSuffix(".docx")) && Library.get(it.key) != null }
+            val out = translated(t, bytes)
+            if (j != null) build(ctx, t, j, out) else {
+                val file = fileNameWith(base.replace(Regex(" ?\\((para traducir|traducido)\\).*$"), ""), " (traducido)") + ".docx"
+                saveToDownloads(ctx, file, "application/vnd.openxmlformats-officedocument.wordprocessingml.document") { it.write(out) }
+                L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + file
+            }
+        }
+    }
+
     fun importTranslated(ctx: Context, uri: Uri, j: ManualJob): Task =
         Work.launch(L("Importando traducción", "Importing translation")) { t ->
-            val n = Library.get(j.key) ?: error(L("La novela ya no está", "Novel no longer exists"))
             Work.report(t, L("Leyendo el archivo…", "Reading file…"), 0.2f)
             val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error(L("No se pudo abrir", "Could not open"))
-            if (sameAsOriginal(bytes, j)) { withContext(Dispatchers.Main) { job = j }; error(SAME) }
+            // Google lo devolvió igual, o se eligió el original: se traduce aquí mismo.
+            build(ctx, t, j, if (sameAsOriginal(bytes, j)) translated(t, bytes) else bytes)
+        }
+
+    private fun build(ctx: Context, t: Task, j: ManualJob, bytes: ByteArray): String {
+            val n = Library.get(j.key) ?: error(L("La novela ya no está", "Novel no longer exists"))
             val (title0, synopsis, chapters) = parseDocx(bytes, j.chapters)
             val title = title0.ifBlank { n.title }
             Work.report(t, L("Creando archivo…", "Building file…"), 0.7f)
@@ -143,7 +217,7 @@ object ManualTranslate {
                     EpubBuilder.build(it, title, n.author, Prefs.targetLang, cover, synopsis, chapters, link)
                 }
             }
-            L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + "$name.${j.format}" +
+            return L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + "$name.${j.format}" +
                 "\n" + L("${chapters.size} capítulos", "${chapters.size} chapters")
         }
 }
@@ -168,18 +242,13 @@ fun ManualTranslateDialog(j: ManualJob) {
                 Gap(10)
                 Button(onClick = { ManualTranslate.translateHere(ctx, j) }) { Text(L("Traducir aquí", "Translate here")) }
                 Gap(14)
-                Text(L("A mano con el archivo (ahora mismo Google suele devolverlo sin traducir):", "By hand with the file (right now Google often returns it untranslated):"), style = MaterialTheme.typography.titleSmall)
+                Text(L("O elige tú el archivo:", "Or pick the file yourself:"), style = MaterialTheme.typography.titleSmall)
                 Gap()
-                Text(L("1. Abre Google Traductor → «Documentos» y sube «${j.savedAs}» (está en Descargas/Shorekeeper).",
-                    "1. Open Google Translate → \"Documents\" and upload \"${j.savedAs}\" (in Downloads/Shorekeeper)."))
+                Text(L("Abre Google Traductor aquí y elige «${j.savedAs}» (está en Descargas/Shorekeeper). La app lo traduce con Google y crea el ${j.format.uppercase()}.",
+                    "Open Google Translate here and pick \"${j.savedAs}\" (in Downloads/Shorekeeper). The app translates it with Google and builds the ${j.format.uppercase()}."))
                 Gap()
-                Text(L("2. Traduce y descarga el resultado.", "2. Translate and download the result."))
-                Gap()
-                Text(L("3. Vuelve aquí y toca «Importar traducido». Se creará el ${j.format.uppercase()} traducido.",
-                    "3. Come back and tap \"Import translated\". The translated ${j.format.uppercase()} will be created."))
-                Gap()
-                Text(L("Google acepta archivos de hasta 10 MB; si la novela es muy larga, exporta por partes.",
-                    "Google accepts files up to 10 MB; for long novels, export in parts."), style = MaterialTheme.typography.bodySmall)
+                Text(L("En Chrome, Google suele devolver el archivo sin traducir; si pasa, impórtalo y la app lo traduce.",
+                    "In Chrome, Google often returns the file untranslated; if so, import it and the app will translate it."), style = MaterialTheme.typography.bodySmall)
                 Gap(12)
                 // Se abre en el navegador de la app, con un botón para importar el traducido ahí mismo.
                 OutlinedButton(onClick = {

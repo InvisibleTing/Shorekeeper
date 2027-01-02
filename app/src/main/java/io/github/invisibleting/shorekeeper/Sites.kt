@@ -215,7 +215,12 @@ fun BrowserScreen(start: String) {
 
     // Subir un archivo (por ejemplo, el DOCX a Google Traductor → Documentos).
     val filePicker = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        st.fileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null); st.fileCallback = null
+        // En Google Traductor, el DOCX lo traduce la app: la página lo devuelve igual que entró.
+        val name = if (uri != null && isGoogleDocs(st.url.value)) ManualTranslate.nameOf(ctx, uri) else ""
+        val mine = uri != null && name.isNotEmpty() && (name.endsWith(".docx", true) || ctx.contentResolver.getType(uri).orEmpty().endsWith("wordprocessingml.document"))
+        if (mine) ManualTranslate.translateFile(ctx, name) { ctx.contentResolver.openInputStream(uri!!)?.use { it.readBytes() } ?: error(L("No se pudo abrir", "Could not open")) }
+        else if (name.isNotEmpty()) Work.scope.launch { ManualTranslate.uploaded = try { ctx.contentResolver.openInputStream(uri!!)?.use { it.readBytes().contentHashCode() } ?: 0 } catch (_: Exception) { 0 } }
+        st.fileCallback?.onReceiveValue(if (uri != null && !mine) arrayOf(uri) else null); st.fileCallback = null
     }
     LaunchedEffect(st.wantFile.value) {
         if (st.wantFile.value) { st.wantFile.value = false; try { filePicker.launch(arrayOf("*/*")) } catch (_: Exception) { st.fileCallback?.onReceiveValue(null); st.fileCallback = null } }
@@ -322,12 +327,24 @@ fun BrowserScreen(start: String) {
             }
             if (picking) Text(L("Mantén pulsada la portada que quieras usar", "Long-press the cover you want to use"), Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(20)
                 .padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.titleSmall)
+            ManualTranslate.fileTask?.let { t ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(20).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (!t.done) t.title else if (t.failed) L("No se pudo traducir", "Couldn't translate") else L("Archivo traducido", "File translated"), style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                            Text(if (t.done) t.result else t.text, style = MaterialTheme.typography.bodySmall, color = if (t.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.TextButton(onClick = { if (!t.done) t.stop("cancel"); ManualTranslate.fileTask = null }) { Text(if (t.done) L("Cerrar", "Close") else L("Cancelar", "Cancel")) }
+                    }
+                    if (!t.done) LinearProgressIndicator({ t.progress }, Modifier.fillMaxWidth().padding(top = 8.dp, end = 10.dp))
+                }
+            }
             ManualTranslate.pending?.let { j ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(20)
                     .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(L("Traducción a mano", "Manual translation"), style = MaterialTheme.typography.titleSmall)
-                        Text(L("Más fácil: que lo haga la app", "Easier: let the app do it"),
+                        Text(L("Elige el DOCX o toca «Traducir aquí»", "Pick the DOCX or tap \"Translate here\""),
                             style = MaterialTheme.typography.bodySmall, maxLines = 2)
                     }
                     androidx.compose.material3.TextButton(onClick = { translatedPicker.launch(arrayOf("*/*")) }) { Text(L("Importar", "Import")) }
@@ -667,7 +684,8 @@ private class SaveBridge(private val web: WebView, private val st: BrowserState)
             val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
                 ?: if (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) "docx" else "bin"
             val job = ManualTranslate.pending
-            if (job != null && ext == "docx" && ManualTranslate.sameAsOriginal(bytes, job)) { web.post { toast(App.ctx, ManualTranslate.SAME) }; return }
+            if (job != null && ext == "docx" && ManualTranslate.sameAsOriginal(bytes, job)) { web.post { ManualTranslate.translateFile(App.ctx, job.savedAs) { bytes } }; return }
+            if (bytes.contentHashCode() == ManualTranslate.uploaded) { web.post { toast(App.ctx, L("Google devolvió el archivo sin traducir. Con un DOCX, la app lo traduce sola", "Google returned the file untranslated. With a DOCX, the app translates it itself")) }; return }
             val base = job?.savedAs?.substringBefore(" (para traducir)")?.let { "$it (traducido)" } ?: "Descarga"
             val name = safeFileName(base) + "." + ext
             saveToDownloads(App.ctx, name, type) { it.write(bytes) }

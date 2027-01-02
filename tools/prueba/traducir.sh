@@ -44,6 +44,21 @@ Y
 done; }
 echo "== crear el DOCX a mano"; t Actividad 0 5; t Historial 0 5; t Ficha 0 6; t "Más opciones" 0 3; t "Recopilar y traducir (EPUB, PDF o DOCX)" 0 5; t "Más" 0 3; shot 01-mas; t "Traducir con Google a mano (DOCX)" 0 3; t EPUB 0 2; shot 02-amano; t Empezar 0 30; shot 03-dialogo; adb shell ls -la $F
 echo "== Google Traductor de escritorio"; t "Abrir Google Traductor aquí" 0 20; shot 04-google; t Recargar 0 20; shot 05-recargado
-echo "== importar el mismo sin traducir"; t Importar 0 8; shot 06-selector; t "御獸系巫師 (para traducir).docx" 0 15; shot 07-aviso
-echo "== traducir aquí, con la app en segundo plano"; t "Traducir aquí" 0 3; adb shell input keyevent HOME; for i in $(seq 1 40); do sleep 5; adb shell ls $F | grep -q epub && break; done; echo "   tardó $((i*5+3)) s"; adb shell ls -la $F; adb pull $F salida/d >/dev/null 2>&1; cp salida/d/*.epub salida/; rm -rf salida/d; ve; start 8; t Actividad 0 5; shot 08-actividad
+esp(){ for i in $(seq 1 40); do sleep 4; adb shell ls $F | grep -q "$1" && break; done; echo "   tardó $((i*4)) s"; adb shell ls -la $F; }
+trae(){ adb pull $F "salida/$1" >/dev/null 2>&1; python3 - "salida/$1" <<'Y'
+import zipfile,re,glob,sys
+from xml.dom import minidom
+zh=lambda s: len(re.findall('[\u4e00-\u9fff]',s)); lim=lambda s: re.sub('<[^>]+>',' ',s)
+for f in glob.glob(sys.argv[1]+'/*.epub'):
+    z=zipfile.ZipFile(f); A=[lim(z.read(n).decode()) for n in z.namelist() if re.search('x?html$',n)]
+    print('   ',f,len(A),'páginas, letras chinas',sum(map(zh,A)),'|',' '.join(A[len(A)//2].split())[:400])
+for f in glob.glob(sys.argv[1]+'/*(traducido)*.docx'):
+    z=zipfile.ZipFile(f); x=z.read('word/document.xml').decode(); minidom.parseString(x.encode()); s=lim(x)
+    print('   ',f,len(z.namelist()),'partes,',len(re.findall('<w:p[ >]',x)),'párrafos, letras chinas',zh(s),'estilos',x.count('w:pStyle'),'enlaces',x.count('<w:hyperlink'),'|',' '.join(s.split())[:600])
+Y
+}
+echo "== elegir el archivo en la página de Google"; t "Browse your files" 0 8; shot 06-selector; t "御獸系巫師 (para traducir).docx" 0 4; shot 07-traduciendo; esp epub; sleep 2; shot 08-listo; trae uno
+adb shell "mkdir -p /sdcard/Download/aparte; cp '/sdcard/Download/Shorekeeper/御獸系巫師 (para traducir).docx' /sdcard/Download/otro.docx; mv /sdcard/Download/Shorekeeper/*.epub /sdcard/Download/aparte/"; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/otro.docx >/dev/null
+echo "== un DOCX cualquiera, que no es de la app"; t Cerrar 0 2; t Recargar 0 15; t "Browse your files" 0 8; shot 09-selector; t otro.docx 0 2; adb shell input keyevent HOME; esp traducido; trae dos; start 6; shot 10-listo
+echo "== importar el archivo sin traducir desde la ficha"; adb shell am force-stop io.github.invisibleting.shorekeeper; start 12; t Actividad 0 5; t Historial 0 5; t Ficha 0 6; t "Más opciones" 0 3; t "Importar traducción de Google" 0 6; shot 11-dialogo; t "Importar traducido" 0 8; t "御獸系巫師 (para traducir).docx" 0 3; esp epub; trae tres; t Atrás 0 3; t Actividad 0 4; shot 12-actividad
 echo; adb logcat -d > salida/logcat.txt; grep -E "FATAL EXCEPTION|ANR in|Fatal signal" -A14 salida/logcat.txt | grep -E "AndroidRuntime|ANR in|Fatal" | head -30; adb shell cat $D/files/errores.log | head -25; echo "== FIN"; exit 0
