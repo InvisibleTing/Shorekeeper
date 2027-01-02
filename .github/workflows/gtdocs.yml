@@ -1,0 +1,10 @@
+name: gtdocs
+on: { push: { branches: [gtdocs] } }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q playwright python-docx && playwright install --with-deps chromium >/dev/null 2>&1
+      - run: python3 tools/gt/gt.py
