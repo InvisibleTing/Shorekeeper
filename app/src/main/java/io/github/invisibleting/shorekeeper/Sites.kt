@@ -327,7 +327,7 @@ fun BrowserScreen(start: String) {
                     .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(L("Traducción a mano", "Manual translation"), style = MaterialTheme.typography.titleSmall)
-                        Text(L("Google suele devolver el archivo sin traducir: mejor deja que lo haga la app", "Google often returns the file untranslated: let the app do it instead"),
+                        Text(L("Más fácil: que lo haga la app", "Easier: let the app do it"),
                             style = MaterialTheme.typography.bodySmall, maxLines = 2)
                     }
                     androidx.compose.material3.TextButton(onClick = { translatedPicker.launch(arrayOf("*/*")) }) { Text(L("Importar", "Import")) }
