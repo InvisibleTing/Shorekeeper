@@ -18,6 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import java.net.URLEncoder
@@ -29,7 +31,7 @@ import java.util.zip.ZipInputStream
  *  2. Lo subes a Google Traductor → Documentos y descargas el traducido.
  *  3. «Importar traducido» lo convierte al formato elegido (EPUB, PDF o DOCX).
  */
-class ManualJob(val key: String, val format: String, val savedAs: String, val chapters: Int)
+class ManualJob(val key: String, val format: String, val savedAs: String, val chapters: Int, val marks: String = "")
 
 object ManualTranslate {
     var job by mutableStateOf<ManualJob?>(null)
@@ -37,7 +39,7 @@ object ManualTranslate {
     private val last: HashMap<String, ManualJob> by lazy {
         val m = HashMap<String, ManualJob>()
         try { val o = org.json.JSONObject(Prefs.getString("traduccionMano", "{}"))
-            for (k in o.keys()) o.getJSONObject(k).let { m[k] = ManualJob(k, it.getString("f"), it.getString("s"), it.getInt("c")) } } catch (_: Exception) { }
+            for (k in o.keys()) o.getJSONObject(k).let { m[k] = ManualJob(k, it.getString("f"), it.getString("s"), it.getInt("c"), it.optString("m")) } } catch (_: Exception) { }
         m
     }
     fun lastOf(key: String): ManualJob? = last[key]
@@ -45,11 +47,39 @@ object ManualTranslate {
     fun keep(j: ManualJob) {
         last[j.key] = j
         val o = org.json.JSONObject()
-        for ((k, v) in last) if (k == j.key || Library.get(k) != null) o.put(k, org.json.JSONObject().put("f", v.format).put("s", v.savedAs).put("c", v.chapters))
+        for ((k, v) in last) if (k == j.key || Library.get(k) != null) o.put(k, org.json.JSONObject().put("f", v.format).put("s", v.savedAs).put("c", v.chapters).put("m", v.marks))
         Prefs.setString("traduccionMano", o.toString())
     }
     /** Trabajo que se está traduciendo en el navegador de la app (muestra el botón «Importar» allí). */
     var pending by mutableStateOf<ManualJob?>(null)
+
+    /** Los capítulos que van en ese DOCX. */
+    private fun chaptersOf(j: ManualJob): List<Int> {
+        val chs = Library.chapters(j.key)
+        Jobs.places(chs, j.marks)?.takeIf { it.isNotEmpty() }?.let { return it }
+        // DOCX de una versión anterior: el tramo está en el nombre, «(1-100)».
+        val r = Regex("\\((\\d+)-(\\d+)\\) \\(para traducir").find(j.savedAs)?.destructured?.let { (a, b) -> a.toInt() - 1..b.toInt() - 1 } ?: chs.indices
+        return r.filter { it in chs.indices }
+    }
+
+    /** Traduce esos mismos capítulos con Google dentro de la app y crea el archivo: sin subir ni descargar nada. */
+    fun translateHere(ctx: Context, j: ManualJob) {
+        job = null; pending = null
+        val n = Library.get(j.key); val l = chaptersOf(j).sorted()
+        if (n == null || l.isEmpty()) { toast(ctx, L("La novela ya no está", "Novel no longer exists")); return }
+        Exporter.export(n, l.first(), l.last(), j.format, true, pick = l, engine = "pagina")
+        toast(ctx, L("Traduciendo con Google… mira Actividad", "Translating with Google… see Activity"))
+    }
+
+    /** true = ese DOCX «traducido» es el original: Google lo devolvió igual. */
+    fun sameAsOriginal(bytes: ByteArray, j: ManualJob): Boolean = try {
+        val got = parseDocx(bytes, j.chapters).third.flatMap { it.paragraphs }.filter { p -> p.count { it.isLetter() } > 8 }
+        val chs = Library.chapters(j.key)
+        val orig = HashSet<String>()
+        for (i in chaptersOf(j)) Library.loadText(j.key, chs[i].path)?.forEach { orig += it.trim() }
+        got.size >= 3 && orig.isNotEmpty() && got.count { it in orig } > got.size * 0.6
+    } catch (_: Exception) { false }
+    val SAME get() = L("Google devolvió el archivo sin traducir. Toca «Traducir aquí» y la app lo traduce sola.", "Google returned the file untranslated. Tap \"Translate here\" and the app will translate it.")
 
     fun googleDocsUrl(): String = "https://translate.google.com/?sl=auto&tl=${Prefs.targetLang}&op=docs"
 
@@ -97,6 +127,7 @@ object ManualTranslate {
             val n = Library.get(j.key) ?: error(L("La novela ya no está", "Novel no longer exists"))
             Work.report(t, L("Leyendo el archivo…", "Reading file…"), 0.2f)
             val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error(L("No se pudo abrir", "Could not open"))
+            if (sameAsOriginal(bytes, j)) { withContext(Dispatchers.Main) { job = j }; error(SAME) }
             val (title0, synopsis, chapters) = parseDocx(bytes, j.chapters)
             val title = title0.ifBlank { n.title }
             Work.report(t, L("Creando archivo…", "Building file…"), 0.7f)
@@ -129,9 +160,16 @@ fun ManualTranslateDialog(j: ManualJob) {
     }
     AlertDialog(modifier = Modifier.warmTint(), 
         onDismissRequest = { },
-        title = { Text(L("Traducir con Google Traductor", "Translate with Google Translate")) },
+        title = { Text(L("Traducir con Google", "Translate with Google Translate")) },
         text = {
             Column {
+                Text(L("Lo más fácil: toca «Traducir aquí». La app traduce los ${j.chapters} capítulos con Google y crea el ${j.format.uppercase()}, sin subir ni descargar nada.",
+                    "Easiest: tap \"Translate here\". The app translates the ${j.chapters} chapters with Google and builds the ${j.format.uppercase()}, with nothing to upload or download."))
+                Gap(10)
+                Button(onClick = { ManualTranslate.translateHere(ctx, j) }) { Text(L("Traducir aquí", "Translate here")) }
+                Gap(14)
+                Text(L("A mano con el archivo (ahora mismo Google suele devolverlo sin traducir):", "By hand with the file (right now Google often returns it untranslated):"), style = MaterialTheme.typography.titleSmall)
+                Gap()
                 Text(L("1. Abre Google Traductor → «Documentos» y sube «${j.savedAs}» (está en Descargas/Shorekeeper).",
                     "1. Open Google Translate → \"Documents\" and upload \"${j.savedAs}\" (in Downloads/Shorekeeper)."))
                 Gap()
@@ -153,7 +191,7 @@ fun ManualTranslateDialog(j: ManualJob) {
                 }
             }
         },
-        confirmButton = { Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text(L("Importar traducido", "Import translated")) } },
+        confirmButton = { TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text(L("Importar traducido", "Import translated")) } },
         dismissButton = { TextButton(onClick = { ManualTranslate.job = null }) { Text(L("Después", "Later")) } },
     )
 }

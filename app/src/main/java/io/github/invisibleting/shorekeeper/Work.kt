@@ -477,9 +477,9 @@ object Exporter {
     private val exportTasks = java.util.Collections.synchronizedList(ArrayList<Task>())
 
     fun export(n: LibNovel, from: Int, to: Int, format: String, translate0: Boolean, manual: Boolean = false, pick: List<Int>? = null,
-               queued: Boolean = false): Task {
+               queued: Boolean = false, engine: String = Prefs.translator): Task {
         val a = org.json.JSONObject().put("key", n.key).put("from", from).put("to", to).put("format", format).put("translate", translate0)
-            .put("manual", manual).put("queued", queued).put("lang", Prefs.targetLang).put("engine", Prefs.translator).put("phone", Prefs.phoneBackup)
+            .put("manual", manual).put("queued", queued).put("lang", Prefs.targetLang).put("engine", engine).put("phone", Prefs.phoneBackup)
         val chs = Library.chapters(n.key)
         a.put("ends", Jobs.marks(chs, listOf(from.coerceIn(0, (chs.size - 1).coerceAtLeast(0)), to.coerceIn(0, (chs.size - 1).coerceAtLeast(0)))))
         if (pick != null) a.put("pick", org.json.JSONArray(pick)).put("marks", Jobs.marks(chs, pick))
@@ -682,9 +682,9 @@ object Exporter {
                 saveToDownloads(ctx, file, "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
                     DocxBuilder.build(it, title, n.author, summary, cover, out, link)
                 }
-                withContext(Dispatchers.Main) { ManualJob(n.key, format, file, out.size).let { m -> ManualTranslate.keep(m); ManualTranslate.job = m } }
-                return@launch L("Listo: «$file». Súbelo a Google Traductor y luego importa el traducido.",
-                    "Ready: \"$file\". Upload it to Google Translate, then import the translated file.")
+                withContext(Dispatchers.Main) { ManualJob(n.key, format, file, out.size, Jobs.marks(chs, range)).let { m -> ManualTranslate.keep(m); ManualTranslate.job = m } }
+                return@launch L("Listo: «$file». Toca «Traducir aquí», o súbelo a un traductor e importa el traducido.",
+                    "Ready: \"$file\". Tap \"Translate here\", or upload it to a translator and import the result.")
             }
             when (format) {
                 "pdf" -> saveToDownloads(ctx, "$name.pdf", "application/pdf") { PdfBuilder.build(it, title, n.author, summary, cover, out, link) }

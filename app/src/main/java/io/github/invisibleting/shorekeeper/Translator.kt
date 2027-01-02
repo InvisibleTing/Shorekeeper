@@ -28,7 +28,8 @@ object Translator {
 
     /** Entrada principal. [engine]: google · edge · ai · phone. [phone] = usar ML Kit si los demás fallan. */
     suspend fun translate(paragraphs: List<String>, src: String, tgt: String, engine: String = Prefs.translator, phone: Boolean = Prefs.phoneBackup): List<String> =
-        if (engine == "auto") translateAuto(paragraphs, src, tgt, phone)
+        if (engine == "pagina") (if (guessLang(paragraphs.joinToString(" ")) == tgt.substringBefore('-')) paragraphs else PageTranslator.translate(paragraphs, tgt))
+        else if (engine == "auto") translateAuto(paragraphs, src, tgt, phone)
         else if (engine == "ai" && AiTranslator.active().isNotEmpty()) AiTranslator.translate(paragraphs, src, tgt) { translateClassic(it, src, tgt, engine, phone) }
         else translateClassic(paragraphs, src, tgt, engine, phone)
 

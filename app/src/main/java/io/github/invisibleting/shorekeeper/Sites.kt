@@ -306,7 +306,8 @@ fun BrowserScreen(start: String) {
                         style = MaterialTheme.typography.labelLarge)
                 }
                 }
-                IconButton(onClick = { web.reload() }) { Icon(Icons.Default.Refresh, L("Recargar", "Reload")) }
+                // En Google Traductor, recargar sin más vuelve a «Texto»: se abre otra vez en «Documentos».
+                IconButton(onClick = { if (isGoogleDocs(url)) web.loadUrl(ManualTranslate.googleDocsUrl()) else web.reload() }) { Icon(Icons.Default.Refresh, L("Recargar", "Reload")) }
             }
             if (progress in 1..99) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             // Como en Quetzal: en una página de novela, ofrece recopilarla.
@@ -326,10 +327,11 @@ fun BrowserScreen(start: String) {
                     .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(L("Traducción a mano", "Manual translation"), style = MaterialTheme.typography.titleSmall)
-                        Text(L("Sube «${j.savedAs}», descarga el traducido y tócame", "Upload \"${j.savedAs}\", download the result and tap here"),
+                        Text(L("Google suele devolver el archivo sin traducir: mejor deja que lo haga la app", "Google often returns the file untranslated: let the app do it instead"),
                             style = MaterialTheme.typography.bodySmall, maxLines = 2)
                     }
-                    androidx.compose.material3.Button(onClick = { translatedPicker.launch(arrayOf("*/*")) }) { Text(L("Importar", "Import")) }
+                    androidx.compose.material3.TextButton(onClick = { translatedPicker.launch(arrayOf("*/*")) }) { Text(L("Importar", "Import")) }
+                    androidx.compose.material3.Button(onClick = { ManualTranslate.translateHere(ctx, j); Nav.back() }) { Text(L("Traducir aquí", "Translate here")) }
                 }
             }
             if (translate && trState.isNotBlank()) Text(trState, Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
@@ -509,6 +511,11 @@ class BrowserState(start: String) {
     val scope = kotlinx.coroutines.MainScope()
 }
 
+/** Google Traductor solo enseña «Documentos» en su versión de computadora y con una página ancha. */
+private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+private fun isGoogleDocs(u: String) = u.startsWith("https://translate.google.com/?") || u == "https://translate.google.com/"
+private const val WIDE_JS = "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.content='width=980';})()"
+
 object BrowserKeep {
     val views = HashMap<String, WebView>()
     val states = HashMap<String, BrowserState>()
@@ -523,7 +530,7 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
     val app = App.ctx
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
-    settings.userAgentString = Http.UA
+    settings.userAgentString = if (isGoogleDocs(st.url.value)) DESKTOP_UA else Http.UA
     settings.loadWithOverviewMode = true
     settings.useWideViewPort = true
     settings.builtInZoomControls = true
@@ -547,7 +554,9 @@ private fun newBrowser(ctx: android.content.Context, st: BrowserState): WebView 
         }
         override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) { st.url.value = u }
         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) { st.url.value = u; st.canBack.value = view.canGoBack() }
+        override fun onPageCommitVisible(view: WebView, u: String) { if (isGoogleDocs(u)) view.evaluateJavascript(WIDE_JS, null) }
         override fun onPageFinished(view: WebView, u: String) {
+            if (isGoogleDocs(u)) view.evaluateJavascript(WIDE_JS, null)
             try { java.net.URI(u).host?.removePrefix("www.")?.let { Recents.addSite(it) } } catch (_: Exception) { }
             if (u.contains("translate.google.")) view.evaluateJavascript(KEEP_BLOBS_JS, null)     // por si el motor web es antiguo
             if (CoverPick.target == null && Prefs.getString("browserTr", "1") == "1" && !u.contains("translate.google")) translatePage(view, st)
@@ -657,7 +666,9 @@ private class SaveBridge(private val web: WebView, private val st: BrowserState)
             val type = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
             val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
                 ?: if (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) "docx" else "bin"
-            val base = ManualTranslate.pending?.savedAs?.substringBefore(" (para traducir)")?.let { "$it (traducido)" } ?: "Descarga"
+            val job = ManualTranslate.pending
+            if (job != null && ext == "docx" && ManualTranslate.sameAsOriginal(bytes, job)) { web.post { toast(App.ctx, ManualTranslate.SAME) }; return }
+            val base = job?.savedAs?.substringBefore(" (para traducir)")?.let { "$it (traducido)" } ?: "Descarga"
             val name = safeFileName(base) + "." + ext
             saveToDownloads(App.ctx, name, type) { it.write(bytes) }
             L("Guardado en Descargas/Shorekeeper: ", "Saved to Downloads/Shorekeeper: ") + name

@@ -335,6 +335,7 @@ fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
     var b by remember { mutableStateOf(minOf(total, 100) - 1) }
     var translate by remember { mutableStateOf(Prefs.getString("exportTranslate", "0") == "1") }
     var manual by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf(false) }      // con Google dentro de la app, sin subir archivos
     var redo by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(setOf<Int>()) }
     var picking by remember { mutableStateOf(false) }
@@ -351,7 +352,8 @@ fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
         Prefs.setString("exportFormat", format); Prefs.setString("exportTranslate", if (translate) "1" else "0")
         if (redo && translate && !manual) Library.deleteTranslations(n.key,
             (if (picked.isNotEmpty()) picked.toList() else (lo..hi).toList()).mapNotNull { chs.getOrNull(it)?.path }, Prefs.targetLang)
-        Exporter.export(n, lo, hi, format, translate && !manual, manual = manual, pick = picked.takeIf { it.isNotEmpty() }?.sorted(), queued = queued)
+        Exporter.export(n, lo, hi, format, translate && !manual, manual = manual, pick = picked.takeIf { it.isNotEmpty() }?.sorted(), queued = queued,
+            engine = if (page) "pagina" else Prefs.translator)
         toast(ctx, if (queued) L("Añadida a la cola (mira Actividad)", "Added to the queue (see Activity)") else L("Recopilación iniciada (mira Actividad)", "Started (see Activity)"))
         onDismiss()
     }
@@ -396,15 +398,17 @@ fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
             Gap(14)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (manual) L("Traducir con Google (a mano)", "Translate with Google (by hand)") else L("Traducir capítulos", "Translate chapters"),
+                    Text(if (manual) L("Traducir con Google (a mano)", "Translate with Google (by hand)") else if (page) L("Traducir todo con Google", "Translate everything with Google") else L("Traducir capítulos", "Translate chapters"),
                         style = MaterialTheme.typography.titleMedium)
                     Text(L("Idioma: ", "Language: ") + langName(Prefs.targetLang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                androidx.compose.material3.Switch(translate || manual, { translate = it; if (!it) manual = false })
+                androidx.compose.material3.Switch(translate || manual, { translate = it; if (!it) { manual = false; page = false } })
             }
             if (translate && !manual) {
                 Gap(6)
-                TranslatorPicker()
+                if (page) Text(L("Google traduce los capítulos como una página web, dentro de la app. Es rápido y no hay que subir ni descargar archivos.",
+                    "Google translates the chapters like a web page, inside the app. It's fast, with no files to upload or download."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) else TranslatorPicker()
                 SwitchRow(L("Volver a traducir lo ya traducido", "Translate again what's already translated"), redo,
                     L("Úsalo si cambiaste de traductor y quieres rehacer esos capítulos.", "Use it if you changed translators and want those chapters redone.")) { redo = it }
             }
@@ -422,8 +426,10 @@ fun ExportDialog(n: LibNovel, total: Int, onDismiss: () -> Unit) {
                     TextButton(onClick = { more = true }) { Text(L("Más", "More")) }
                     DropdownMenu(more, { more = false }) {
                         DropdownMenuItem(text = { Text(L("Elegir capítulos a mano", "Pick chapters by hand")) }, onClick = { more = false; picking = true })
+                        DropdownMenuItem(text = { Text(if (page) L("Elegir otro traductor", "Choose another translator") else L("Traducir todo con Google (sin subir archivos)", "Translate everything with Google (no uploads)")) },
+                            onClick = { more = false; page = !page; if (page) { manual = false; translate = true } })
                         DropdownMenuItem(text = { Text(if (manual) L("Traducir automáticamente", "Translate automatically") else L("Traducir con Google a mano (DOCX)", "Translate with Google by hand (DOCX)")) },
-                            onClick = { more = false; manual = !manual; if (manual) translate = true })
+                            onClick = { more = false; manual = !manual; if (manual) { translate = true; page = false } })
                     }
                 }
                 TextButton(onClick = { start(queued = true) }) { Text(L("A la cola", "Queue")) }
